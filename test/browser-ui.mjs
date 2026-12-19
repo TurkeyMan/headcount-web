@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {documentModel} from './browser-dom-model.mjs';
 import {readFileSync} from 'node:fs';
 import {createMessageRenderer} from '../src/web/message-renderer.js';
-import {createDestinationStore} from '../src/web/message-state.js';
+import {createDestinationStore} from '../src/web/core/message-state.js';
 import {mountAttention} from '../src/web/attention.js';
 const doc=documentModel(),host=doc.createElement('div');doc.body.append(host);globalThis.document=doc;
 let reads=0,writes=0,data={requests:[{id:'D-1',kind:'decision',question:'Fixture approval',status:'open'}],alerts:[{id:1,type:'fixture',body:'Literal <b>body</b>',origins:[]}],unreadAlerts:51,scope:{recipient:'@manu',companyId:'alpha',companyName:'Alpha'}};

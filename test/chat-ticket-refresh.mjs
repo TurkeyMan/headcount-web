@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { codeRefFor, createRefLabels, linkPaths, renderMarkdown, retitleTicket } from '../src/web/markdown.js';
 import { linkPrRefs } from '../src/web/pr-ref.js';
+import { isDeletedRef, refHref as hrefFor } from '../src/web/core/routes.js';
 const html = readFileSync(process.env.T95_HTML || new URL('../src/web/index.html',import.meta.url),'utf8');
 class Node {
   constructor(tag='fragment',valueText='') { Object.assign(this,{tag,valueText,nodeType:1,children:[],attrs:{},isConnected:true,style:{},listeners:{},scrollHeight:100,scrollTop:0,clientHeight:100,value:''}); }
@@ -17,13 +18,13 @@ class Node {
 const requests=[],timers=[];
 const doc={createElement:t=>new Node(t),createTextNode:t=>new Node('#text',t),querySelector:()=>null, createDocumentFragment:()=>new Node()};
 globalThis.document=doc;   // the real markdown renderer builds nodes on the global document
-const context=vm.createContext({codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,contextReadAbort:new AbortController(),document:doc,
+const context=vm.createContext({hrefFor,isDeletedRef,codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,contextReadAbort:new AbortController(),document:doc,
  api:path=>new Promise(resolve=>requests.push({path,resolve})),location:{hash:'#/conversations/C-1'},S:{me:'tester'},when:()=>'',
  keepDraft(){},chatDraft:()=>({}),watchDraft(){},imageTray:()=>({strip:new Node()}),postDraft:async()=>({}),refresh(){},
  sendsOnEnter:()=>false,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){}});
 const js=html.match(/<script(?: type="module")?>([\s\S]*?)<\/script>/)[1];
 vm.runInContext(js.slice(js.indexOf('function el('),js.indexOf('async function api('))+
- js.slice(js.indexOf('const hrefFor'),js.indexOf('/** Pending files'))+
+ js.slice(js.indexOf('const deletedWorker'),js.indexOf('/** Pending files'))+
  js.slice(js.indexOf('function chatPane('),js.indexOf('// ── team member'))+
  js.slice(js.indexOf('function sideChat('),js.indexOf('/** A decision someone')),context);
 const links=n=>[...(n.tag==='a'?[n]:[]),...n.children.flatMap(links)];

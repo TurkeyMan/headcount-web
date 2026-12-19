@@ -27,7 +27,7 @@ history.replaceState(null,'','#/projects');window.t142={binding:configureCompany
     html=html.replace('refresh().then(route);',bootstrap);res.writeHead(200,{'content-type':'text/html'});res.end(html);return true;
    }
    const file=url.pathname.startsWith('/assets/')?url.pathname.slice(8):null;
-   if(file&&/^[\w-]+(?:\.[\w-]+)*\.(?:js|css)$/.test(file)&&existsSync(resolve(here,'../src/web',file))){res.writeHead(200,{'content-type':file.endsWith('.css')?'text/css':'text/javascript'});res.end(readFileSync(resolve(here,'../src/web',file)));return true;}
+   if(file&&/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:js|css)$/.test(file)&&existsSync(resolve(here,'../src/web',file))){res.writeHead(200,{'content-type':file.endsWith('.css')?'text/css':'text/javascript'});res.end(readFileSync(resolve(here,'../src/web',file)));return true;}
    return false;
   }catch(error){json({error:error.message},400);return true;}
  });

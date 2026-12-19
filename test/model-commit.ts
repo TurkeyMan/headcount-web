@@ -1,6 +1,7 @@
 // Execute the actual dialog with a small DOM adapter; browser tests cover native input/visuals.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { effortLabel } from '../src/web/core/staff.js';
 const html = readFileSync(new URL('../src/web/index.html', import.meta.url), 'utf8');
 const body = html.slice(html.indexOf('async function openModelDialog('), html.indexOf('\nfunction workerProgressLine('));
 const clone = (x: any) => JSON.parse(JSON.stringify(x));
@@ -39,8 +40,8 @@ function fixture() {
   const location = { hash: '#/team/swap/chat' };
   const api = async (path: string) => { reads.push(path); const intercepted = readHook?.(path); return intercepted ? await intercepted : clone(path.startsWith('staff/') ? state : catalogue); };
   const tool = async (name: string, args: any) => { posts.push([name, clone(args)]); return postHook ? await postHook(name, args) : 'Request queued'; };
-  const open = new Function('api', 'tool', 'el', 'document', 'location', 'context', 'let modelDialog = null, modelDialogHash; const pendingModelCommits = new Set();\n' + body.replaceAll('contextEpoch', 'context.epoch') + '\nreturn openModelDialog;')(
-    api, tool, (tag: string, attrs: any, ...children: any[]) => new Node(tag, attrs, ...children), document, location, context);
+  const open = new Function('effortLabel', 'api', 'tool', 'el', 'document', 'location', 'context', 'let modelDialog = null, modelDialogHash; const pendingModelCommits = new Set();\n' + body.replaceAll('contextEpoch', 'context.epoch') + '\nreturn openModelDialog;')(
+    effortLabel, api, tool, (tag: string, attrs: any, ...children: any[]) => new Node(tag, attrs, ...children), document, location, context);
   const dialog = () => root.at(-1) as Node;
   const find = (predicate: (n: any) => boolean) => dialog().querySelectorAll('button,input,select,p,fieldset').find(predicate)!;
   const button = (label: string) => find(n => n.tag === 'button' && n.textContent === label);

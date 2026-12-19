@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDestinationStore,destinationKey} from '../src/web/message-state.js';
+import {createDestinationStore,destinationKey} from '../src/web/core/message-state.js';
 // Unmodified frozen T92 7789eb9/V471 adapter; fixture only, never a second production module.
 import {createCompanyMessageState,createCompanyMessageTransport} from './fixtures/company-message-transport-v471.js';
 const company={id:'alpha',name:'Alpha'},destination={kind:'worker',id:'riley'};

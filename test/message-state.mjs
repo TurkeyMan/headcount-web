@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDestinationStore,destinationKey,draftIdentity} from '../src/web/message-state.js';
+import {createDestinationStore,destinationKey,draftIdentity} from '../src/web/core/message-state.js';
 const a={id:'a',name:'Alpha'},b={id:'b',name:'Beta'},dm={kind:'worker',id:'riley'},conv={kind:'conversation',id:'C-1'};
 const deferred=()=>{let resolve,reject;const promise=new Promise((ok,bad)=>{resolve=ok;reject=bad;});return {promise,resolve,reject};};
 test('draft identities remain company/destination scoped and legacy import is current-home only',()=>{

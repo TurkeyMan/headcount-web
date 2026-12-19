@@ -18,13 +18,16 @@ const h = (tag, attrs, kids) => {
   return e;
 };
 
+import { isCodePath, pathSpans } from './core/paths.js';
+import { createRefLabels, safeHref } from './core/references.js';
+export { createRefLabels, isCodePath, pathSpans, safeHref };
+
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)/;
 const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/;
 const HR = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}> ?/;
 const MARKER = /^( *)([-*+]|\d{1,9}[.)])(?: +(.*)|$)/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-const REF = /^(?:T-\d+|C-\d+(?::[1-9]\d*)?|D-\d+|kb:[a-z0-9-]+|@[a-z0-9][a-z0-9_-]*)$/;
 
 const indentOf = line => line.match(/^ */)[0].length;
 const blank = line => !line.trim();
@@ -34,24 +37,6 @@ const startsBlock = (lines, i) => {
   return FENCE.test(l) || HEADING.test(l) || HR.test(l) || QUOTE.test(l) || MARKER.test(l) || isTableStart(lines, i);
 };
 
-// Filesystem paths. A browser cannot open a local file from a page, so a path becomes a button that copies it.
-// Prose only takes shapes that are unmistakably paths: a drive path, a POSIX path of two or more segments, or a
-// relative path whose last segment has an extension. Alone in a code span the looser forms below also count.
-const SEG = String.raw`[\w.@+-]+`;
-const WIN_PATH = String.raw`(?<![\w/\\.:-])[A-Za-z]:[\\/][^\s<>"'|*?\x60]*`;
-const PATH_BEFORE = String.raw`(?<![\w/\\.:~@#$%&=+-])`;
-const PROSE_PATH = new RegExp([WIN_PATH,
-  String.raw`${PATH_BEFORE}(?:~(?:\/${SEG})+|(?:\/${SEG}){2,})\/?`,
-  String.raw`${PATH_BEFORE}(?:\.{1,2}|\.?[\w@+-]+)(?:[\\/]${SEG})*[\\/][\w.@+-]*\.[A-Za-z][A-Za-z0-9]*(?::\d+(?::\d+)?)?(?![\w]|#\d)`].join('|'), 'g');
-const PATH_TAIL = /[.,;:!?)\]}]+$/;
-const CODE_WIN_PATH = /^[A-Za-z]:[\\/][^<>"|*?]*$/;
-const CODE_PATH = new RegExp(String.raw`^(?:~|\.{1,2})?(?:[\\/]${SEG})+[\\/]?$|^${SEG}(?:[\\/]${SEG})+[\\/]?$`);
-export const isCodePath = s => {
-  if (CODE_WIN_PATH.test(s)) return true;
-  const bare = s.replace(/:\d+(?::\d+)?$/, '');
-  if (/\s/.test(bare) || !CODE_PATH.test(bare)) return false;
-  return /^(?:~|\.{1,2}|[\\/])/.test(bare) || /[\\/]$/.test(bare) || /\.[A-Za-z][A-Za-z0-9]*$/.test(bare) || (bare.match(/[\\/]/g) || []).length > 1;
-};
 
 function copyText(text) {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
@@ -74,16 +59,6 @@ export function pathNode(path, code = false) {
     });
   });
   return b;
-}
-
-/** The paths in prose, as [start, end) spans, trailing punctuation left out. */
-export function pathSpans(text) {
-  const spans = [];
-  for (const m of String(text).matchAll(PROSE_PATH)) {
-    const path = m[0].replace(PATH_TAIL, '');
-    if (path.length >= 3) spans.push([m.index, m.index + path.length]);
-  }
-  return spans;
 }
 
 /** `text` with its paths as copy buttons; everything between them goes through plain(segment), so a ref such as
@@ -124,56 +99,6 @@ function urlCode(code) {
 export function retitleTicket(link, ref, label) {
   link.title = `${ref} ${label.title}`;
   (link.querySelector(':scope > code') ?? link).textContent = label.short ? `${ref} ${label.short}` : ref;
-}
-
-/** Labels for refs the page was not given: `load(refs)` answers with an object keyed by ref (see the server's
- *  ref-labels route). A link built before its label is known is passed to `track(ref, node, update)` and is updated
- *  when the label arrives, so text can render at once and fill in. Labels are kept for `ttl` ms. A failed load
- *  leaves the plain link as it is. */
-export function createRefLabels(load, ttl = 60_000) {
-  const known = new Map(), tracked = new Map(), inflight = new Set();
-  let queue = new Set(), timer = null;
-  const flush = async () => {
-    timer = null;
-    const refs = [...queue]; queue = new Set();
-    for (let i = 0; i < refs.length; i += 256) {
-      const chunk = refs.slice(i, i + 256);
-      let found = null;
-      try { found = await load(chunk); } catch { /* keep plain links */ }
-      for (const ref of chunk) {
-        inflight.delete(ref);
-        const label = found && Object.hasOwn(found, ref) ? found[ref] : null;
-        known.set(ref, { label: label ?? (found ? null : known.get(ref)?.label ?? null), at: Date.now() });
-        for (const { node, update } of tracked.get(ref) ?? []) { const n = node.deref(); if (n && label) update(n, label); }
-        tracked.delete(ref);
-      }
-    }
-  };
-  const want = ref => {
-    if (inflight.has(ref)) return;
-    inflight.add(ref); queue.add(ref); timer ??= setTimeout(flush, 0);
-  };
-  return {
-    /** The label for ref: undefined while unknown (it is then fetched), null when the server has none, and a stale
-     *  label is returned while it is refreshed. */
-    get(ref) {
-      const e = known.get(ref);
-      if (!e || Date.now() - e.at > ttl) want(ref);
-      return e ? e.label : undefined;
-    },
-    track(ref, node, update) {
-      if (!tracked.has(ref)) tracked.set(ref, []);
-      tracked.get(ref).push({ node: new WeakRef(node), update });
-      want(ref);
-    },
-  };
-}
-
-export function safeHref(url, refHref) {
-  const u = String(url).trim();
-  if (REF.test(u)) return refHref ? refHref(u) : null;
-  if (/^(?:https?:\/\/|mailto:)/i.test(u) || u.startsWith('#')) return u;
-  return null;
 }
 
 function inlineNodes(text, opt, out, linkText = false) {
