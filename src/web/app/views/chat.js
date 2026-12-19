@@ -105,11 +105,13 @@ export function chatView({ what, sample, life }) {
   const drawSession = () => place.change(() => session.draw());
   // The reader keeps their place (see ui/scroll.js). A message already drawn is kept as it is, so a picture in it is
   // not read again; new ones are added and ones no longer in what Serve gives are dropped.
-  const place = keepPlace(body), drawn = new Map();
+  // What the reader has just said stands in the chat at once, marked as on its way, until Serve gives it back.
+  const place = keepPlace(body), drawn = new Map(), sending = [];
+  let sent = 0;
   place.watch(messages);
   life.until(place.stop);
   const drawTalk = () => place.change(() => {
-    const list = talk.value?.messages ?? [];
+    const list = [...(talk.value?.messages ?? []), ...sending];
     if (!list.length) {
       drawn.clear();
       return fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : !talk.value ? skeleton(60, 85, 45) : el('p', { class: 'quiet' }, 'Nothing has been said here yet.'));
@@ -120,7 +122,7 @@ export function chatView({ what, sample, life }) {
     list.forEach((message, index) => {
       const key = keys[index], had = drawn.get(key);
       if (had?.text === message.text) return void messages.append(had.node);   // in order, where it already stands
-      const from = speaker(message.from), node = el('div', { class: 'message', dataset: { key } }, avatar(from),
+      const from = speaker(message.from), node = el('div', { class: 'message' + (message.sending ? ' sending' : ''), dataset: { key } }, avatar(from),
         el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('div', { class: 'prose' }, worded(message.text))));
       had?.node.remove();
       messages.append(node);
@@ -160,14 +162,21 @@ export function chatView({ what, sample, life }) {
     ondrop: event => { if (sample.picture && face === 'Chat' && take(event.dataTransfer?.files ?? [])) event.preventDefault(); } });
   const note = el('span', {}, 'Enter sends, Shift+Enter breaks the line');
   const send = el('button', { class: 'button primary', onclick: async () => {
-    const text = field.value.trim();
-    const sending = face === 'Chat' ? pictures.map(({ name, data }) => ({ name, data })) : [];
-    const say = face === 'Session' ? sample.tell && (() => sample.tell(what.person.handle, text)) : sample.send && (() => sample.send(id, text, sending));
-    if (!text && !sending.length || !say || send.disabled) return;
-    send.disabled = true;
-    try { await say(); field.value = ''; note.textContent = 'Sent'; if (sending.length) { pictures.length = 0; drawTray(); } }
-    catch (error) { note.textContent = 'Not sent: ' + error.message; }
-    send.disabled = false;
+    const text = field.value.trim(), chat = face === 'Chat';
+    const attached = chat ? pictures.map(({ name, data }) => ({ name, data })) : [];
+    const say = chat ? sample.send && (() => sample.send(id, text, attached)) : sample.tell && (() => sample.tell(what.person.handle, text));
+    if (!text && !attached.length || !say) return;
+    // The field clears and the message shows before Serve answers, so writing is never held up by the network.
+    const kept = chat ? pictures.splice(0) : [], mine = { id: 'sending:' + ++sent, from: sample.company.me.handle, when: 'sending', text: text + (attached.length ? `\n\n*${attached.length === 1 ? 'A picture' : attached.length + ' pictures'} on the way*` : ''), sending: true };
+    field.value = ''; drawTray();
+    if (chat) { sending.push(mine); drawTalk(); place.toEnd(); }
+    const done = () => { if (sending.includes(mine)) { sending.splice(sending.indexOf(mine), 1); if (face === 'Chat') drawTalk(); } };
+    try { await say(); note.textContent = 'Sent'; await talk.refresh?.(); done(); }
+    catch (error) {
+      done(); note.textContent = 'Not sent: ' + error.message;
+      if (!field.value) field.value = text;
+      if (kept.length && !pictures.length) { pictures.push(...kept); drawTray(); }
+    }
   } }, 'Send');
   const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, send));
 

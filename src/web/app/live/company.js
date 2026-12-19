@@ -46,6 +46,7 @@ function shaped(source, shape) {
     get error() { return source.error; },
     get loaded() { return source.loaded; },
     subscribe: listener => source.subscribe(() => listener()),
+    refresh: () => source.refresh?.(),
   };
 }
 
