@@ -7,8 +7,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test",
-    "typecheck": "node --eval \"console.log('Type checking will be configured when client source is added.')\"",
-    "lint": "node --eval \"console.log('Linting will be configured when client source is added.')\""
+    "test": "node --disable-warning=ExperimentalWarning tools/run-tests.ts"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0",
+    "es-module-lexer": "3.0.5"
   }
 }
