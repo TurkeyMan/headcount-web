@@ -35,8 +35,8 @@ export function startShell(root, { company, memory, account = null }) {
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
     const person = company.describe(address).person;
-    return [...workspace.menuForAddress(address), ...(person?.kind === 'agent' && company.models.length ? ['divider',
-      { label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company, onChoose: choice => company.setModel(person.handle, choice) }) }] : [])];
+    return [...workspace.menuForAddress(address), ...(person?.kind === 'agent' && company.modelChoices ? ['divider',
+      { label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [])];
   };
   enableLinks(frame, { ...workspace, menuForAddress });
 

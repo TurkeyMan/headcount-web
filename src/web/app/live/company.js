@@ -160,7 +160,7 @@ export function createLiveCompany({ client, name }) {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
     get people() { return people; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
-    get articles() { return articles; }, models: [], efforts: [],
+    get articles() { return articles; },
     revision, addressOfRef, ticketOf, pullOf,
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },
@@ -174,6 +174,45 @@ export function createLiveCompany({ client, name }) {
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
+
+    /**
+     * What can be chosen for an agent to run on, as the model picker draws it (see shell/model-picker.js). Read when asked:
+     * the accounts and models Serve lists, the session in progress and anything already queued for it. A change to a
+     * running session is queued by Serve for its next turn; without a session the choice is saved for the next one.
+     */
+    async modelChoices(person) {
+      const [detail, options] = await Promise.all([client.api.staff.get(person.handle), client.api.accounts.modelOptions()]);
+      const active = detail.active, queue = active ? detail.sessions.find(one => one.id === active.session)?.switching : null;
+      const current = active ? { account: active.account, model: active.model, effort: active.effort?.value ?? null } : { account: detail.resolved.account, model: detail.resolved.model, effort: detail.effort ?? null };
+      const usual = active?.effort?.default_effort ?? person.usualEffort ?? null;
+      const names = [...new Set([...accounts.map(one => one.name), ...options.models.flatMap(model => model.accounts)])].filter(name => options.models.some(model => model.accounts.includes(name)));
+      const providerOf = id => options.models.find(model => model.id === id)?.provider ?? null;
+      const target = to => `${to.model ?? 'its default model'}${to.account ? ' on ' + to.account : ''}`;
+      const same = chosen => chosen.account === current.account && chosen.model === current.model;
+      const path = chosen => same(chosen)
+        ? chosen.effort === current.effort ? { kind: 'none' } : { kind: 'kept', says: active ? 'Applies on the next turn in this session. Nothing is lost.' : 'Saved. It applies from its next session.' }
+        : !active ? { kind: 'kept', says: 'Saved. It applies from its next session.' }
+        : options.agy_same_sign_in?.[current.account]?.includes(chosen.account) ? { kind: 'kept', says: 'Applies on the next turn in this session. Conversation context is kept.' } : { kind: 'choose' };
+      return {
+        current, restLabel: 'More models', path,
+        queued: queue?.pending ? `A swap to ${target(queue.pending)} is queued for its next turn.` : queue?.handover ? `A handover to ${target(queue.handover)} is waiting for the agent's brief.` : null,
+        accounts: names.map(name => ({ name, fullest: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === name)?.windows),
+          models: options.models.filter(model => model.accounts.includes(name)).map(model => ({ name: model.id, title: model.name || model.id,
+            note: model.uses ? `${model.uses} ${model.uses === 1 ? 'turn' : 'turns'} this week` : '', rest: !model.uses && !(name === current.account && model.id === current.model),
+            efforts: model.effort_by_account?.[name] ?? [], usual: name === current.account && model.id === current.model ? usual : null })) })),
+        badge: (account, model, effort) => company.modelOf({ model, runtime: providerOf(model), account, effort }),
+        async cancel() { await client.api.sessions.cancelSwitch(active.session); state.refresh?.(); },
+        async apply(chosen) {
+          if (!active) await client.api.staff.update({ handle: person.handle, model: chosen.model, account: chosen.account, effort: chosen.effort });
+          else if (same(chosen)) await client.api.sessions.setEffort(active.session, chosen.effort, { model: active.model, account: active.account });
+          else {
+            const request = { session: active.session, model: chosen.model, account: chosen.account, ...(chosen.effort ? { effort: chosen.effort } : {}) };
+            await (path(chosen).kind === 'choose' && chosen.how === 'handover' ? client.api.sessions.handOver(request) : client.api.sessions.switchModel(request));
+          }
+          state.refresh?.();
+        },
+      };
+    },
     waitingFrom: handle => attention.filter(item => item.who === handle),
 
     watch: {

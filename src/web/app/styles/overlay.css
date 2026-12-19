@@ -31,6 +31,9 @@
 .popover { position: fixed; z-index: 70; border: 1px solid var(--line-strong); border-radius: var(--radius-large); background: var(--raised); box-shadow: var(--shadow-overlay); }
 .model-picker { display: grid; gap: 8px; width: 310px; padding: 8px; }
 .model-picker header { display: grid; }
+.model-picker .queued { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); font-size: var(--text-small); }
+.model-picker .queued span { flex: 1; }
+.model-picker .refused { color: var(--failed); font-size: var(--text-small); }
 .model-picker header span { font-size: var(--text-small); }
 .model-picker .accounts { display: grid; max-height: 52vh; border: 1px solid var(--line); }
 .model-picker .account + .account { border-top: 1px solid var(--line); }

@@ -120,6 +120,18 @@ export function changePath(person, { account, model, effort }) {
   return account === person.account && maker(account) === 'Google' ? 'kept' : 'choose';
 }
 
+/** What can be chosen for a person to run on, as the model picker draws it (see shell/model-picker.js). */
+export function modelChoices(person) {
+  return {
+    current: { account: person.account, model: person.model, effort: person.effort }, restLabel: 'Older models', queued: null,
+    accounts: accounts.map(account => ({ name: account.name, fullest: Math.max(...account.windows.map(w => w.used)),
+      models: models.filter(one => one.maker === account.maker).map(one => ({ name: one.name, note: one.note, rest: Boolean(one.old), efforts, usual: defaultEffort(one.name) })) })),
+    path(chosen) { const kind = changePath(person, chosen); return { kind, says: 'Applies on the next turn in this session. Nothing is lost.' }; },
+    badge: (account, model, effort) => modelOf({ account, model, effort }),
+    apply(chosen) { setModel(person.handle, chosen); },
+  };
+}
+
 /** Puts a person on another account, model and effort. */
 export function setModel(handle, { account, model, effort }) {
   Object.assign(people.find(p => p.handle === handle), { account, model, effort });
