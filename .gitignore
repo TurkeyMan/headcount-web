@@ -1,0 +1,17 @@
+# Node and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# npm logs
+npm-debug.log*
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini

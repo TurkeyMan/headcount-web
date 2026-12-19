@@ -1,0 +1,14 @@
+{
+  "name": "headcount-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "node --eval \"console.log('Type checking will be configured when client source is added.')\"",
+    "lint": "node --eval \"console.log('Linting will be configured when client source is added.')\""
+  }
+}
