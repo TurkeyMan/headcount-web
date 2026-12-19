@@ -19,7 +19,7 @@ import { setTheme } from './theme.js';
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
  * Gives { stop() }, which ends the app's hold on the page.
  */
-export function startShell(root, { company, memory, account = null }) {
+export function startShell(root, { company, memory, account = null, settings = [] }) {
   const state = createStore({ mode: 'attention', theme: 'system', ...memory.read('choices') });
   const layout = createStore(L.restoreLayout(memory.read('layout')) ?? L.emptyLayout());
   state.subscribe(now => memory.write('choices', now));
@@ -43,7 +43,7 @@ export function startShell(root, { company, memory, account = null }) {
   const search = () => showPalette([
     ...company.everything().map(entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) })),
     ...MODES.map(mode => ({ title: 'Show ' + mode.title, group: 'Go to', run: () => state.set(now => ({ ...now, mode: mode.id })) })),
-    { title: 'Settings', group: 'Go to', run: () => showSettings(state) },
+    { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ]);
 
   function drawRail() {
@@ -58,16 +58,16 @@ export function startShell(root, { company, memory, account = null }) {
         const at = event.currentTarget.getBoundingClientRect();
         showMenu(at.right + 4, at.top, account());
       } }, icon('team')) : null,
-      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: 'Settings', onclick: () => showSettings(state) }, icon('settings')));
+      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: 'Settings', onclick: () => showSettings(state, settings) }, icon('settings')));
   }
   const list = createNavigator(navigator, { sample: company,
-    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, 'Accounts') });
+    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts') });
 
   state.subscribe((now, before) => { setTheme(now.theme); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
   // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
-  const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state) });
+  const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state, settings) });
 
   setTheme(state.get().theme);
   drawRail();
