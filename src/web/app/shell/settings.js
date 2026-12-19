@@ -1,7 +1,9 @@
 // Settings: a window of its own over the workspace. Every page is drawn from its description (see sample/settings.js),
 // so each reads the same way: what a thing is, a line on what it does, and its control; long text and lists get the
 // width of the page; what cannot be undone stands apart and asks before it acts. Values are kept until saved; the bar
-// at the foot says when there is something to save. A page may have to be read first (load) and saving or acting may be
+// at the foot says when there is something to save. Where one thing is set at several levels (the company, then a
+// project, then a role), one page stacks the levels in the order they apply (see `stack`): each level under the one
+// above it, with a choice beside its name of which project or role is shown, so what applies is read downward in one place. A page may have to be read first (load) and saving or acting may be
 // refused; both are waited for, and a refusal is said where it happened.
 import { PLAIN, el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
@@ -12,6 +14,32 @@ import { THEMES } from './theme.js';
 const SCOPES = ['Personal', 'Company', 'Server'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sectionsOf = page => typeof page.sections === 'function' ? page.sections() : page.sections ?? [];   // a page's sections may depend on what it read
+/**
+ * One page made of levels that apply in order, each drawn under the one above. A level is
+ *   { title, about, load(), pick: { label, options(), get(), set(id) }, page() }
+ * where page() gives what the level shows now (values, save, sections, load), or nothing when its choice shows none.
+ * The levels are saved together: only those that were changed are sent.
+ */
+export function stack(levels) {
+  let pages = [];
+  const own = (values, at) => Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith(at + '.')).map(([key, value]) => [key.slice(String(at).length + 1), value]));
+  return {
+    async load() {
+      for (const level of levels) await level.load?.();
+      pages = levels.map(level => level.page() ?? null);
+      await Promise.all(pages.map(page => page?.load?.()));
+    },
+    values: () => Object.assign({}, ...pages.map((page, at) => Object.fromEntries(Object.entries(page?.values?.() ?? {}).map(([key, value]) => [`${at}.${key}`, value])))),
+    async save(values) {
+      for (const [at, page] of pages.entries()) if (page?.save && JSON.stringify(own(values, at)) !== JSON.stringify(page.values())) await page.save(own(values, at));
+    },
+    sections: () => levels.flatMap((level, at) => {
+      const [first, ...rest] = pages[at] ? sectionsOf(pages[at]).map(section => ({ ...section, fields: section.fields.map(field => ({ ...field, key: `${at}.${field.key}` })) })) : [];
+      const pick = level.pick ? { label: level.pick.label, options: level.pick.options(), value: level.pick.get(), set: level.pick.set } : null;
+      return [{ level: true, title: level.title, pick, about: first && !first.title ? first.about ?? level.about : level.about, fields: first && !first.title ? first.fields : [] }, ...(first?.title ? [first] : []), ...rest];
+    }),
+  };
+}
 const option = one => typeof one === 'string' ? { value: one, label: one || 'Not set' } : one;
 
 /** The page that is the app's own: how it looks on this computer. It applies as it is changed. */
@@ -110,6 +138,12 @@ export function showSettings(state, pages = [], first = 'appearance') {
           el('td', { class: 'tools' }, (field.actions ?? []).map(one => act(one.label, { ...one, run: () => one.run(row) }, redraw))))))) : el('p', { class: 'quiet' }, 'None.'),
       addButton, adding);
   };
+  // Choosing which thing a level shows stands beside the level's name. It is not a change to save, and is refused while
+  // there is one, as leaving the page is.
+  const pickOf = pick => el('select', { class: 'field', 'aria-label': pick.label, onchange: async event => {
+    if (dirty()) { event.target.value = pick.value; return void bar.classList.add('insist'); }
+    await pick.set(event.target.value); await redraw();
+  } }, pick.options.map(option).map(one => el('option', { value: one.value, selected: one.value === pick.value }, one.label)));
   const fieldRow = field => {
     const wide = ['long', 'list', 'table'].includes(field.kind);
     const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? el('span', { class: 'value' }, field.value)
@@ -126,8 +160,8 @@ export function showSettings(state, pages = [], first = 'appearance') {
       page.items && !at.item ? el('div', { class: 'item-list' },
         page.items.list().map(item => el('button', { class: 'row tall', onclick: () => open(page.id, item.id) }, el('span', { class: 'text' }, el('span', { class: 'title' }, item.title), el('span', { class: 'detail' }, item.detail)), icon('forward'))),
         page.items.add ? el('button', { class: 'button', disabled: '', title: 'Not yet' }, icon('plus'), page.items.add) : null) : null,
-      sectionsOf(shown).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') },
-        section.title ? el('h4', {}, section.title) : null, section.about ? el('p', { class: 'about' }, section.about) : null, section.fields.map(fieldRow))));
+      sectionsOf(shown).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') + (section.level ? ' level' : '') },
+        section.pick ? el('div', { class: 'level-head' }, el('h4', {}, section.title), pickOf(section.pick)) : section.title ? el('h4', {}, section.title) : null, section.about ? el('p', { class: 'about' }, section.about) : null, section.fields.map(fieldRow))));
     drawBar();
   }
   /** Goes to a page, or to one of its items. Refused while there are changes to save or discard. */

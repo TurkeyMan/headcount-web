@@ -60,6 +60,11 @@
 .edit-list-head { color: var(--ink-3); font-size: var(--text-tiny); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 .edit-list .tools { flex: 0 0 84px; display: flex; }
 .edit-list > .button { justify-self: start; }
+/* The levels of one thing, each under the one above. A level that is chosen has the choice beside its name. */
+.settings-section.level h4 { color: var(--accent); }
+.level-head { display: flex; align-items: center; gap: 10px; }
+.level-head h4 { margin: 0; }
+.level-head .field { width: auto; min-width: 180px; height: 26px; }
 .save-bar { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line-strong); background: var(--raised); flex: none; }
 .save-bar span { flex: 1; font-weight: 600; }
 .save-bar.insist { animation: insist 0.4s; background: var(--failed-soft); }

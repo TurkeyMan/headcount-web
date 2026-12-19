@@ -1,6 +1,8 @@
 // The settings of a company read from Serve, described as the settings window draws them (see sample/settings.js for the
 // shape). Each page reads what it shows when it is opened and saves through the same calls the rest of the app uses, so
 // what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
+import { stack } from '../shell/settings.js';
+
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
 const sameAs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const words = text => String(text ?? '').split(',').map(one => one.trim()).filter(Boolean);
@@ -14,6 +16,9 @@ export function liveSettings(client, company) {
   const api = client.api;
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
   const person = {}, projectPolicy = {};
+  // What is being looked at in the stacked pages. A role belongs to a project or to the company as a whole.
+  const chosen = { project: '', role: '', criteriaOf: '', criteriaOfRole: '' };
+  const rolesIn = project => roles.filter(role => (role.project?.slug ?? '') === project);
   const roleOf = slug => roles.find(one => one.slug === slug), projectOf = slug => projects.find(one => one.slug === slug), accountOf = name => accounts.find(one => one.name === name);
   const fullest = account => { const used = (account.usage?.windows ?? []).map(w => w.used_pct).filter(n => n != null); return used.length ? `fullest limit ${Math.round(Math.max(...used))}% used` : null; };
 
@@ -29,18 +34,6 @@ export function liveSettings(client, company) {
               kind: 'action', danger: !paused, confirm: paused ? null : 'Pause every agent of the company?', run: async () => { await api.host.pause(!paused); await client.watch.state().refresh?.(); } }
             : { key: 'pausedAll', label: 'Pause every agent', kind: 'info', value: paused ? 'Paused' : 'Running', source: 'Changed by an administrator of the server' }] }];
       } },
-    { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text every agent of the company is given before its first turn. Roles add their own.',
-      async load() { guidance = await api.guidance.company(); },
-      values: () => ({ name: guidance.company?.name ?? '', text: guidance.company?.text ?? '' }),
-      save: values => api.guidance.setCompany(values.name, values.text),
-      sections: () => [{ about: guidance.exists ? null : 'Nothing is saved yet. Saving it for the first time also turns on the startup templates kept in the company\'s repositories.', fields: [
-        { key: 'name', label: 'Heading', help: 'What the text is called in an agent\'s prompt.', kind: 'text' },
-        { key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] },
-    { id: 'review', scope: 'Company', title: 'Review criteria', about: 'What every review in the company checks, in this order. A project can add its own, under Projects.',
-      async load() { review = await api.guidance.reviewCriteria(); },
-      values: () => ({ criteria: review.company }),
-      save: values => api.guidance.setCompanyReviewCriteria(values.criteria),
-      sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] },
     { id: 'roles', scope: 'Company', title: 'Roles', about: 'What each role is for, who it answers to and what its holders are told.',
       async load() { roles = listOf(await api.roles.list(), 'positions'); },
       items: { noun: 'role', list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
@@ -93,20 +86,19 @@ export function liveSettings(client, company) {
       values: () => ({ behind: policy.company }),
       save: values => api.forge.setPrPolicy({ behind_limit: values.behind === '' ? null : values.behind }),
       sections: [{ fields: [{ key: 'behind', label: 'Remind to rebase when behind by', help: '0 never reminds. Empty goes back to the usual 5. A project can set its own, under Projects.', kind: 'number', min: 0, max: 1000, unit: 'commits' }] }] },
-    { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building, who leads each and what each asks of a change.',
+    { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building and who leads each.',
       async load() { projects = listOf(await api.projects.list(), 'projects'); },
       items: { noun: 'project', list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return projectOf(slug)?.name ?? slug; },
-          // The checks and the reminder are a manager's to read; without them the page still shows the project.
+          // The reminder is a manager's to read; without it the page still shows the project.
           async load() {
-            [projects, review, projectPolicy[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')), api.guidance.reviewCriteria().catch(() => null), api.forge.prPolicy(slug).catch(() => null)]);
+            [projects, projectPolicy[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')), api.forge.prPolicy(slug).catch(() => null)]);
           },
           values: () => { const project = projectOf(slug); return { name: project.name, lead: project.lead ?? '', status: project.status, health: project.health, now: project.now ?? '',
-            ...(review ? { criteria: review.projects.find(one => one.slug === slug)?.criteria ?? [] } : {}), ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}) }; },
+            ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}) }; },
           async save(values) {
             const before = this.values(), changed = key => !sameAs(values[key], before[key]), fields = ['name', 'lead', 'status', 'health', 'now'].filter(changed);
             if (fields.length) await api.projects.define({ slug, ...Object.fromEntries(fields.map(key => [key, values[key]])) });
-            if ('criteria' in values && changed('criteria')) await api.guidance.setProjectReviewCriteria(slug, values.criteria);
             if ('behind' in values && changed('behind')) await api.forge.setPrPolicy({ project: slug, behind_limit: values.behind === '' ? null : values.behind });
           },
           sections: () => [
@@ -116,9 +108,54 @@ export function liveSettings(client, company) {
               { key: 'status', label: 'Status', kind: 'choice', options: [{ value: 'active', label: 'Active' }, { value: 'paused', label: 'Paused' }, { value: 'complete', label: 'Complete' }] },
               { key: 'health', label: 'Health', kind: 'choice', options: HEALTH },
               { key: 'now', label: 'Now', help: 'One line: where the project is at.', kind: 'text' }] },
-            ...(review || projectPolicy[slug] ? [{ title: 'Changes', fields: [
-              ...(projectPolicy[slug] ? [{ key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: `The company's is ${projectPolicy[slug].company}` }] : []),
-              ...(review ? [criteriaField('Review criteria of this project', 'Checked after the company\'s.')] : [])] }] : [])] }) } },
+            ...(projectPolicy[slug] ? [{ title: 'Changes', fields: [
+              { key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: `The company's is ${projectPolicy[slug].company}` }] }] : [])] }) } },
+    { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
+      { title: 'Company', about: 'Given to everyone.',
+        async load() { [guidance, roles, projects] = await Promise.all([api.guidance.company(), api.roles.list().then(given => listOf(given, 'positions')), api.projects.list().then(given => listOf(given, 'projects'))]);
+          if (!rolesIn(chosen.project).some(role => role.slug === chosen.role)) chosen.role = rolesIn(chosen.project)[0]?.slug ?? ''; },
+        page: () => ({
+          values: () => ({ name: guidance.company?.name ?? '', text: guidance.company?.text ?? '' }),
+          save: values => api.guidance.setCompany(values.name, values.text),
+          sections: [{ about: guidance.exists ? 'Given to everyone.' : 'Nothing is saved yet. Saving it for the first time also turns on the startup templates kept in the company\'s repositories.', fields: [
+            { key: 'name', label: 'Heading', help: 'What the text is called in an agent\'s prompt.', kind: 'text' },
+            { key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] }) },
+      { title: 'Project', about: 'Then, to everyone working on one project.',
+        pick: { label: 'Project', options: () => [{ value: '', label: 'Company-wide: no project' }, ...projects.map(project => ({ value: project.slug, label: project.name }))], get: () => chosen.project,
+          set: slug => { chosen.project = slug; chosen.role = rolesIn(slug)[0]?.slug ?? ''; } },
+        // An older Serve keeps a project's guidance but does not give it to be read; then it is not offered to be written over unseen.
+        page: () => !chosen.project ? null : !guidance.projects
+          ? { sections: [{ fields: [{ key: 'text', label: 'Text', kind: 'info', value: 'Not shown', source: 'This Serve does not give a project\'s guidance to be read' }] }] }
+          : { values: () => ({ text: guidance.projects.find(one => one.slug === chosen.project)?.text ?? '' }),
+            save: values => api.guidance.setProject(chosen.project, values.text),
+            sections: [{ fields: [{ key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] } },
+      { title: 'Role', about: 'Then, to every holder of one role. The same text as on the role\'s own page.',
+        pick: { label: 'Role', options: () => rolesIn(chosen.project).map(role => ({ value: role.slug, label: role.title })), get: () => chosen.role, set: slug => { chosen.role = slug; } },
+        page: () => roleOf(chosen.role) ? {
+          values: () => ({ role_prompt: roleOf(chosen.role).role_prompt ?? '' }),
+          save: values => api.roles.define({ slug: chosen.role, role_prompt: values.role_prompt }),
+          sections: [{ fields: [{ key: 'role_prompt', label: 'Text', kind: 'long' }] }] } : null }]) },
+    { id: 'review', scope: 'Company', title: 'Review criteria', about: 'What a review checks, in this order: the company\'s criteria, then the project\'s, then those of the role of whoever did the work.', ...stack([
+      { title: 'Company', about: 'Checked in every review.',
+        async load() {
+          review = await api.guidance.reviewCriteria();
+          if (!review.projects.some(project => project.slug === chosen.criteriaOf)) chosen.criteriaOf = review.projects[0]?.slug ?? '';
+          if (!review.roles?.some(role => role.slug === chosen.criteriaOfRole)) chosen.criteriaOfRole = review.roles?.[0]?.slug ?? '';
+        },
+        page: () => ({ values: () => ({ criteria: review.company }), save: values => api.guidance.setCompanyReviewCriteria(values.criteria),
+          sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] }) },
+      { title: 'Project', about: 'Then, in a review of one project.',
+        pick: { label: 'Project', options: () => review.projects.map(project => ({ value: project.slug, label: project.name })), get: () => chosen.criteriaOf, set: slug => { chosen.criteriaOf = slug; } },
+        page: () => chosen.criteriaOf ? { values: () => ({ criteria: review.projects.find(one => one.slug === chosen.criteriaOf)?.criteria ?? [] }),
+          save: values => api.guidance.setProjectReviewCriteria(chosen.criteriaOf, values.criteria),
+          sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] } : null },
+      // An older Serve has no criteria for a role; then the level says so.
+      { title: 'Role', about: 'Then, in a review of work done in one role.',
+        pick: { label: 'Role', options: () => (review.roles ?? []).map(role => ({ value: role.slug, label: role.title })), get: () => chosen.criteriaOfRole, set: slug => { chosen.criteriaOfRole = slug; } },
+        page: () => !review.roles ? { sections: [{ fields: [{ key: 'criteria', label: 'Criteria', kind: 'info', value: 'Not offered', source: 'This Serve has no review criteria for a role' }] }] }
+          : chosen.criteriaOfRole ? { values: () => ({ criteria: review.roles.find(one => one.slug === chosen.criteriaOfRole)?.criteria ?? [] }),
+            save: values => api.guidance.setRoleReviewCriteria(chosen.criteriaOfRole, values.criteria),
+            sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] } : null }]) },
     { id: 'host', scope: 'Server', title: 'How it was started', about: 'The options the host and the server run with. They are set where those are started, not here.',
       async load() { options = await api.settings(); },
       sections: () => [...new Set(options.rows.map(row => row.group))].map(group => ({ title: group, fields: options.rows.filter(row => row.group === group).map(row => (
