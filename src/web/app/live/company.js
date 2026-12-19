@@ -264,7 +264,7 @@ export function createLiveCompany({ client, name }) {
             note: model.uses ? `${model.uses} ${model.uses === 1 ? 'turn' : 'turns'} this week` : '', rest: !model.uses && !(name === current.account && model.id === current.model),
             efforts: model.effort_by_account?.[name] ?? [], usual: usualOf(name, model.id) ?? (name === current.account && model.id === current.model ? usual : null) })) })),
         badge: (account, model, effort) => company.modelOf({ model, runtime: providerOf(model), account, effort, usualEffort: usualOf(account, model) ?? (account === current.account && model === current.model ? usual : null) }),
-        async cancel() { await client.api.sessions.cancelSwitch(active.session); state.refresh?.(); },
+        async cancel() { await client.api.sessions.cancelSwitch(active.session); state.refresh?.(); client.watch.staff(person.handle).refresh?.(); },
         async apply(chosen) {
           if (!active) await client.api.staff.update({ handle: person.handle, model: chosen.model, account: chosen.account, effort: chosen.effort });
           else if (same(chosen)) await client.api.sessions.setEffort(active.session, chosen.effort, { model: active.model, account: active.account });
@@ -272,7 +272,7 @@ export function createLiveCompany({ client, name }) {
             const request = { session: active.session, model: chosen.model, account: chosen.account, ...(chosen.effort ? { effort: chosen.effort } : {}) };
             await (path(chosen).kind === 'choose' && chosen.how === 'handover' ? client.api.sessions.handOver(request) : client.api.sessions.switchModel(request));
           }
-          state.refresh?.();
+          state.refresh?.(); client.watch.staff(person.handle).refresh?.();
         },
       };
     },
@@ -289,6 +289,13 @@ export function createLiveCompany({ client, name }) {
       }, 2500), ({ row, record }) => row ? { id: row.id, status: row.status === 'running' ? 'working' : row.status, turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
         ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })) } : null),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
+      /** A change of model waiting on an agent's session, or null: { says, cancel() }. */
+      queued: handle => shaped(client.watch.staff(handle), person => {
+        const session = person.active?.session, queue = session ? person.sessions.find(one => one.id === session)?.switching : null;
+        const target = to => `${to.model ?? 'its default model'}${to.account ? ' on ' + to.account : ''}`;
+        const says = queue?.pending ? `Changes to ${target(queue.pending)} at its next turn` : queue?.handover ? `Hands over to ${target(queue.handover)} once its brief is written` : null;
+        return says ? { says, async cancel() { await client.api.sessions.cancelSwitch(session); await client.watch.staff(handle).refresh?.(); state.refresh?.(); } } : null;
+      }),
       context: handle => shaped(client.watch.staff(handle), person => ({
         prompt: promptParts(person.system_prompt),
         memories: [...person.context.personal.map(memory => ({ scope: 'Personal', from: '@' + bare(handle), key: memory.key, summary: memory.summary })),

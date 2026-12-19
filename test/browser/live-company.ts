@@ -298,10 +298,11 @@ try {
   await picker.getByRole('button', { name: 'Apply' }).click();
   await picker.waitFor({ state: 'detached' });
   assert.equal(pending()?.model, 'gpt-fixture');
-  await agent.getByRole('button', { name: 'Change model and effort' }).click();
-  await picker.getByText(/A swap to gpt-fixture on openai is queued/).waitFor();
-  await picker.getByRole('button', { name: 'Cancel it' }).click();
-  await picker.waitFor({ state: 'detached' });
+  // The choice gives way to what is waiting, with a way to withdraw it; then the choice comes back.
+  await agent.locator('.queued-swap', { hasText: 'Changes to gpt-fixture on openai at its next turn' }).waitFor({ timeout: 15_000 });
+  assert.equal(await agent.getByRole('button', { name: 'Change model and effort' }).count(), 0);
+  await agent.locator('.queued-swap').getByRole('button', { name: 'Cancel' }).click();
+  await agent.getByRole('button', { name: 'Change model and effort' }).waitFor({ timeout: 15_000 });
   assert.equal(pending(), undefined);
   pass('a change of model is queued for a running session and can be withdrawn');
 

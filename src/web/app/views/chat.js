@@ -184,6 +184,8 @@ export function chatView({ what, sample, life }) {
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
   const heading = el('h2', { class: 'truncate' }, what.title);
   const faceChoice = what.person ? segments(Object.keys(faces), show) : null, strip = el('div', { class: 'activity-place' });
+  let queued = null;
+  const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(what.person.handle), drawHead); return queued; };
   const drawHead = () => {
     const person = personNow();
     if (person) heading.textContent = person.name;
@@ -194,8 +196,15 @@ export function chatView({ what, sample, life }) {
     const model = person.model ? sample.modelOf(person) : null;
     const modelFace = model ? [modelBadge(model, { working: person.state === 'working' }), modelText(person), person.account ? el('span', { class: 'account' }, 'on ' + person.account) : null] : null;
     const canChange = person.kind === 'agent' && sample.modelChoices;   // also for an agent whose model is not known yet
+    // While a change of model waits on the session, the choice gives way to what is waiting and a way to withdraw it.
+    const waiting = canChange ? queuedNow()?.value : null;
     fill(facts, statePill(person.state), el('span', {}, person.role),
       !model && !canChange ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
+        : waiting ? [el('span', { class: 'pill choice' }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
+          el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {
+            const button = event.currentTarget; button.disabled = true;
+            try { await waiting.cancel(); } catch (error) { button.disabled = false; button.title = error.message; button.textContent = 'Not cancelled'; }
+          } }, 'Cancel'))]
         : el('button', { class: 'pill choice', 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
           const at = event.currentTarget.getBoundingClientRect();
           showModelPicker(at.left, at.bottom + 4, { person, company: sample });
