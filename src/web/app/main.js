@@ -7,6 +7,7 @@ import { loadCompanyRegistry } from '../core/company.js';
 import { loadServeUser, SignInRequired, userHeaders } from '../core/identity.js';
 import { createSession, SignInFailed } from '../core/session.js';
 import { createLiveCompany } from './live/company.js';
+import { liveSettings } from './live/settings.js';
 import { startShell } from './shell/shell.js';
 
 const app = document.getElementById('app');
@@ -120,7 +121,7 @@ async function open(session, companies, company) {
     write(key, value) { client.memory.set(kept(key), JSON.stringify(value)); },
   };
   styles(true);
-  const shell = startShell(app, { company: live.company, memory, account: () => [
+  const shell = startShell(app, { company: live.company, memory, settings: liveSettings(client, live.company), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: session.origin || location.origin, disabled: true },
     ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
     'divider',

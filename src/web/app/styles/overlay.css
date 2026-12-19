@@ -41,6 +41,7 @@
 .switch[aria-checked="true"]::after { translate: 16px 0; }
 .button.danger { border-color: color-mix(in srgb, var(--failed) 55%, var(--line)); color: var(--failed); }
 .act { display: inline-flex; align-items: center; gap: 6px; }
+.act .refused, .add-form .refused { color: var(--failed); }
 .act .confirm { color: var(--ink-2); font-size: var(--text-small); }
 .item-list { display: grid; gap: 1px; margin-bottom: 14px; }
 .item-list .row { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); }

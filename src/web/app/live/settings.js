@@ -1,0 +1,127 @@
+// The settings of a company read from Serve, described as the settings window draws them (see sample/settings.js for the
+// shape). Each page reads what it shows when it is opened and saves through the same calls the rest of the app uses, so
+// what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
+const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
+const sameAs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const words = text => String(text ?? '').split(',').map(one => one.trim()).filter(Boolean);
+const criteriaField = (label, help) => ({ key: 'criteria', label, help, kind: 'list', max: 30, add: 'Add a criterion',
+  columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] });
+const HEALTH = [{ value: 'green', label: 'On track' }, { value: 'amber', label: 'At risk' }, { value: 'red', label: 'In trouble' }];
+const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile folder', api_key_env: 'a key in an environment variable' };
+
+/** client: the company client from the core. company: the company as the frame draws it, for who is in it. */
+export function liveSettings(client, company) {
+  const api = client.api;
+  let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
+  const person = {}, projectPolicy = {};
+  const roleOf = slug => roles.find(one => one.slug === slug), projectOf = slug => projects.find(one => one.slug === slug), accountOf = name => accounts.find(one => one.name === name);
+  const fullest = account => { const used = (account.usage?.windows ?? []).map(w => w.used_pct).filter(n => n != null); return used.length ? `fullest limit ${Math.round(Math.max(...used))}% used` : null; };
+
+  return [
+    { id: 'general', scope: 'Company', title: 'General', about: 'The company as a whole.',
+      async load() { await client.watch.state().refresh?.(); },
+      sections() {
+        const state = client.watch.state().value ?? {}, paused = Boolean(state.host_paused);
+        return [
+          { fields: [{ key: 'name', label: 'Name', kind: 'info', value: company.company.name, source: 'Set when the company was registered' }] },
+          { title: 'Stopping work', danger: true, fields: [state.can_pause
+            ? { key: 'pausedAll', label: paused ? 'Resume every agent' : 'Pause every agent', help: paused ? 'Every agent is paused. Resuming lets them carry on from where they stopped.' : 'Agents finish the step they are on and wait. Nothing is lost; resume when ready.',
+              kind: 'action', danger: !paused, confirm: paused ? null : 'Pause every agent of the company?', run: async () => { await api.host.pause(!paused); await client.watch.state().refresh?.(); } }
+            : { key: 'pausedAll', label: 'Pause every agent', kind: 'info', value: paused ? 'Paused' : 'Running', source: 'Changed by an administrator of the server' }] }];
+      } },
+    { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text every agent of the company is given before its first turn. Roles add their own.',
+      async load() { guidance = await api.guidance.company(); },
+      values: () => ({ name: guidance.company?.name ?? '', text: guidance.company?.text ?? '' }),
+      save: values => api.guidance.setCompany(values.name, values.text),
+      sections: () => [{ about: guidance.exists ? null : 'Nothing is saved yet. Saving it for the first time also turns on the startup templates kept in the company\'s repositories.', fields: [
+        { key: 'name', label: 'Heading', help: 'What the text is called in an agent\'s prompt.', kind: 'text' },
+        { key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] },
+    { id: 'review', scope: 'Company', title: 'Review criteria', about: 'What every review in the company checks, in this order. A project can add its own, under Projects.',
+      async load() { review = await api.guidance.reviewCriteria(); },
+      values: () => ({ criteria: review.company }),
+      save: values => api.guidance.setCompanyReviewCriteria(values.criteria),
+      sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] },
+    { id: 'roles', scope: 'Company', title: 'Roles', about: 'What each role is for, who it answers to and what its holders are told.',
+      async load() { roles = listOf(await api.roles.list(), 'positions'); },
+      items: { noun: 'role', list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
+        page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
+          async load() { roles = listOf(await api.roles.list(), 'positions'); },
+          values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), description: role.description ?? '', role_prompt: role.role_prompt ?? '' }; },
+          save(values) { const role = roleOf(slug), before = this.values(); return api.roles.define({ slug, ...Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key]))), ...(role ? {} : { title: values.title }) }); },
+          sections: () => { const role = roleOf(slug); return [
+            { fields: [
+              { key: 'title', label: 'Title', kind: 'text' },
+              { key: 'reports_to', label: 'Answers to', kind: 'choice', options: [{ value: '', label: 'No one' }, ...roles.filter(one => one.slug !== slug).map(one => ({ value: one.slug, label: one.title }))] },
+              { key: 'can_manage', label: 'May manage', help: 'Hire, assign, change roles and settle what the company decides.', kind: 'toggle' },
+              { key: 'held', label: 'Held by', kind: 'info', value: role.occupants.join(', ') || 'No one', source: role.kind === 'worker' ? 'A pool of workers' : null }] },
+            { title: 'What it does', fields: [
+              { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
+              { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
+            { title: 'What its holders run on', about: 'Changed on the current page for now.', fields: [
+              { key: 'runsOn', label: 'Accounts and models', kind: 'info', value: role.worker_model_pairs?.length ? role.worker_model_pairs.map(pair => `${pair.model} on ${pair.account}${pair.effort ? ` (${pair.effort})` : ''}`).join(', ') : role.resolved?.model ? `${role.resolved.model} on ${role.resolved.account}` : 'Left to the account',
+                source: role.resolved?.model_source ?? null }] }]; } }) } },
+    { id: 'people', scope: 'Company', title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
+      items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
+        page: handle => ({ get title() { return person[handle]?.name ?? handle; },
+          async load() { person[handle] = await api.staff.get(handle); },
+          values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '' }),
+          save(values) { const before = this.values(); return api.staff.update({ handle, ...(values.name !== before.name ? { name: values.name } : {}), ...(values.persona !== before.persona ? { persona: values.persona } : {}),
+            ...(values.expertise !== before.expertise ? { expertise: words(values.expertise) } : {}) }); },
+          sections: () => [{ fields: [
+            { key: 'name', label: 'Name', kind: 'text' },
+            { key: 'role', label: 'Role', kind: 'info', value: person[handle].positions.map(one => one.title).join(', ') || 'None' },
+            { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask, with commas between.', kind: 'text' },
+            { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long' }] }] }) } },
+    { id: 'accounts', scope: 'Company', title: 'Model accounts', about: 'The sign-ins agents run on. A key or password is never typed here: an account names where the host finds it.',
+      async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
+      items: { noun: 'account', list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account)].filter(Boolean).join(' · ') })),
+        page: name => ({ title: name,
+          async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
+          values: () => { const account = accountOf(name); return { note: account.note ?? '', default_model: account.default_model ?? '', disabled: Boolean(account.disabled) }; },
+          save(values) { const before = this.values(); return api.accounts.define({ name, ...Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== before[key])) }); },
+          sections: () => { const account = accountOf(name); return [
+            { fields: [
+              { key: 'provider', label: 'Maker', kind: 'info', value: account.provider },
+              { key: 'signIn', label: 'Signs in with', kind: 'info', value: SIGN_IN[account.kind] ?? account.kind, source: account.value || null },
+              { key: 'checked', label: 'Limits', kind: 'info', value: account.usage?.error ?? fullest(account) ?? 'Not known', source: account.checked_at ? 'Checked ' + new Date(account.checked_at).toLocaleString() : 'Never checked' },
+              { key: 'check', label: 'Check now', help: 'Asks the maker again for this account\'s limits and models.', kind: 'action', run: () => api.accounts.refresh(name) },
+              { key: 'default_model', label: 'Usual model', help: 'Used when neither the person nor the role names one.', kind: 'choice', options: [{ value: '', label: 'Left to the maker' }, ...(account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ value: model.id, label: model.name || model.id }))] },
+              { key: 'note', label: 'Note', kind: 'text' }] },
+            { title: 'Stopping its use', danger: true, fields: [{ key: 'disabled', label: 'Do not start new sessions on it', kind: 'toggle', source: account.disabled_reason || null }] }]; } }) } },
+    { id: 'pulls', scope: 'Company', title: 'Pull requests', about: 'When the author of a pull request is reminded to rebase.',
+      async load() { policy = await api.forge.prPolicy(); },
+      values: () => ({ behind: policy.company }),
+      save: values => api.forge.setPrPolicy({ behind_limit: values.behind === '' ? null : values.behind }),
+      sections: [{ fields: [{ key: 'behind', label: 'Remind to rebase when behind by', help: '0 never reminds. Empty goes back to the usual 5. A project can set its own, under Projects.', kind: 'number', min: 0, max: 1000, unit: 'commits' }] }] },
+    { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building, who leads each and what each asks of a change.',
+      async load() { projects = listOf(await api.projects.list(), 'projects'); },
+      items: { noun: 'project', list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
+        page: slug => ({ get title() { return projectOf(slug)?.name ?? slug; },
+          // The checks and the reminder are a manager's to read; without them the page still shows the project.
+          async load() {
+            [projects, review, projectPolicy[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')), api.guidance.reviewCriteria().catch(() => null), api.forge.prPolicy(slug).catch(() => null)]);
+          },
+          values: () => { const project = projectOf(slug); return { name: project.name, lead: project.lead ?? '', status: project.status, health: project.health, now: project.now ?? '',
+            ...(review ? { criteria: review.projects.find(one => one.slug === slug)?.criteria ?? [] } : {}), ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}) }; },
+          async save(values) {
+            const before = this.values(), changed = key => !sameAs(values[key], before[key]), fields = ['name', 'lead', 'status', 'health', 'now'].filter(changed);
+            if (fields.length) await api.projects.define({ slug, ...Object.fromEntries(fields.map(key => [key, values[key]])) });
+            if ('criteria' in values && changed('criteria')) await api.guidance.setProjectReviewCriteria(slug, values.criteria);
+            if ('behind' in values && changed('behind')) await api.forge.setPrPolicy({ project: slug, behind_limit: values.behind === '' ? null : values.behind });
+          },
+          sections: () => [
+            { fields: [
+              { key: 'name', label: 'Name', kind: 'text' },
+              { key: 'lead', label: 'Led by', kind: 'choice', options: [...(projectOf(slug).lead ? [] : [{ value: '', label: 'No one' }]), ...company.people.map(p => ({ value: p.handle, label: p.name }))] },
+              { key: 'status', label: 'Status', kind: 'choice', options: [{ value: 'active', label: 'Active' }, { value: 'paused', label: 'Paused' }, { value: 'complete', label: 'Complete' }] },
+              { key: 'health', label: 'Health', kind: 'choice', options: HEALTH },
+              { key: 'now', label: 'Now', help: 'One line: where the project is at.', kind: 'text' }] },
+            ...(review || projectPolicy[slug] ? [{ title: 'Changes', fields: [
+              ...(projectPolicy[slug] ? [{ key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: `The company's is ${projectPolicy[slug].company}` }] : []),
+              ...(review ? [criteriaField('Review criteria of this project', 'Checked after the company\'s.')] : [])] }] : [])] }) } },
+    { id: 'host', scope: 'Server', title: 'How it was started', about: 'The options the host and the server run with. They are set where those are started, not here.',
+      async load() { options = await api.settings(); },
+      sections: () => [...new Set(options.rows.map(row => row.group))].map(group => ({ title: group, fields: options.rows.filter(row => row.group === group).map(row => (
+        { key: row.key, label: row.key, help: row.description, kind: 'info', value: String(row.observed ?? row.default ?? ''), source: [row.source, row.applies].filter(Boolean).join(' · ') })) })) },
+  ];
+}

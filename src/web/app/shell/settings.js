@@ -1,14 +1,17 @@
 // Settings: a window of its own over the workspace. Every page is drawn from its description (see sample/settings.js),
 // so each reads the same way: what a thing is, a line on what it does, and its control; long text and lists get the
 // width of the page; what cannot be undone stands apart and asks before it acts. Values are kept until saved; the bar
-// at the foot says when there is something to save.
+// at the foot says when there is something to save. A page may have to be read first (load) and saving or acting may be
+// refused; both are waited for, and a refusal is said where it happened.
 import { PLAIN, el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showOverlay } from '../ui/overlay.js';
+import { skeleton } from '../ui/parts.js';
 import { THEMES } from './theme.js';
 
 const SCOPES = ['Personal', 'Company', 'Server'];
 const clone = value => JSON.parse(JSON.stringify(value));
+const sectionsOf = page => typeof page.sections === 'function' ? page.sections() : page.sections ?? [];   // a page's sections may depend on what it read
 const option = one => typeof one === 'string' ? { value: one, label: one || 'Not set' } : one;
 
 /** The page that is the app's own: how it looks on this computer. It applies as it is changed. */
@@ -30,10 +33,17 @@ export function showSettings(state, pages = [], first = 'appearance') {
   const drawBar = () => {
     bar.hidden = !dirty();
     bar.classList.remove('insist');
-    if (!bar.hidden && !bar.firstChild) fill(bar, el('span', {}, 'Changes not saved'),
+    if (!bar.hidden && !bar.firstChild) fill(bar, barSays,
       el('button', { class: 'button', onclick: () => open(at.page, at.item) }, 'Discard'),
-      el('button', { class: 'button primary', onclick: () => { shown.save(clone(draft)); open(at.page, at.item); } }, 'Save'));
+      el('button', { class: 'button primary', onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try { await shown.save(clone(draft)); saved = clone(draft); barSays.textContent = 'Changes not saved'; await open(at.page, at.item); }
+        catch (error) { barSays.textContent = 'Not saved: ' + error.message; bar.classList.add('insist'); }
+        button.disabled = false;
+      } }, 'Save'));
   };
+  const barSays = el('span', {}, 'Changes not saved');
   const changed = (key, value) => { draft[key] = value; if (shown.atOnce) { shown.save(clone(draft)); saved = clone(draft); } drawBar(); };
 
   // One control for each kind of value. Each reads and writes the draft.
@@ -58,11 +68,15 @@ export function showSettings(state, pages = [], first = 'appearance') {
     const holder = el('span', { class: 'act' });
     const rest = () => fill(holder, el('button', { class: 'button' + (danger ? ' danger' : ''), onclick: () => confirm ? ask() : done() }, label));
     const ask = () => fill(holder, el('span', { class: 'confirm' }, confirm), el('button', { class: 'button danger', onclick: () => done() }, label), el('button', { class: 'button', onclick: rest }, 'Keep'));
-    const done = () => { run(); after(); };
+    const done = async () => {
+      try { await run(); await after(); }
+      catch (error) { fill(holder, el('span', { class: 'confirm refused', role: 'alert' }, error.message), el('button', { class: 'button', onclick: rest }, 'Close')); }
+    };
     rest();
     return holder;
   };
-  const redraw = () => { const top = body.scrollTop; draw(); body.scrollTop = top; };
+  // After something is done the page is read again, since what it shows may have changed.
+  const redraw = async () => { const top = body.scrollTop; if (shown.load) await shown.load(); if (!dirty()) { saved = shown.values ? shown.values() : {}; draft = clone(saved); } draw(); body.scrollTop = top; };
 
   const list = field => {
     const items = draft[field.key], holder = el('div', { class: 'edit-list' });
@@ -84,7 +98,10 @@ export function showSettings(state, pages = [], first = 'appearance') {
     const addButton = field.add ? el('button', { class: 'button', onclick: () => {
       for (const one of field.add.fields) made[one.key] = one.options ? option(one.options[0]).value : '';
       fill(adding, field.add.fields.map(one => el('label', {}, el('span', {}, one.label), input(one, made, value => { made[one.key] = value; }))),
-        el('span', { class: 'act' }, el('button', { class: 'button primary', onclick: () => { field.add.run({ ...made }); redraw(); } }, field.add.label), el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
+        el('span', { class: 'act' }, el('button', { class: 'button primary', onclick: async () => {
+          try { await field.add.run({ ...made }); await redraw(); }
+          catch (error) { adding.querySelector('.refused')?.remove(); adding.append(el('span', { class: 'confirm refused', role: 'alert' }, error.message)); }
+        } }, field.add.label), el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
       adding.hidden = false; addButton.hidden = true; adding.querySelector('input, select')?.focus();
     } }, icon('plus'), field.add.label) : null;
     return el('div', { class: 'things' },
@@ -108,20 +125,30 @@ export function showSettings(state, pages = [], first = 'appearance') {
     fill(body, el('p', { class: 'about' }, at.item ? null : page.about),
       page.items && !at.item ? el('div', { class: 'item-list' },
         page.items.list().map(item => el('button', { class: 'row tall', onclick: () => open(page.id, item.id) }, el('span', { class: 'text' }, el('span', { class: 'title' }, item.title), el('span', { class: 'detail' }, item.detail)), icon('forward'))),
-        page.items.add ? el('button', { class: 'button', disabled: '', title: 'Not in the sample' }, icon('plus'), page.items.add) : null) : null,
-      (shown.sections ?? []).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') },
+        page.items.add ? el('button', { class: 'button', disabled: '', title: 'Not yet' }, icon('plus'), page.items.add) : null) : null,
+      sectionsOf(shown).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') },
         section.title ? el('h4', {}, section.title) : null, section.about ? el('p', { class: 'about' }, section.about) : null, section.fields.map(fieldRow))));
     drawBar();
   }
   /** Goes to a page, or to one of its items. Refused while there are changes to save or discard. */
-  function open(id, item = null, key = null) {
+  let opening = 0;
+  async function open(id, item = null, key = null) {
     if (shown && dirty() && (id !== at.page || item !== at.item)) { bar.classList.add('insist'); return false; }
-    const page = all.find(one => one.id === id) ?? all[0];
+    const page = all.find(one => one.id === id) ?? all[0], mine = ++opening;
     at = { page: page.id, item };
     shown = item ? page.items.page(item) : page;
-    saved = shown.values ? shown.values() : {}; draft = clone(saved);
+    saved = {}; draft = {};
     for (const [pageId, row] of rows) row.setAttribute('aria-current', String(pageId === page.id));
     find.value = '';
+    // What has to be read is read first: the page itself, and for one of its items the list it belongs to.
+    if (page.load || shown.load) {
+      heading.textContent = item ? page.title : shown.title; bar.hidden = true;
+      fill(body, skeleton(40, 80, 65, 30));
+      try { if (item && page.load && !page.items.list().length) await page.load(); await shown.load?.(); }
+      catch (error) { if (mine === opening) fill(body, el('p', { class: 'quiet' }, 'Could not read this: ' + error.message)); return false; }
+      if (mine !== opening) return false;
+    }
+    saved = shown.values ? shown.values() : {}; draft = clone(saved);
     draw();
     body.scrollTop = 0;
     if (key) { const found = body.querySelector(`[data-key="${key}"]`); found?.classList.add('found'); found?.scrollIntoView({ block: 'center' }); }
@@ -129,16 +156,17 @@ export function showSettings(state, pages = [], first = 'appearance') {
   }
 
   // Finding a setting by what it is called or what it does, across every page.
-  const everything = all.flatMap(page => [
+  const quietly = read => { try { return read(); } catch { return []; } };   // a page not read yet has nothing to find in it
+  const everything = () => all.flatMap(page => [
     { page, label: page.title, help: page.about },
-    ...(page.sections ?? []).flatMap(section => section.fields.map(field => ({ page, key: field.key, label: field.label, help: field.help }))),
-    ...(page.items ? page.items.list().flatMap(item => [{ page, item, label: item.title, help: item.detail },
-      ...page.items.page(item.id).sections.flatMap(section => section.fields.map(field => ({ page, item, key: field.key, label: field.label, help: field.help })))]) : [])]);
+    ...quietly(() => sectionsOf(page).flatMap(section => section.fields.map(field => ({ page, key: field.key, label: field.label, help: field.help })))),
+    ...(page.items ? quietly(() => page.items.list().flatMap(item => [{ page, item, label: item.title, help: item.detail },
+      ...quietly(() => sectionsOf(page.items.page(item.id))).flatMap(section => section.fields.map(field => ({ page, item, key: field.key, label: field.label, help: field.help })))])) : [])]);
   const find = el('input', { class: 'field', type: 'search', placeholder: 'Find a setting', 'aria-label': 'Find a setting', oninput: () => {
     const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return draw();
     if (dirty()) { bar.classList.add('insist'); find.value = ''; return; }
-    const found = everything.filter(one => words.every(word => `${one.label} ${one.help ?? ''} ${one.page.title} ${one.item?.title ?? ''}`.toLowerCase().includes(word))).slice(0, 40);
+    const found = everything().filter(one => words.every(word => `${one.label} ${one.help ?? ''} ${one.page.title} ${one.item?.title ?? ''}`.toLowerCase().includes(word))).slice(0, 40);
     heading.textContent = 'Found';
     fill(body, found.length ? el('div', { class: 'item-list' }, found.map(one => el('button', { class: 'row tall', onclick: () => open(one.page.id, one.item?.id ?? null, one.key) },
       el('span', { class: 'text' }, el('span', { class: 'title' }, one.label), el('span', { class: 'detail' }, [one.page.scope, one.page.title, one.item?.title].filter(Boolean).join(' › ')))))) : el('p', { class: 'quiet' }, 'Nothing is called that.'));
@@ -148,7 +176,7 @@ export function showSettings(state, pages = [], first = 'appearance') {
     const inScope = all.filter(page => page.scope === scope);
     return inScope.length ? [el('div', { class: 'section-title' }, scope),
       inScope.map(page => { const row = el('button', { class: 'row', onclick: () => open(page.id) }, page.title); rows.set(page.id, row); return row; })] : null;
-  }), pages.length ? null : el('p', { class: 'quiet' }, 'The settings of the company and the server are not joined to Serve yet.'));
+  }));
   const close = showOverlay(el('div', { class: 'window settings' }, nav,
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
       el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings' });
