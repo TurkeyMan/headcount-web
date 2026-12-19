@@ -8,6 +8,8 @@ export function createLifetime() {
   const stops = [];
   return {
     follow(source, draw) { stops.push(source.subscribe(() => draw())); },
+    /** Has `stop` called when the view ends. */
+    until(stop) { stops.push(stop); },
     end() { for (const stop of stops.splice(0)) stop(); },
   };
 }

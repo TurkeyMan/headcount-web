@@ -116,10 +116,23 @@ export function createLiveCompany({ client, name }) {
     draw();
   });
   const draw = () => { const now = JSON.stringify([people, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
+  // browser. A chat met for the first time starts as read, and one that is open is being read.
+  const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
+  let chatRows = [], readUpTo = {};
+  try { readUpTo = JSON.parse(localStorage.getItem(seenKey)) ?? {}; } catch { /* nothing kept, or storage is closed: every chat starts as read */ }
+  const directOf = handle => chatRows.find(c => c.members.length === 2 && c.members.map(bare).includes(handle) && c.members.map(bare).includes(bare(me)))?.id;
+  function countUnread() {
+    const before = JSON.stringify(readUpTo), beingRead = new Set([...openChats.keys()].map(id => id.startsWith('@') ? directOf(id.slice(1)) : id));
+    for (const c of chatRows) if (readUpTo[c.id] === undefined || beingRead.has(c.id) || readUpTo[c.id] > c.messages) readUpTo[c.id] = c.messages;
+    if (JSON.stringify(readUpTo) !== before) try { localStorage.setItem(seenKey, JSON.stringify(readUpTo)); } catch { /* counts last while the page does */ }
+    chats = chatRows.map(c => ({ id: c.id, title: c.title, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: c.messages - readUpTo[c.id] }));
+    for (const person of people) person.unread = chats.find(c => c.id === directOf(person.handle))?.unread ?? 0;
+  }
   const stops = [
-    reading('company', state, readState),
+    reading('company', state, s => { readState(s); countUnread(); }),
     reading('tickets', ticketPage, page => { tickets = page.tickets.map(ticketFrom); }),
-    reading('chats', chatPage, page => { chats = page.rows.map(c => ({ id: c.id, title: c.title, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: 0 })); }),
+    reading('chats', chatPage, page => { chatRows = page.rows; countUnread(); }),
     reading('articles', articlePage, page => { articles = page.articles.map(row => ({ slug: row.ref.replace(/^kb:/, ''), title: row.title, tags: row.tags, updated: ago(row.updated_at) })); }),
   ];
 
@@ -174,6 +187,13 @@ export function createLiveCompany({ client, name }) {
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
+
+    /** Says a chat is open and being read, by its id or "@handle"; gives the function that says it no longer is. */
+    reading(id) {
+      openChats.set(id, (openChats.get(id) ?? 0) + 1);
+      countUnread(); draw();
+      return () => { if (openChats.get(id) > 1) openChats.set(id, openChats.get(id) - 1); else openChats.delete(id); };
+    },
 
     /**
      * What can be chosen for an agent to run on, as the model picker draws it (see shell/model-picker.js). Read when asked:
