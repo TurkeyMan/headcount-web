@@ -283,6 +283,41 @@ try {
   assert.equal(pending(), undefined);
   pass('a change of model is queued for a running session and can be withdrawn');
 
+  // Settings read from Serve and save to it; what Serve refuses is said.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.locator('.settings'), nav = (name: string) => settings.locator('nav').getByRole('button', { name, exact: true });
+  await nav('Guidance').click();
+  await settings.getByText('Nothing is saved yet.').waitFor();
+  await settings.getByLabel('Heading').fill('Fixture standards');
+  await settings.getByLabel('Text').fill('Say what changed and why.');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.getByText('Nothing is saved yet.').waitFor({ state: 'detached' });
+  await nav('Review criteria').click();
+  await settings.getByRole('button', { name: 'Add a criterion' }).click();
+  await settings.getByLabel('Short name 1').fill('Not A Slug');
+  await settings.getByLabel('What the reviewer checks 1').fill('The change is tested.');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.locator('.save-bar').getByText(/^Not saved: /).waitFor();
+  await settings.getByLabel('Short name 1').fill('tested');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.locator('.save-bar').waitFor({ state: 'hidden' });
+  assert.equal(await settings.getByLabel('Short name 1').inputValue(), 'tested');
+  await nav('Roles').click();
+  await settings.locator('.item-list .row', { hasText: 'Builder' }).click();
+  await settings.getByLabel('Answerable for').fill('Builds what the tickets ask for.');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.locator('.save-bar').waitFor({ state: 'hidden' });
+  assert.equal(h.db.get<{ description: string }>(`SELECT description FROM positions WHERE slug='builder'`)!.description, 'Builds what the tickets ask for.');
+  await nav('Projects').click();
+  await nav('Model accounts').click();
+  await settings.locator('.item-list .row', { hasText: 'anthropic' }).click();
+  await settings.getByText('Signs in with').waitFor();
+  await nav('How it was started').click();
+  await settings.locator('.setting').first().waitFor();
+  await shot('l5-live-settings');
+  await page.keyboard.press('Escape');
+  pass('settings are read from Serve and saved to it');
+
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
   await mode('Team');
   h.hire({ handle: 'newcomer', name: 'Nia Newcomer', kind: 'human', position: 'manager' });
