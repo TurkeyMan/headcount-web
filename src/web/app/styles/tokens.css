@@ -1,0 +1,121 @@
+/* The design tokens: every colour, size and timing the interface uses is named here once. */
+
+/* Sizes and shapes: the same in every colour scheme. */
+:root {
+  /* Shadows are hard and offset, not soft. */
+  --shadow-overlay: 6px 6px 0 var(--shadow);
+  --shadow-drag: 3px 3px 0 var(--shadow);
+
+  --font: system-ui, "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --text: 13px;
+  --text-small: 12px;
+  --text-tiny: 11px;
+  --text-title: 15px;
+  --text-large: 18px;
+
+  --radius: 2px;
+  --radius-small: 2px;
+  --radius-large: 3px;
+  --row: 26px;         /* a list row */
+  --bar: 32px;         /* a tab strip or header */
+  --rail: 44px;
+  --navigator: 280px;
+  --gap: 6px;
+  --pad: 10px;         /* the space inside a view; kept small on purpose */
+  --quick: 100ms;
+
+  /* The stripes of the mark. */
+  --stripe-1: #f2b233;
+  --stripe-2: #e8590c;
+  --stripe-3: #c2255c;
+  --stripe-4: #0b7285;
+}
+
+/*
+ * Colour schemes. Each names the same things:
+ *   surfaces from the back of the window forward (ground, panel, surface, raised), hover and pressed washes,
+ *   selected / selected-ink (what is selected is shown in reverse, as on an old terminal), lines, three inks,
+ *   the one accent, the rail (dark in every scheme: the fixed landmark of the window), and the hard shadow.
+ * What a state means and the colour of each model are set once for light schemes and once for dark ones, below.
+ */
+
+/* Slate: cool greys, ink and a hot accent. The light scheme. */
+:root, :root[data-theme="slate"] {
+  color-scheme: light;
+  --ground: #aeb7c2; --panel: #dde3ea; --surface: #f3f5f8; --raised: #fbfcfd;
+  --hover: rgb(16 28 48 / 7%); --pressed: rgb(16 28 48 / 13%);
+  --selected: #131820; --selected-ink: #f3f5f8; --scrim: rgb(12 18 28 / 42%);
+  --line: #b4bdc9; --line-strong: #131820;
+  --ink: #131820; --ink-2: #485261; --ink-3: #788494;
+  --accent: #e03e0b; --accent-ink: #ffffff; --accent-soft: rgb(224 62 11 / 14%);
+  --rail-ground: #131820; --rail-ink: #98a3b3; --rail-ink-strong: #ffffff; --rail-hover: rgb(255 255 255 / 10%);
+  --shadow: rgb(12 18 28 / 55%);
+}
+/* Ice: slate with a cold accent. */
+:root[data-theme="ice"] {
+  --ground: #a9b9c6; --panel: #d9e4ec; --surface: #f1f6f9; --raised: #fafdfe;
+  --line: #adbdca; --accent: #0a7ea4; --accent-soft: rgb(10 126 164 / 15%);
+}
+/* Paper: warm, like an old manual. */
+:root[data-theme="paper"] {
+  --ground: #cfc8b8; --panel: #e6e0d2; --surface: #f6f2e7; --raised: #fbf8ef;
+  --hover: rgb(40 32 16 / 7%); --pressed: rgb(40 32 16 / 13%);
+  --selected: #1f1d18; --selected-ink: #f6f2e7; --scrim: rgb(30 26 18 / 40%);
+  --line: #bdb5a2; --line-strong: #1f1d18;
+  --ink: #1f1d18; --ink-2: #57524a; --ink-3: #857f72;
+  --accent: #d9480f; --accent-soft: rgb(217 72 15 / 14%);
+  --rail-ground: #1f1d18; --rail-ink: #a8a294;
+  --shadow: rgb(30 26 18 / 55%);
+}
+/* Midnight: cool and dark, selection in cyan. The dark scheme. */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --ground: #05070b; --panel: #0f141c; --surface: #151b25; --raised: #1c2431;
+  --hover: rgb(200 225 255 / 7%); --pressed: rgb(200 225 255 / 13%);
+  --selected: #3dd6f5; --selected-ink: #06141a; --scrim: rgb(0 0 0 / 60%);
+  --line: #273140; --line-strong: #6f7f95;
+  --ink: #e4ebf5; --ink-2: #a3b0c2; --ink-3: #6b788c;
+  --accent: #ff6b35; --accent-ink: #1a0b04; --accent-soft: rgb(255 107 53 / 18%);
+  --rail-ground: #000000; --rail-ink: #8794a8; --rail-ink-strong: #ffffff; --rail-hover: rgb(255 255 255 / 10%);
+  --shadow: rgb(0 0 0 / 80%);
+}
+/* Phosphor: black with green, as a terminal. */
+:root[data-theme="phosphor"] {
+  color-scheme: dark;
+  --ground: #030604; --panel: #0b120d; --surface: #101a13; --raised: #16231a;
+  --hover: rgb(190 255 210 / 7%); --pressed: rgb(190 255 210 / 13%);
+  --selected: #4ade80; --selected-ink: #04140a; --scrim: rgb(0 0 0 / 60%);
+  --line: #223528; --line-strong: #5f8a6b;
+  --ink: #d8f5e0; --ink-2: #98bfa4; --ink-3: #5f8069;
+  --accent: #facc15; --accent-ink: #1a1503; --accent-soft: rgb(250 204 21 / 16%);
+  --rail-ground: #000000; --rail-ink: #7fa08a; --rail-ink-strong: #ffffff; --rail-hover: rgb(255 255 255 / 10%);
+  --shadow: rgb(0 0 0 / 80%);
+}
+/* Amber: black with amber, as the other terminal. */
+:root[data-theme="amber"] {
+  color-scheme: dark;
+  --ground: #0b0a08; --panel: #171510; --surface: #1e1b15; --raised: #262219;
+  --hover: rgb(255 240 210 / 7%); --pressed: rgb(255 240 210 / 13%);
+  --selected: #ffb000; --selected-ink: #171510; --scrim: rgb(0 0 0 / 60%);
+  --line: #3a352a; --line-strong: #8a8270;
+  --ink: #efe6d2; --ink-2: #b3a98f; --ink-3: #7d7563;
+  --accent: #ff7a29; --accent-ink: #1a1206; --accent-soft: rgb(255 122 41 / 18%);
+  --rail-ground: #000000; --rail-ink: #a8a294; --rail-ink-strong: #fff8ec; --rail-hover: rgb(255 248 236 / 10%);
+  --shadow: rgb(0 0 0 / 80%);
+}
+
+/* What a state means, and one colour per maker of models: the colour says whose model it is, the sign says which. On light schemes. */
+:root {
+  --working: #1f8a3b; --waiting: #b36b00; --failed: #c92a2a; --idle: #8a94a3;
+  --waiting-soft: rgb(240 170 40 / 22%); --failed-soft: rgb(201 42 42 / 12%);
+  --maker-anthropic: #d9480f; --maker-openai: #0b8f6a; --maker-google: #1c6fd6; --maker-xai: #23272e;
+  --maker-deepseek: #5f3dc4; --maker-qwen: #b3329f; --maker-zai: #c2255c; --maker-meta: #8a7a00;
+}
+/* On dark schemes. */
+:root[data-theme="midnight"], :root[data-theme="phosphor"], :root[data-theme="amber"] {
+  --working: #69db7c; --waiting: #ffc94d; --failed: #ff7b72; --idle: #6b788c;
+  --waiting-soft: rgb(255 201 77 / 16%); --failed-soft: rgb(255 123 114 / 15%);
+  --maker-anthropic: #ff8a3d; --maker-openai: #3ddc97; --maker-google: #6aa9ff; --maker-xai: #e9ecef;
+  --maker-deepseek: #a78bfa; --maker-qwen: #f783e0; --maker-zai: #ff6b8b; --maker-meta: #e6cf3a;
+}

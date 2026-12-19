@@ -1,10 +1,9 @@
 // The client served by a plain file server at one address, working with a Serve at another:
 // connect, sign in, live data, a kept session, remember me and sign-out, in a real browser.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, normalize, sep } from 'node:path';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { CompanyContext } from '#headcount/company.ts';
 import { registerCompany } from '#headcount/company-registration.ts';
@@ -13,23 +12,13 @@ import { Harness } from '#headcount/harness.ts';
 import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
+import { startFileServer } from '../fixtures/file-server.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 
-// A file server that knows nothing about Headcount: it maps a path to a file and that is all.
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
-const files = createServer((req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url!, 'http://files').pathname)).replace(/[\\/]$/, sep + 'index.html');
-  const file = join(webDir, path);
-  try {
-    if (!file.startsWith(webDir + sep)) throw new Error('outside');
-    const body = readFileSync(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
-  } catch { res.writeHead(404).end('Not found'); }
-});
-await new Promise<void>(resolve => files.listen(0, '127.0.0.1', resolve));
-const clientOrigin = `http://127.0.0.1:${(files.address() as { port: number }).port}`;
+const files = await startFileServer(webDir);
+const clientOrigin = files.origin;
 
 const root = mkdtempSync(join(tmpdir(), 'headcount-hosted-elsewhere-'));
 const authDb = join(root, 'auth.db');
@@ -129,7 +118,7 @@ try {
   await browser.close();
   if (allowedBefore === undefined) delete process.env.HARNESS_ALLOWED_ORIGINS; else process.env.HARNESS_ALLOWED_ORIGINS = allowedBefore;
   await web?.close();
-  await new Promise(resolve => files.close(resolve));
+  files.close();
   h.db.raw.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 }

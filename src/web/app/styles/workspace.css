@@ -1,0 +1,50 @@
+/* The workspace: columns of stacked views, and the marks shown while a view is dragged. Panes sit edge to edge. */
+.workspace { position: relative; display: flex; min-width: 0; height: 100%; background: var(--line-strong); }
+.column { display: flex; flex-direction: column; min-width: 220px; min-height: 0; }
+.stack { display: flex; flex-direction: column; min-height: 120px; background: var(--surface); overflow: hidden; }
+
+/* Between columns and between the rows of a column: a line that can be dragged to resize. */
+.splitter { flex: none; position: relative; z-index: 1; background: var(--line-strong); }
+.splitter.vertical { width: 1px; cursor: col-resize; }
+.splitter.horizontal { height: 1px; cursor: row-resize; }
+.splitter::after { content: ""; position: absolute; inset: -3px; }   /* easier to catch than a line */
+.splitter:hover, .splitter.dragging { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* The tab strip doubles as the stack's title bar. The pane in use has its bar in reverse. */
+.tabs { display: flex; align-items: stretch; height: var(--bar); flex: none; background: var(--panel); border-bottom: 1px solid var(--line-strong); color: var(--ink-2); }
+.stack.focused .tabs { background: var(--selected); color: color-mix(in srgb, var(--selected-ink) 70%, var(--selected)); }
+.tab-list { display: flex; flex: 1; min-width: 0; overflow: hidden; }
+.tab { position: relative; display: flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; padding: 0 4px 0 10px; border-right: 1px solid color-mix(in srgb, currentColor 35%, transparent); cursor: pointer; user-select: none; }
+.tab:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.tab.active { background: var(--surface); color: var(--ink); font-weight: 700; }
+.stack.focused .tab.active { box-shadow: inset 0 3px 0 var(--accent); }
+.tab .title { flex: 1; }
+.tab .unread { width: 7px; height: 7px; flex: none; background: var(--accent); }
+.tab .icon-button { width: 20px; height: 20px; opacity: 0; color: inherit; }
+.tab:hover .icon-button, .tab.active .icon-button, .tab .icon-button:focus-visible { opacity: 1; }
+.tab-actions { display: flex; align-items: center; gap: 1px; padding: 0 3px; flex: none; }
+.tab-actions .icon-button { color: inherit; }
+.tab-actions .icon-button:hover { background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; }
+
+.view-host { position: relative; flex: 1; min-height: 0; }
+.view-host > .view { position: absolute; inset: 0; }
+.view-host > .view[hidden] { display: none; }
+
+.workspace-empty { margin: auto; max-width: 380px; text-align: center; color: var(--ink-2); }
+.workspace:has(.workspace-empty) { background: var(--ground); }
+.workspace-empty h2 { margin-bottom: 10px; color: var(--ink); font-size: var(--text-large); font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.workspace-empty li { margin-top: 6px; }
+
+/* Dragging a view: a chip follows the pointer and a mark shows where the view will land. */
+.drag-chip { position: fixed; z-index: 50; display: flex; align-items: center; gap: 7px; max-width: 240px; height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); background: var(--raised); box-shadow: var(--shadow-drag); font-weight: 700; pointer-events: none; transform: translate(12px, 12px); }
+.drop-mark { position: fixed; z-index: 40; border: 2px dashed var(--accent); background: var(--accent-soft); pointer-events: none; transition: all 60ms ease-out; }
+.drop-mark.line { border: 0; background: var(--accent); }
+body.dragging-view, body.dragging-view * { cursor: grabbing !important; user-select: none !important; }
+
+/* A menu of what can be done to a view. */
+.menu { position: fixed; z-index: 60; min-width: 210px; padding: 3px; border: 1px solid var(--line-strong); background: var(--raised); box-shadow: var(--shadow-overlay); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 26px; padding: 0 8px; text-align: left; }
+.menu button:hover, .menu button:focus-visible { background: var(--selected); color: var(--selected-ink); outline: 0; }
+.menu button:disabled { opacity: .4; cursor: default; background: none; color: inherit; }
+.menu button kbd { margin-left: auto; }
+.menu hr { margin: 3px 0; border: 0; border-top: 1px solid var(--line); }

@@ -1,0 +1,232 @@
+// The frame of the new interface on its sample company, in a real browser:
+// opening, opening beside, docking by drag and by menu, going back, the overlays, and the layout surviving a reload.
+import assert from 'node:assert/strict';
+import { chromium, type Page } from 'playwright';
+import { startFileServer } from '../fixtures/file-server.ts';
+import { webDir } from '../../tools/server-checkout.ts';
+
+const pass = (name: string) => console.log('PASS ' + name);
+const files = await startFileServer(webDir);
+const browser = await chromium.launch({ executablePath: process.env.WEB_BOOT_CHROMIUM });
+const shots = process.env.SCAFFOLD_SHOTS;   // a folder to save pictures in, when looking at the result by eye
+try {
+  const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+  const problems: string[] = [];
+  page.on('pageerror', error => problems.push(String(error)));
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+  const shot = async (name: string) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: `${shots}/${name}.png` }); } };
+
+  /** The workspace as a picture: columns " | ", rows " / ", the shown tab in [brackets], the focused stack starred. */
+  const picture = (target: Page = page) => target.evaluate(() => [...document.querySelectorAll('.workspace > .column')].map(column =>
+    [...column.querySelectorAll('.stack')].map(stack => (stack.classList.contains('focused') ? '*' : '') +
+      [...stack.querySelectorAll('.tab')].map(tab => { const name = tab.querySelector('.title')!.textContent; return tab.classList.contains('active') ? `[${name}]` : name; }).join(' ')).join(' / ')).join(' | '));
+  const row = (name: string) => page.locator('.navigator .row', { hasText: name }).first();
+  const mode = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const tab = (name: string) => page.locator('.tab', { hasText: name });
+  /** Drags from one element to a point inside another, given as shares of its width and height. */
+  const drag = async (from: ReturnType<typeof tab>, onto: ReturnType<typeof tab>, x: number, y: number) => {
+    const [a, b] = [(await from.boundingBox())!, (await onto.boundingBox())!];
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10);
+    await page.mouse.move(b.x + b.width * x, b.y + b.height * y, { steps: 4 });
+    assert.equal(await page.locator('.drop-mark:not([hidden])').count(), 1, 'the place it will land is marked');
+    await page.mouse.up();
+  };
+
+  await page.goto(files.origin + '/app/sample.html');
+  await page.getByText('Nothing open').waitFor();
+  assert.equal(await page.locator('.rail-button[aria-pressed="true"]').getAttribute('aria-label'), 'Attention');
+  await shot('0-empty');
+
+  // A click goes; a second click goes on in the same view; back returns.
+  await mode('Team');
+  await row('Riley').click();
+  assert.equal(await picture(), '*[Riley]');
+  await row('Ada').click();
+  assert.equal(await picture(), '*[Ada]');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(await picture(), '*[Riley]');
+  assert.equal(await row('Riley').evaluate(node => node.classList.contains('open')), true, 'the navigator marks what is open');
+  pass('a click goes there in the view in use, and back returns');
+
+  // An agent's row says what matters at a glance, and each part opens on its own.
+  const riley = page.locator('.navigator .row.person', { hasText: 'Riley' });
+  assert.match((await riley.innerText()).replace(/\s+/g, ' '), /Riley T-425 Needs a decision: replay depth/);
+  assert.equal(await riley.locator('.model-badge').getAttribute('aria-label'), 'Fable 5.2, max effort');
+  assert.match((await riley.locator('.model-badge').getAttribute('title'))!, /Account: Claude Max · work/, 'the badge names the account the usage is counted against');
+  await riley.hover();
+  await riley.getByRole('button', { name: 'More for Riley' }).click();
+  assert.equal(await page.getByRole('menuitem', { name: 'Open beside' }).isVisible(), true, 'the row button gives the menu a right-click gives');
+  await page.keyboard.press('Escape');
+  assert.equal(await picture(), '*[Riley]');
+  assert.match((await page.getByRole('button', { name: 'Usage limits' }).innerText()).replace(/\s+/g, ' '), /Claude Max · work 5h 71% wk 38%/);
+  // The dot is the warmth of the cache, and the badge of an agent in the middle of a turn pulses.
+  assert.equal(await row('Morgan').locator('.warmth-dot.warm').count(), 1);
+  assert.equal(await row('Morgan').locator('.model-badge.working').count(), 1);
+  assert.equal(await row('Quinn').locator('.warmth-dot.cold').count(), 1);
+  assert.equal(await row('Quinn').locator('.model-badge.working').count(), 0);
+  pass('an agent row shows model, state and work in hand; usage limits stay in sight');
+  await shot('1-team');
+
+  // The count on a row goes to what waits: straight there for one thing, through a choice for several.
+  await page.getByRole('button', { name: '1 waiting on you from Morgan' }).click();
+  assert.equal(await picture(), '*[Release planning]');
+  await page.getByRole('button', { name: '2 waiting on you from Riley' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: /How far back should the event stream replay/ }).click();
+  assert.equal(await picture(), '*[D-14]');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('Alt+ArrowLeft');
+  assert.equal(await picture(), '*[Riley]');
+  pass('the count on a row opens what waits, by pointer or keyboard');
+
+  // What the agent is doing shows above the chat and unfolds; its context is one of its faces.
+  const activity = page.locator('.activity');
+  assert.match(await activity.locator('summary').innerText(), /Needs a decision: replay depth/);
+  await activity.locator('summary').click();
+  assert.equal(await activity.getByText('Ran the tests: 102 passed').isVisible(), true);
+  await activity.locator('summary').click();
+  await page.getByRole('button', { name: 'Context', exact: true }).click();
+  assert.equal(await page.getByText('How it is prompted').isVisible(), true);
+  assert.equal(await page.getByText('Role guidance').isVisible(), true);
+  await shot('1-context');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+
+  // Model and effort are changed in place from the agent's view, and the same picker opens from the agent's menu.
+  await page.getByRole('button', { name: 'Change model and effort' }).click();
+  // Accounts fold; the one in use is open. Models no longer current are behind a button.
+  assert.equal(await page.getByRole('radio').count(), 4);
+  await page.getByRole('button', { name: 'Older models (3)' }).click();
+  assert.equal(await page.getByRole('radio').count(), 7);
+  await page.locator('.model-picker').getByText('ChatGPT Pro').click();
+  assert.equal(await page.getByRole('radio', { name: /Astra/ }).isVisible(), true);
+  await page.locator('.model-picker').getByText('Claude Max · work').click();
+  await page.getByRole('radio', { name: /Opus 5\.5/ }).click();
+  // The default effort depends on the maker of the chosen model, and the picker says how far the choice is from it.
+  assert.match(await page.locator('.effort-note').innerText(), /2 above the default for Opus 5\.5 \(medium\)/);
+  await page.getByRole('group', { name: 'Effort' }).getByRole('button', { name: 'medium' }).click();
+  assert.match(await page.locator('.effort-note').innerText(), /The default for Opus 5\.5/);
+  await shot('1-model-picker');
+  // A change of model says how it will be carried out; a change within one Google sign-in needs no choice.
+  assert.equal(await page.getByRole('group', { name: 'How to change' }).getByRole('button', { name: 'Direct swap' }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: 'Hand over' }).click();
+  await page.getByRole('button', { name: 'Apply' }).click();
+  assert.match(await page.getByRole('button', { name: 'Change model and effort' }).innerText(), /Opus 5\.5 · medium/);
+  assert.equal(await riley.locator('.model-badge').getAttribute('aria-label'), 'Opus 5.5, medium effort');
+  await riley.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change model and effort…' }).click();
+  assert.equal(await page.getByRole('radio', { name: /Opus 5\.5/ }).getAttribute('aria-checked'), 'true');
+  await page.keyboard.press('Escape');
+  // The side buttons of a mouse go back and forward in the view under the pointer.
+  await row('Ada').click();
+  // The browser driver cannot press them, so the release is sent as the browser would send it.
+  const side = (button: number) => page.locator('.view-host').dispatchEvent('mouseup', { button, bubbles: true, cancelable: true });
+  await side(3);
+  assert.equal(await picture(), '*[Riley]');
+  await side(4);
+  assert.equal(await picture(), '*[Ada]');
+  await page.keyboard.press('Alt+ArrowLeft');
+  assert.equal(await picture(), '*[Riley]');
+  pass('model and effort change in place; mouse side buttons and Alt+arrows go back and forward');
+
+  // Middle-click and Ctrl+click open beside; a third column, then tabs.
+  await mode('Tickets');
+  await row('Event stream').click({ button: 'middle' });
+  assert.equal(await picture(), '[Riley] | *[T-425]');
+  await row('Redesign the web client').click({ modifiers: ['Control'] });
+  assert.equal(await picture(), '[Riley] | [T-425] | *[T-428]');
+  await row('Cost view').click({ button: 'middle' });
+  assert.equal(await picture(), '[Riley] | *T-425 [T-437] | [T-428]', 'no room for a fourth column: a tab in the neighbour');
+  await row('Event stream').click();
+  assert.equal(await picture(), '[Riley] | *[T-425] T-437 | [T-428]', 'what is open is shown, not opened twice');
+  // A reference inside a view behaves as a row does.
+  await page.locator('.view:visible .ref', { hasText: '@riley' }).first().click();
+  assert.equal(await picture(), '*[Riley] | [T-425] T-437 | [T-428]');
+  pass('middle-click and Ctrl+click open beside, references included');
+  await shot('2-three-columns');
+
+  // Dragging one gap moves only that gap: twice, since the second drag starts from saved shares.
+  const widths = () => page.evaluate(() => [...document.querySelectorAll('.workspace > .column')].map(column => Math.round(column.getBoundingClientRect().width)));
+  // What a view was scrolled to stays where it was through the drag.
+  assert.equal(await page.evaluate(() => {
+    const long = [...document.querySelectorAll('.workspace .scroll')].find(node => node.scrollHeight > node.clientHeight + 200);
+    if (!long) return false;
+    long.setAttribute('data-held', ''); long.scrollTop = 120;
+    return true;
+  }), true, 'a view long enough to scroll is open');
+  for (const by of [60, -30]) {
+    const before = await widths(), gap = (await page.locator('.workspace > .splitter').nth(1).boundingBox())!;
+    await page.mouse.move(gap.x + gap.width / 2, gap.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(gap.x + gap.width / 2 + by / 2, gap.y + 200);
+    assert.ok(Math.abs((await widths())[0] - before[0]) <= 1, 'the other gap stays put while dragging');
+    await page.mouse.move(gap.x + gap.width / 2 + by, gap.y + 200);
+    await page.mouse.up();
+    const after = await widths();
+    assert.ok(Math.abs(after[0] - before[0]) <= 1 && Math.abs(after[1] - before[1] - by) <= 2 && Math.abs(after[2] - before[2] + by) <= 2, `${before} then ${after}`);
+    assert.equal(await page.evaluate(() => document.querySelector('[data-held]')!.scrollTop), 120, 'the view keeps its place');
+  }
+  pass('dragging a gap resizes only the two panes beside it');
+
+  // Docking by drag: onto the lower half splits a column into two rows; onto a tab strip joins it; to an edge makes a column.
+  await drag(tab('T-437'), page.locator('.stack', { has: tab('T-428') }).locator('.view-host'), 0.5, 0.9);
+  assert.equal(await picture(), '[Riley] | [T-425] | [T-428] / *[T-437]');
+  await shot('3-split');
+  await drag(tab('T-425'), page.locator('.stack', { has: tab('Riley') }).locator('.tabs'), 0.9, 0.5);
+  assert.equal(await picture(), '*Riley [T-425] | [T-428] / [T-437]');
+  await drag(tab('T-425'), page.locator('.stack', { has: tab('T-428') }).locator('.view-host'), 0.95, 0.5);
+  assert.equal(await picture(), 'Riley | [T-428] / [T-437] | *[T-425]'.replace('Riley', '[Riley]'));
+  // From the navigator, straight to a place.
+  await mode('Knowledge');
+  await drag(row('How we deploy'), page.locator('.stack', { has: tab('Riley') }).locator('.view-host'), 0.5, 0.5);
+  assert.equal(await picture(), '*Riley [How we deploy] | [T-428] / [T-437] | [T-425]');
+  // A reference to one post of a chat is one link, to that chat.
+  await page.locator('.ref[data-address="chat/C-88"]', { hasText: /^C-88:412$/ }).first().waitFor();
+  pass('a drag docks a view as a tab, a column or a row, from a tab or from the navigator');
+
+  // The same moves from the menu, for the keyboard.
+  await tab('How we deploy').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to a new column on the right' }).click();
+  assert.equal(await picture(), '[Riley] | *[How we deploy] | [T-428] / [T-437] | [T-425]');
+  await tab('How we deploy').click({ button: 'right' });
+  assert.equal(await page.getByRole('menuitem', { name: 'Move to the column on the right' }).isEnabled(), true);
+  await page.keyboard.press('Escape');
+  await tab('How we deploy').locator('button').click();
+  assert.equal(await picture(), '[Riley] | *[T-428] / [T-437] | [T-425]');
+  pass('every move is also in the menu of a tab; closing gives the space back');
+
+  // Overlays: search and settings, each closing back to the same workspace.
+  const before = await picture();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search' }).fill('review checks');
+  await shot('4-palette');
+  await page.keyboard.press('Control+Enter');
+  assert.equal(await page.locator('.overlay').count(), 0);
+  assert.match(await picture(), /What a review checks/);
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Theme').selectOption('midnight');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'midnight');
+  await shot('5-settings-dark');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.overlay').count(), 0);
+  await shot('6-dark');
+  pass('search and settings open over the workspace and close back to it');
+  assert.notEqual(before, '');
+
+  // The layout and the choices come back after a reload.
+  const kept = await picture();
+  await page.reload();
+  await page.locator('.tab').first().waitFor();
+  assert.equal(await picture(), kept);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'midnight');
+  assert.equal(await page.locator('.rail-button[aria-pressed="true"]').getAttribute('aria-label'), 'Knowledge');
+  pass('the layout, mode and theme survive a reload');
+
+  assert.deepEqual(problems, []);
+} finally {
+  await browser.close();
+  files.close();
+}

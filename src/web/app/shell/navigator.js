@@ -1,0 +1,147 @@
+// The navigator: what can be opened, one list per mode. Every row names an address and behaves as any link does.
+// Rows are kept short so the lists stay usable when the company is large.
+import { PLAIN, el, fill } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { showMenu } from '../ui/menu.js';
+import { avatar, inHand, meter, modelBadge, stateTone } from '../ui/parts.js';
+
+export const MODES = [
+  { id: 'attention', title: 'Attention', icon: 'attention' },
+  { id: 'team', title: 'Team', icon: 'team' },
+  { id: 'chats', title: 'Chats', icon: 'chats' },
+  { id: 'tickets', title: 'Tickets', icon: 'tickets' },
+  { id: 'knowledge', title: 'Knowledge', icon: 'knowledge' },
+];
+const KIND_WORD = { decision: 'Decision', help: 'Help', chat: 'Chat', failure: 'Failure', notice: 'Notice' };
+const KIND_ICON = { decision: 'decision', help: 'attention', chat: 'chats', failure: 'session', notice: 'tickets' };
+/** Ways to narrow the team: which states each keeps. */
+const TEAM_FILTERS = [
+  { id: 'all', title: 'All', keeps: () => true },
+  { id: 'needs', title: 'Needs you', keeps: p => p.state === 'needs_input' || p.state === 'failed' },
+  { id: 'working', title: 'Working', keeps: p => p.state === 'working' },
+  { id: 'idle', title: 'Idle', keeps: p => p.kind === 'agent' && !['needs_input', 'failed', 'working'].includes(p.state) },
+];
+const TICKET_FILTERS = [
+  { id: 'open', title: 'Open', keeps: t => t.status !== 'done' },
+  { id: 'mine', title: 'Mine', keeps: (t, me) => t.assignee === me },
+  { id: 'all', title: 'All', keeps: () => true },
+];
+const SHOWN_IN_HAND = 2;   // the tickets and pull requests named on a person's row before "+n"
+
+const count = (n, quiet) => n ? el('span', { class: 'count' + (quiet ? ' quiet' : '') }, String(n)) : null;
+const section = (title, n) => el('div', { class: 'section-title' }, title, count(n, true));
+/** The button on a row that opens its menu: the same menu a right-click gives. */
+const more = title => el('button', { class: 'icon-button more', 'aria-label': 'More for ' + title, dataset: { more: '' } }, icon('more'));
+
+/**
+ * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts. Gives { draw(mode) }.
+ */
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits }) {
+  // What the person has narrowed or folded, kept while the app is open.
+  const view = { team: 'all', tickets: 'open', folded: new Set() };
+  let mode = 'attention';
+  const draw = (next = mode) => { mode = next; drawNow(); };
+
+  /** One row for one thing, on one line or two. lead: what stands before the text. trailing: what stands after. */
+  const row = ({ address, lead, title, detail, trailing }) =>
+    el('div', { class: 'row' + (detail ? ' tall' : '') + (isOpen(address) ? ' open' : ''), role: 'link', tabindex: '0', dataset: { address } },
+      lead, el('span', { class: 'main' }, el('span', { class: 'title truncate' }, title), detail ? el('span', { class: 'detail truncate' }, detail) : null),
+      el('span', { class: 'trailing' }, trailing, more(title)));
+  const filters = (list, key, counted) => el('div', { class: 'filters', role: 'group' }, list.map(one =>
+    el('button', { class: 'filter', 'aria-pressed': String(view[key] === one.id), onclick: () => { view[key] = one.id; drawNow(); } }, one.title, ' ', el('span', { class: 'n' }, String(counted(one))))));
+
+  /**
+   * A person's row, in two lines. The first: who, the model badge, and what they have in hand. The second: what they
+   * are doing or why they are not. What is in hand opens on its own; the rest of the row opens the chat.
+   */
+  function personRow(p, depth, reports) {
+    const hand = inHand(p).flat(), folded = view.folded.has(p.handle);
+    return el('div', { class: 'row tall person' + (isOpen('chat/@' + p.handle) ? ' open' : ''), role: 'link', tabindex: '0', dataset: { address: 'chat/@' + p.handle } },
+      Array.from({ length: depth }, () => el('span', { class: 'tree-indent' })),
+      reports ? el('button', { class: 'fold-toggle', 'aria-expanded': String(!folded), 'aria-label': (folded ? 'Show' : 'Hide') + ` the ${reports} under ${p.name}`,
+        onclick: event => { event.stopPropagation(); if (folded) view.folded.delete(p.handle); else view.folded.add(p.handle); drawNow(); } }, icon(folded ? 'forward' : 'down')) : el('span', { class: 'fold-toggle' }),
+      avatar(p, { warmth: sample.warmthOf(p) }),
+      el('span', { class: 'main' },
+        el('span', { class: 'title-line' }, el('span', { class: 'title truncate' }, p.name), p.model ? modelBadge(sample.modelOf(p), { working: p.state === 'working' }) : null,
+          folded ? el('span', { class: 'folded-count' }, '+' + reports) : null,
+          el('span', { class: 'in-hand' }, hand.slice(0, SHOWN_IN_HAND), hand.length > SHOWN_IN_HAND ? el('span', { class: 'more-in-hand' }, '+' + (hand.length - SHOWN_IN_HAND)) : null)),
+        el('span', { class: 'doing truncate ' + stateTone(p.state), title: p.doing ?? p.role }, p.doing ?? p.role)),
+      el('span', { class: 'trailing' }, waiting(p), more(p.name)));
+  }
+  /** How much waits on the reader from a person, as a count that goes there: straight to the one thing, or to a choice among several. */
+  function waiting(p) {
+    const items = sample.waitingFrom(p.handle);
+    if (!items.length) return null;
+    const label = `${items.length} waiting on you from ${p.name}`;
+    if (items.length === 1) return el('button', { class: 'count', 'aria-label': label, title: items[0].title, dataset: { address: items[0].address } }, '1');
+    return el('button', { class: 'count', 'aria-label': label, title: label, 'aria-haspopup': 'menu', onclick: event => {
+      event.stopPropagation();
+      const at = event.currentTarget.getBoundingClientRect();
+      showMenu(at.left, at.bottom + 4, items.map(item => ({ label: item.title, hint: KIND_WORD[item.kind], run: () => onOpen(item.address) })));
+    } }, String(items.length));
+  }
+  const everyoneUnder = handle => sample.people.filter(p => p.reportsTo === handle).flatMap(p => [p, ...everyoneUnder(p.handle)]);
+
+  const lists = {
+    attention: () => [
+      section('Waiting on you', sample.attention.length),
+      sample.attention.map(item => row({ address: item.address, title: item.title, detail: item.detail, lead: el('span', { class: 'kind ' + item.kind }, icon(KIND_ICON[item.kind])) })),
+    ],
+    team: () => {
+      const everyone = everyoneUnder(sample.company.me.handle), keeps = TEAM_FILTERS.find(one => one.id === view.team).keeps;
+      const branch = (p, depth) => { const reports = everyoneUnder(p.handle).length; return [personRow(p, depth, reports), ...(view.folded.has(p.handle) ? [] : tree(p.handle, depth + 1))]; };
+      // Under one person, those who share a role stand together under its name, in the order of the roles.
+      const tree = (handle, depth) => {
+        const roles = new Map();
+        for (const p of sample.people.filter(p => p.reportsTo === handle).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))) roles.set(p.role, [...(roles.get(p.role) ?? []), p]);
+        return [...roles].flatMap(([role, holders]) => {
+          if (roles.size < 2 || holders.length < 2) return holders.flatMap(p => branch(p, depth));
+          const key = `role:${handle}:${role}`, folded = view.folded.has(key);
+          return [el('button', { class: 'row role-row', 'aria-expanded': String(!folded), onclick: () => { if (folded) view.folded.delete(key); else view.folded.add(key); drawNow(); } },
+            Array.from({ length: depth }, () => el('span', { class: 'tree-indent' })), el('span', { class: 'fold-toggle' }, icon(folded ? 'forward' : 'down')),
+            el('span', { class: 'title truncate' }, role), el('span', { class: 'count' }, String(holders.length))),
+            ...(folded ? [] : holders.flatMap(p => branch(p, depth + 1)))];
+        });
+      };
+      return [filters(TEAM_FILTERS, 'team', one => everyone.filter(one.keeps).length),
+        // Narrowed, the team is a plain list; whole, it is drawn as who reports to whom.
+        view.team === 'all' ? tree(sample.company.me.handle, 0) : everyone.filter(keeps).map(p => personRow(p, 0, 0))];
+    },
+    chats: () => [
+      section('Groups'),
+      sample.chats.map(c => row({ address: 'chat/' + c.id, title: c.title, detail: c.last, trailing: count(c.unread), lead: el('span', { class: 'kind' }, icon('chats')) })),
+      section('People'),
+      sample.people.filter(p => p.handle !== sample.company.me.handle).map(p => row({ address: 'chat/@' + p.handle, title: p.name, lead: avatar(p, { warmth: sample.warmthOf(p) }), trailing: count(p.unread) })),
+    ],
+    tickets: () => {
+      const me = sample.company.me.handle, keeps = TICKET_FILTERS.find(one => one.id === view.tickets).keeps;
+      return [filters(TICKET_FILTERS, 'tickets', one => sample.tickets.filter(t => one.keeps(t, me)).length),
+        sample.tickets.filter(t => keeps(t, me)).map(t => row({ address: 'ticket/' + t.id, title: t.title, lead: el('span', { class: 'id' }, t.id),
+          trailing: [el('span', { class: 'status ' + t.status.replace(' ', '-') }, t.status), t.assignee ? el('span', {}, '@' + t.assignee) : null] }))];
+    },
+    knowledge: () => [
+      section('Articles'),
+      sample.articles.map(a => row({ address: 'kb/' + a.slug, title: a.title, trailing: a.updated, lead: el('span', { class: 'kind' }, icon('knowledge')) })),
+    ],
+  };
+
+  /** One account's limits: its name, then a bar for each. */
+  const accountLimits = account => el('span', { class: 'account' }, el('span', { class: 'account-name truncate' }, account.name), account.windows.map(meter));
+
+  function drawNow() {
+    const scrolled = root.querySelector('.navigator-body')?.scrollTop ?? 0, first = sample.attention[0];
+    fill(root,
+      el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
+        el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
+      // What waits on the person is in sight from every mode.
+      mode !== 'attention' && first ? el('button', { class: 'attention-strip', onclick: onAttention }, icon('attention'),
+        el('span', { class: 'main truncate' }, el('b', {}, `${sample.attention.length} waiting`), ' · ', first.title)) : null,
+      el('div', { class: 'navigator-body scroll' }, lists[mode]()),
+      // So is how much of each account is used.
+      el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
+      el('div', { class: 'sample-flag' }, 'Sample company. Nothing here is real or saved.'));
+    root.querySelector('.navigator-body').scrollTop = scrolled;
+  }
+  return { draw };
+}

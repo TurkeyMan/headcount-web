@@ -1,0 +1,228 @@
+// Draws the workspace from its layout and turns what the person does there into changes to the layout.
+import * as L from '../../core/workspace-layout.js';
+import { el, fill } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { showMenu } from '../ui/menu.js';
+import { enableDrag } from './drag.js';
+
+const MIN_COLUMN_WIDTH = 360;   // a new column is taken only while every column can be this wide
+const EDGE = 0.22;              // the share of a stack, from each side, that means "a new column here"
+const HALF = 0.28;              // the share of a stack, from top and bottom, that means "split into rows"
+
+/**
+ * layout: a store holding the layout. describe(address) says what an address is.
+ * renderView(address) gives the element that shows it. Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
+ */
+export function createWorkspace({ root, layout, describe, renderView }) {
+  const change = fn => layout.set(fn);
+  const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
+  const open = address => change(l => L.open(l, address));
+  const openBeside = address => change(l => L.openBeside(l, address, { maxColumns: maxColumns() }));
+  const openInTab = address => change(l => L.openInTab(l, address));
+
+  // The element of each view is kept while the view stays on the same address, so what was typed or scrolled is not lost.
+  const shown = new Map();
+  const elementFor = view => {
+    const key = view.id + ' ' + L.addressOf(view);
+    if (!shown.has(key)) shown.set(key, renderView(L.addressOf(view)));
+    return shown.get(key);
+  };
+  const forget = current => {
+    const keep = new Set(current.columns.flatMap(c => c.stacks.flatMap(s => s.views.map(v => v.id + ' ' + L.addressOf(v)))));
+    for (const key of shown.keys()) if (!keep.has(key)) shown.delete(key);
+  };
+
+  function tab(stack, view) {
+    const what = describe(L.addressOf(view)), active = view.id === stack.active;
+    return el('div', { class: 'tab' + (active ? ' active' : ''), role: 'tab', 'aria-selected': String(active), tabindex: active ? '0' : '-1', title: what.title, dataset: { view: view.id } },
+      icon(what.icon), el('span', { class: 'title truncate' }, what.short ?? what.title),
+      !active && what.unread ? el('span', { class: 'unread', title: 'New since you last looked' }) : null,
+      el('button', { class: 'icon-button', 'aria-label': 'Close ' + what.title, dataset: { close: view.id } }, icon('close')));
+  }
+  function stackElement(stack, focused) {
+    const view = stack.views.find(one => one.id === stack.active);
+    const act = (name, label, enabled, run) => el('button', { class: 'icon-button', 'aria-label': label, title: label, disabled: !enabled, onclick: run }, icon(name));
+    return el('section', { class: 'stack' + (focused ? ' focused' : ''), style: `flex: ${stack.size} 1 0`, dataset: { stack: stack.id } },
+      el('header', { class: 'tabs' },
+        el('div', { class: 'tab-list', role: 'tablist' }, stack.views.map(one => tab(stack, one))),
+        el('div', { class: 'tab-actions' },
+          act('back', 'Back', L.canGoBack(layout.get(), view), () => change(l => L.travel(l, view.id, -1))),
+          act('forward', 'Forward', L.canGoForward(layout.get(), view), () => change(l => L.travel(l, view.id, 1))),
+          act('more', 'More for this view', true, event => { const r = event.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, menuForView(view.id)); }))),
+      el('div', { class: 'view-host', role: 'tabpanel' }, elementFor(view)));
+  }
+  function draw(current) {
+    forget(current);
+    if (current.columns.length === 0) return fill(root, emptyState());
+    // A view keeps its element as the frame is rebuilt around it, but an element taken out and put back is scrolled to
+    // its top. So where each was is put back: at its end if it was there, and otherwise where it stood.
+    const scrolled = [...root.querySelectorAll('.scroll')].filter(node => node.scrollTop > 0)
+      .map(node => ({ node, top: node.scrollTop, atEnd: node.scrollHeight - node.scrollTop - node.clientHeight < 40 }));
+    fill(root, current.columns.flatMap((column, index) => [
+      index > 0 ? el('div', { class: 'splitter vertical', dataset: { before: String(index) } }) : null,
+      el('div', { class: 'column', style: `flex: ${column.size} 1 0`, dataset: { column: column.id } }, column.stacks.flatMap((stack, row) => [
+        row > 0 ? el('div', { class: 'splitter horizontal', dataset: { rows: column.id } }) : null,
+        stackElement(stack, stack.id === current.focus)])),
+    ]));
+    for (const { node, top, atEnd } of scrolled) if (node.isConnected) node.scrollTop = atEnd ? node.scrollHeight : top;
+  }
+  const emptyState = () => el('div', { class: 'workspace-empty' }, el('h2', {}, 'Nothing open'), el('ul', {},
+    el('li', {}, 'Click anything on the left to open it here.'),
+    el('li', {}, 'Middle-click or Ctrl+click opens it beside what you have.'),
+    el('li', {}, 'Drag a tab to an edge to split the space.'),
+    el('li', {}, el('kbd', {}, 'Ctrl'), ' ', el('kbd', {}, 'K'), ' finds anything.')));
+
+  // A change of focus alone only moves the highlight: rebuilding under the pointer would lose the click that caused it.
+  layout.subscribe((current, previous) => {
+    if (current.columns !== previous.columns) return draw(current);
+    for (const stack of root.querySelectorAll('.stack')) stack.classList.toggle('focused', stack.dataset.stack === current.focus);
+  });
+
+  root.addEventListener('pointerdown', event => {
+    const stack = event.target.closest('.stack');
+    if (stack) change(l => L.focusStack(l, stack.dataset.stack));
+    if (event.button === 1) event.preventDefault();   // no scroll-by-dragging on a middle click
+  }, true);
+  root.addEventListener('click', event => {
+    const close = event.target.closest('[data-close]'), onTab = event.target.closest('.tab');
+    if (close) change(l => L.close(l, close.dataset.close));
+    else if (onTab) change(l => L.activate(l, onTab.dataset.view));
+  });
+  root.addEventListener('auxclick', event => {
+    const onTab = event.target.closest('.tab');
+    if (onTab && event.button === 1) change(l => L.close(l, onTab.dataset.view));
+  });
+  root.addEventListener('contextmenu', event => {
+    const onTab = event.target.closest('.tab');
+    if (!onTab) return;
+    event.preventDefault();
+    showMenu(event.clientX, event.clientY, menuForView(onTab.dataset.view));
+  });
+  root.addEventListener('keydown', event => {
+    const onTab = event.target.closest('.tab');
+    if (!onTab || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    const next = event.key === 'ArrowLeft' ? onTab.previousElementSibling : onTab.nextElementSibling;
+    if (!next) return;
+    change(l => L.activate(l, next.dataset.view));
+    root.querySelector(`.tab[data-view="${next.dataset.view}"]`)?.focus();
+  });
+
+  // The side buttons of a mouse go back and forward in the view under the pointer; Alt+Left and Alt+Right in the view in use.
+  const travel = (step, stackId = layout.get().focus) => {
+    const stack = L.findStack(layout.get(), stackId)?.stack;
+    if (stack) change(l => L.travel(L.focusStack(l, stack.id), stack.active, step));
+  };
+  const sideButton = event => event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
+  addEventListener('mousedown', event => { if (sideButton(event)) event.preventDefault(); });
+  addEventListener('mouseup', event => {
+    if (!sideButton(event)) return;
+    event.preventDefault();   // the browser's own back and forward would leave the app
+    travel(sideButton(event), event.target.closest?.('.stack')?.dataset.stack);
+  });
+  addEventListener('keydown', event => {
+    if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    event.preventDefault();
+    travel(event.key === 'ArrowLeft' ? -1 : 1);
+  });
+
+  /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */
+  function menuForView(viewId) {
+    const current = layout.get(), found = L.findView(current, viewId);
+    const to = (label, target) => ({ label, disabled: !L.canMove(current, viewId, target), run: () => change(l => L.move(l, viewId, target)) });
+    const neighbour = by => current.columns[found.columnIndex + by]?.stacks[0].id ?? '';
+    const otherRow = found.column.stacks[found.stackIndex === 0 ? 1 : 0];
+    return [
+      to('Move to a new column on the right', { column: found.columnIndex + 1 }),
+      to('Move to a new column on the left', { column: found.columnIndex }),
+      to('Move to the column on the right', { stack: neighbour(1) }),
+      to('Move to the column on the left', { stack: neighbour(-1) }),
+      otherRow ? to('Move to the other row', { stack: otherRow.id }) : to('Split off below', { split: found.stack.id, half: 'bottom' }),
+      'divider',
+      { label: 'Close', run: () => change(l => L.close(l, viewId)) },
+      { label: 'Close the other tabs', disabled: found.stack.views.length < 2,
+        run: () => change(l => found.stack.views.filter(one => one.id !== viewId).reduce((next, one) => L.close(next, one.id), l)) },
+    ];
+  }
+  const menuForAddress = address => [
+    { label: 'Open', run: () => open(address) },
+    { label: 'Open beside', hint: 'Ctrl+click', run: () => openBeside(address) },
+    { label: 'Open in a new tab', run: () => openInTab(address) },
+  ];
+
+  // Resizing: drag the gap between two columns, or between the two rows of a column.
+  root.addEventListener('pointerdown', down => {
+    const splitter = down.target.closest('.splitter');
+    if (!splitter || down.button !== 0) return;
+    down.preventDefault();
+    const [before, after] = [splitter.previousElementSibling, splitter.nextElementSibling];
+    const across = splitter.classList.contains('vertical');
+    const size = node => across ? node.getBoundingClientRect().width : node.getBoundingClientRect().height;
+    const [startBefore, startAfter] = [size(before), size(after)], min = across ? 220 : 120;
+    const shares = () => [...splitter.parentElement.children].filter(node => !node.classList.contains('splitter')).map(size);
+    splitter.classList.add('dragging');
+    // Every pane is first held at the size it has, so only the two beside the gap change while it is dragged.
+    const panes = [...splitter.parentElement.children].filter(node => !node.classList.contains('splitter')), held = panes.map(size);
+    panes.forEach((node, index) => { node.style.flex = `${held[index]} 1 0`; });
+    const moved = event => {
+      const by = Math.max(min - startBefore, Math.min(startAfter - min, across ? event.clientX - down.clientX : event.clientY - down.clientY));
+      before.style.flex = `${startBefore + by} 1 0`; after.style.flex = `${startAfter - by} 1 0`;
+    };
+    const up = () => {
+      removeEventListener('pointermove', moved); removeEventListener('pointerup', up);
+      splitter.classList.remove('dragging');
+      // Shares are kept small and relative, so a stored layout fits a window of any size.
+      const sizes = shares(), least = Math.min(...sizes), relative = sizes.map(one => Math.round(one / least * 1000) / 1000);
+      change(l => across ? L.resizeColumns(l, relative) : L.resizeRows(l, splitter.dataset.rows, relative));
+    };
+    addEventListener('pointermove', moved); addEventListener('pointerup', up);
+  });
+
+  /** Where something dragged to (x, y) would land. */
+  function targetAt(x, y, source) {
+    const current = layout.get();
+    const allowed = target => L.canOpenAt(current, source.address, target);
+    const box = (rect, part) => ({ left: rect.left + rect.width * (part.x ?? 0), top: rect.top + rect.height * (part.y ?? 0), width: rect.width * (part.w ?? 1), height: rect.height * (part.h ?? 1) });
+    const bounds = root.getBoundingClientRect();
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+    if (current.columns.length === 0) return { target: { column: 0 }, rect: box(bounds, { x: .02, y: .02, w: .96, h: .96 }) };
+    const under = document.elementFromPoint(x, y);
+    const line = (left, rect) => ({ left: left - 1.5, top: rect.top + 4, width: 3, height: rect.height - 8 });
+
+    const gap = under?.closest('.splitter.vertical');
+    if (gap) { const target = { column: Number(gap.dataset.before) }, rect = gap.getBoundingClientRect(); return allowed(target) ? { target, line: true, rect: line(rect.left + rect.width / 2, bounds) } : null; }
+
+    const stackNode = under?.closest('.stack');
+    if (!stackNode) {
+      // The margin of the workspace: a new column at that end.
+      const target = { column: x < bounds.left + bounds.width / 2 ? 0 : current.columns.length };
+      return allowed(target) ? { target, line: true, rect: line(target.column === 0 ? bounds.left + 4 : bounds.right - 4, bounds) } : null;
+    }
+    const { stack, columnIndex } = L.findStack(current, stackNode.dataset.stack);
+    const strip = under.closest('.tabs');
+    if (strip) {
+      const tabs = [...strip.querySelectorAll('.tab')].map(node => node.getBoundingClientRect());
+      const index = tabs.findIndex(rect => x < rect.left + rect.width / 2), at = index < 0 ? tabs.length : index;
+      const target = { stack: stack.id, index: at }, stripRect = strip.getBoundingClientRect();
+      return allowed(target) ? { target, line: true, rect: line(at < tabs.length ? tabs[at].left : tabs.at(-1).right, stripRect) } : null;
+    }
+    const rect = stackNode.getBoundingClientRect(), [px, py] = [(x - rect.left) / rect.width, (y - rect.top) / rect.height];
+    const columnRect = stackNode.closest('.column').getBoundingClientRect();
+    const choices = [
+      px < EDGE && { target: { column: columnIndex }, rect: box(columnRect, { w: .5 }) },
+      px > 1 - EDGE && { target: { column: columnIndex + 1 }, rect: box(columnRect, { x: .5, w: .5 }) },
+      py < HALF && { target: { split: stack.id, half: 'top' }, rect: box(rect, { h: .5 }) },
+      py > 1 - HALF && { target: { split: stack.id, half: 'bottom' }, rect: box(rect, { y: .5, h: .5 }) },
+      { target: { stack: stack.id }, rect: box(rect, {}) },
+    ];
+    return choices.find(choice => choice && allowed(choice.target)) ?? null;
+  }
+  const sourceOf = node => {
+    const onTab = node.closest?.('.tab'), named = node.closest?.('[data-address]');
+    if (onTab) { const view = L.findView(layout.get(), onTab.dataset.view)?.view; return view ? { address: L.addressOf(view), title: describe(L.addressOf(view)).title } : null; }
+    return named ? { address: named.dataset.address, title: describe(named.dataset.address).title } : null;
+  };
+  enableDrag(document.body, { sourceOf, targetAt, drop: (source, target) => change(l => L.openAt(l, source.address, target)) });
+
+  draw(layout.get());
+  return { open, openBeside, openInTab, menuForAddress };
+}

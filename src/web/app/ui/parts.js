@@ -1,0 +1,59 @@
+// Small parts drawn the same way everywhere: a person's mark, a reference to a thing, a state.
+import { el } from './dom.js';
+import { icon } from './icons.js';
+
+const STATE_WORDS = { working: 'Working', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start', paused: 'Paused', human: 'Person' };
+const STATE_TONE = { working: 'working', needs_input: 'waiting', paused: 'waiting', failed: 'failed' };
+
+const WARMTH_WORDS = { warm: 'Cache warm: the next turn is cheap', cold: 'Cache cold: the next turn pays in full', unsure: 'Cache may have run out', unknown: 'Cache state not known' };
+
+/** How warm an agent's cache is, as a dot: green warm, red cold, amber unsure, hollow when not known. Nothing for a person, or where there is no cache. */
+export const warmthDot = warmth => WARMTH_WORDS[warmth] ? el('span', { class: 'warmth-dot ' + warmth, role: 'img', 'aria-label': WARMTH_WORDS[warmth], title: WARMTH_WORDS[warmth] }) : null;
+
+/** A person's initial on a disc. An agent's carries its cache warmth as a dot. */
+export const avatar = (person, { large = false, warmth = null } = {}) => el('span', { class: 'avatar' + (large ? ' large' : '') }, person.name[0], warmthDot(warmth));
+
+/** A state in words. */
+export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[state] ?? '') }, STATE_WORDS[state] ?? state);
+
+/** A reference that opens `address`. It behaves as every other thing that names an address does. */
+export const ref = (address, text) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address } }, text);
+
+/** The tickets and pull requests a person has in hand, as references. */
+export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, '#' + id))];
+
+/** The tone of a state: working, waiting or failed, or nothing for a state that needs no colour. */
+export const stateTone = state => STATE_TONE[state] ?? '';
+
+/**
+ * One limit as a bar: how much is used, and a marker for how far through its period it is.
+ * Use ahead of the marker is burning faster than the period allows, and is coloured as a warning; near the end it is coloured as failed.
+ */
+export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed' : w.used > w.elapsed ? 'waiting' : ''), title: `${w.label}: ${w.used}% used, ${w.elapsed}% of the period gone, resets in ${w.resets}` },
+  el('span', { class: 'label truncate' }, w.short), el('span', { class: 'track' }, el('span', { class: 'fill', style: `width: ${Math.min(100, w.used)}%` }), el('span', { class: 'cursor', style: `left: ${Math.min(100, w.elapsed)}%` })),
+  el('span', { class: 'value' }, w.used + '%'));
+
+/**
+ * What an agent runs on, as a badge read at a glance (see modelOf for what it is given):
+ * the colour is the maker and the sign is the model, the badge fills from the bottom with the effort, an older model is dashed,
+ * and a mark at the corner warns that the account in use is near or at its limit. Its title says all of it in words, the account included.
+ * It pulses while the agent is in the middle of a turn.
+ */
+export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
+  style: `--model: var(--maker-${model.maker})`, 'aria-label': `${model.name}, ${model.effortName} effort` + (working ? ', working' : ''),
+  title: `${model.name}, ${model.effortName} effort${working ? ' · working now' : ''}\nAccount: ${model.account}\n${model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`}` }, icon(model.key));
+
+/** An agent's model and effort as text. */
+export const modelText = person => person.effort ? `${person.model} · ${person.effort}` : person.model;
+
+/** Grey bars standing in for detail that is not built yet. */
+export const skeleton = (...widths) => el('div', {}, widths.map(width => el('span', { class: 'skeleton', style: `width: ${width}%` })));
+
+/** Buttons that switch between the faces of one thing, in place. onChange gets the chosen name. */
+export function segments(names, onChange) {
+  const buttons = names.map((name, index) => el('button', { 'aria-pressed': String(index === 0), onclick: () => {
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.textContent === name));
+    onChange(name);
+  } }, name));
+  return el('div', { class: 'segments', role: 'group' }, buttons);
+}

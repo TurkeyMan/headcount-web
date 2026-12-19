@@ -1,0 +1,217 @@
+// A made-up company for the scaffold. Nothing here comes from a server and nothing is saved.
+// Addresses name things the workspace can open: chat/@handle, chat/C-n, ticket/T-n, pr/n, kb/slug, decision/D-n.
+
+import { createStore } from '../ui/store.js';
+
+export const company = { name: 'Northwind Robotics', me: { handle: 'manu', name: 'Manu' } };
+
+/** The efforts an agent can be given, least first. */
+export const efforts = ['low', 'medium', 'high', 'max'];
+
+/**
+ * People, in reporting order. state: working, needs_input, stopped, sleeping, failed, paused, human.
+ * An agent also says which model it runs on, what it is doing or why it is not, and the tickets and pull requests it has in hand.
+ */
+export const people = [
+  { handle: 'manu', name: 'Manu', role: 'Director', kind: 'human', state: 'human', reportsTo: null },
+  { handle: 'morgan', name: 'Morgan', role: 'Engineering manager', kind: 'agent', state: 'working', reportsTo: 'manu', unread: 0,
+    account: 'Claude Max · work', model: 'Opus 5.5', effort: 'high', doing: 'Running the merge train', tickets: ['T-412'], prs: ['186', '7'] },
+  { handle: 'riley', name: 'Riley', role: 'Server maintainer', kind: 'agent', state: 'needs_input', reportsTo: 'morgan', unread: 2,
+    account: 'Claude Max · work', model: 'Fable 5.2', effort: 'max', doing: 'Needs a decision: replay depth', tickets: ['T-425'], prs: [] },
+  { handle: 'steve', name: 'Steve', role: 'Epic lead', kind: 'agent', state: 'working', reportsTo: 'morgan', unread: 0,
+    account: 'Claude Max · spare', model: 'Fable 5.2', effort: 'high', doing: 'Building the workspace frame', tickets: ['T-428', 'T-437'], prs: ['9'] },
+  { handle: 'ada', name: 'Ada', role: 'Coder', kind: 'agent', state: 'needs_input', reportsTo: 'steve', unread: 1,
+    account: 'Claude Max · work', model: 'Sonnet 5.5', effort: 'medium', doing: 'Asked for help: a staging test account', tickets: ['T-431'], prs: ['186'] },
+  { handle: 'quinn', name: 'Quinn', role: 'Reviewer', kind: 'agent', state: 'paused', reportsTo: 'morgan', unread: 0,
+    account: 'ChatGPT Pro', model: 'Sol', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold' },
+  { handle: 'jules', name: 'Jules', role: 'Coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
+    account: 'Claude Max · spare', model: 'Haiku 4.5', effort: 'low', doing: 'Could not start: no account available', tickets: ['T-433'], prs: [] },
+  { handle: 'sasha', name: 'Sasha', role: 'Designer', kind: 'human', state: 'human', reportsTo: 'manu' },
+  ...crowd(),
+];
+
+/** More agents, so the team is as full as a busy company's. Each is made the same way from its place in the list. */
+function crowd() {
+  const names = ['Nora', 'Felix', 'Iris', 'Otto', 'Lena', 'Hugo', 'Mira', 'Theo', 'Zoe', 'Ravi', 'Elsa', 'Jonas', 'Kira', 'Milo', 'Tess', 'Abel', 'Vera', 'Luca'];
+  const leads = ['ada', 'steve', 'riley', 'morgan', 'quinn'];
+  const runs = [['Claude Max · work', 'Sonnet 5.5'], ['Claude Max · spare', 'Haiku 5.5'], ['ChatGPT Pro', 'Terra'], ['Gemini Ultra', 'Hydrogen'], ['Claude Max · work', 'Opus 5.5'], ['Gemini Ultra', 'Carbon'], ['ChatGPT Pro', 'Luna']];
+  const states = [['working', 'Writing the change'], ['working', 'Running the tests'], ['stopped', 'Stopped: nothing assigned'], ['working', 'Reading the review'],
+    ['needs_input', 'Asked for help: access to the repository'], ['sleeping', 'Asleep until its review returns'], ['paused', 'Paused by its manager']];
+  return names.map((name, i) => {
+    const [account, model] = runs[i % runs.length], [state, doing] = states[i % states.length], working = state === 'working' || state === 'needs_input';
+    return { handle: name.toLowerCase(), name, role: i % 3 ? 'Coder' : 'Reviewer', kind: 'agent', state, reportsTo: leads[i % leads.length], unread: i % 6 === 4 ? 1 : 0,
+      account, model, effort: efforts[i % efforts.length], doing, warmth: i === 9 ? 'none' : undefined, tickets: working ? ['T-' + (441 + i)] : [], prs: i % 4 === 1 ? [String(190 + i)] : [] };
+  });
+}
+
+export const pulls = [
+  ...Array.from({ length: 18 }, (unused, i) => ({ id: String(190 + i), title: 'Sample change ' + (i + 1), ticket: 'T-' + (441 + i), state: 'in review', author: 'ada' })).filter((unused, i) => i % 4 === 1),
+  { id: '186', title: 'Sign in from a separately hosted client', ticket: 'T-431', state: 'in review', author: 'ada' },
+  { id: '7', title: 'Complete the client core', ticket: 'T-428', state: 'merged', author: 'steve' },
+  { id: '9', title: 'Frame of the new interface', ticket: 'T-428', state: 'draft', author: 'steve' },
+];
+
+/**
+ * The models there are, by maker. key names the model's sign; its colour is its maker's. old marks one no longer current.
+ * An account offers the models of its maker.
+ */
+export const models = [
+  { name: 'Fable 5.2', key: 'fable', maker: 'Anthropic', note: 'Most capable' },
+  { name: 'Opus 5.5', key: 'opus', maker: 'Anthropic', note: 'Deep work' },
+  { name: 'Sonnet 5.5', key: 'sonnet', maker: 'Anthropic', note: 'Everyday' },
+  { name: 'Haiku 5.5', key: 'haiku', maker: 'Anthropic', note: 'Fast and light' },
+  { name: 'Opus 4.8', key: 'opus', maker: 'Anthropic', note: 'Last year', old: true },
+  { name: 'Sonnet 4.6', key: 'sonnet', maker: 'Anthropic', note: 'Last year', old: true },
+  { name: 'Haiku 4.5', key: 'haiku', maker: 'Anthropic', note: 'Older', old: true },
+  { name: 'Astra', key: 'astra', maker: 'OpenAI', note: 'Most capable' },
+  { name: 'Sol', key: 'sol', maker: 'OpenAI', note: 'Deep work' },
+  { name: 'Terra', key: 'terra', maker: 'OpenAI', note: 'Everyday' },
+  { name: 'Luna', key: 'luna', maker: 'OpenAI', note: 'Fast and light' },
+  { name: 'GPT-5 Codex', key: 'terra', maker: 'OpenAI', note: 'Last year', old: true },
+  { name: 'Carbon', key: 'carbon', maker: 'Google', note: 'Most capable' },
+  { name: 'Neon', key: 'neon', maker: 'Google', note: 'Everyday' },
+  { name: 'Hydrogen', key: 'hydrogen', maker: 'Google', note: 'Fast and light' },
+  { name: 'Carbon Orchestrator', key: 'carbon', maker: 'Google', note: 'Runs sub-agents' },
+  { name: 'Neon Orchestrator', key: 'neon', maker: 'Google', note: 'Runs sub-agents' },
+];
+
+/**
+ * How warm an agent's cache is, which is what its next turn will cost:
+ *   'warm'     held, the next turn is cheap      'cold'     gone, the next turn pays in full
+ *   'unsure'   may have run out                  'unknown'  nothing says either way
+ *   'none'     what it runs on keeps no cache
+ * An agent in the middle of a turn is warm. Where the sample does not say, it follows from the state.
+ */
+export const warmthOf = person => person.kind !== 'agent' ? null
+  : person.warmth ?? { working: 'warm', needs_input: 'unsure', paused: 'unsure', stopped: 'cold', sleeping: 'cold' }[person.state] ?? 'unknown';
+
+/** What waits on the reader from one person. */
+export const waitingFrom = handle => attention.filter(item => item.who === handle);
+
+/** The effort a model runs at when none is chosen. It differs by maker, so the same effort can be a step up for one and a step down for another. */
+export const defaultEffort = modelName => ({ Google: 'high' })[models.find(one => one.name === modelName)?.maker] ?? 'medium';
+
+/**
+ * What there is to know about what a person runs on: { name, key, maker, old, effort (1 to 4), effortName, account, used },
+ * where used is the fullest limit of the account, as a percentage. Null for someone who runs on nothing.
+ */
+export function modelOf(person) {
+  const model = models.find(one => one.name === person.model), account = accounts.find(one => one.name === person.account);
+  if (!model || !account) return null;
+  return { name: model.name, key: model.key, maker: model.maker.toLowerCase(), old: Boolean(model.old), effort: efforts.indexOf(person.effort) + 1, effortName: person.effort,
+    account: account.name, used: Math.max(...account.windows.map(w => w.used)) };
+}
+
+/** Counts the changes made to the sample company, so what shows it can draw again. */
+export const revision = createStore(0);
+/**
+ * How a change of what a person runs on would be carried out:
+ *   'none'    nothing changes
+ *   'kept'    it applies on the next turn in the same session, with nothing lost: a change of effort alone, or a change of
+ *             model within one Google sign-in, where the model is a setting of the session
+ *   'choose'  the person chooses between a direct swap, which carries the history into the new model, and a handover,
+ *             where the agent writes a brief and a fresh session starts from it
+ */
+export function changePath(person, { account, model, effort }) {
+  if (account === person.account && model === person.model) return effort === person.effort ? 'none' : 'kept';
+  const maker = name => accounts.find(one => one.name === name)?.maker;
+  return account === person.account && maker(account) === 'Google' ? 'kept' : 'choose';
+}
+
+/** Puts a person on another account, model and effort. */
+export function setModel(handle, { account, model, effort }) {
+  Object.assign(people.find(p => p.handle === handle), { account, model, effort });
+  revision.set(n => n + 1);
+}
+
+/** What an agent is given before its first turn, in the order it reads it: [part, where it comes from]. */
+export const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance', 'from its position'], ['Company standards', 'set by the company'],
+  ['Startup guidance', 'set by its manager'], ['Ticket brief', 'the work in hand'], ['Notices', 'what arrived while it worked']];
+
+/** What a person has just done, newest first: [{ at, text }]. */
+export const activityOf = person => [
+  { at: '10:14', text: person.doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
+  { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' }];
+
+/**
+ * The accounts the agents run on: there may be several with one maker, and each has its own limits, few or many.
+ * For each limit: used is the percentage used, elapsed the percentage of its period gone by.
+ */
+export const accounts = [
+  { name: 'Claude Max · work', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 71, elapsed: 66, resets: '1 h 40 m' }, { label: 'Week', short: 'wk', used: 38, elapsed: 57, resets: '3 d' }, { label: 'Week, Opus', short: 'wk Opus', used: 64, elapsed: 57, resets: '3 d' }] },
+  { name: 'Claude Max · spare', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 4, elapsed: 3, resets: '4 h 50 m' }, { label: 'Week', short: 'wk', used: 92, elapsed: 86, resets: '1 d' }] },
+  { name: 'ChatGPT Pro', maker: 'OpenAI', windows: [{ label: '5 hours', short: '5h', used: 12, elapsed: 20, resets: '4 h' }, { label: 'Week', short: 'wk', used: 100, elapsed: 98, resets: '3 h' }] },
+  { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: '5 d' }] },
+];
+
+export const tickets = [
+  ...Array.from({ length: 30 }, (unused, i) => ({ id: 'T-' + (441 + i), title: ['Tighten', 'Document', 'Test', 'Rework', 'Speed up', 'Fix'][i % 6] + ' ' + ['the session picker', 'account rotation', 'the cost report', 'ticket filters', 'the review packet', 'forge sync', 'the inbox'][i % 7],
+    status: ['in progress', 'open', 'review', 'open', 'blocked', 'done'][i % 6], assignee: i < 18 ? ['nora', 'felix', 'iris', 'otto', 'lena', 'hugo', 'mira', 'theo', 'zoe', 'ravi', 'elsa', 'jonas', 'kira', 'milo', 'tess', 'abel', 'vera', 'luca'][i] : null,
+    project: i % 2 ? 'Web' : 'Server', now: 'Sample ticket' })),
+  { id: 'T-412', title: 'Run the merge train for this week', status: 'in progress', assignee: 'morgan', project: 'Server', now: 'Three PRs queued, one waiting on CI' },
+  { id: 'T-425', title: 'Event stream for live state', status: 'blocked', assignee: 'riley', project: 'Server', now: 'Waiting on a decision about replay depth' },
+  { id: 'T-428', title: 'Redesign the web client', status: 'in progress', assignee: 'steve', project: 'Web', now: 'Scaffold of the workspace frame' },
+  { id: 'T-431', title: 'Sign in from a separately hosted client', status: 'review', assignee: 'ada', project: 'Server', now: 'Round 2 with the reviewer' },
+  { id: 'T-433', title: 'Narrow layout for phones', status: 'open', assignee: 'jules', project: 'Web', now: 'Could not start: no account available' },
+  { id: 'T-437', title: 'Cost view by project', status: 'open', assignee: null, project: 'Web', now: 'Not started' },
+];
+
+export const chats = [
+  { id: 'C-88', title: 'Release planning', members: ['manu', 'morgan', 'riley', 'steve'], last: 'Morgan: Friday still looks right if the stream lands.', unread: 3 },
+  { id: 'C-91', title: 'Client redesign', members: ['manu', 'steve', 'sasha'], last: 'Sasha: The rail feels right at this width.', unread: 0 },
+  { id: 'C-93', title: 'Flaky browser test', members: ['ada', 'quinn', 'steve'], last: 'Quinn: Passes alone, fails under load.', unread: 0 },
+];
+
+export const articles = [
+  { slug: 'deploy-process', title: 'How we deploy', tags: ['process', 'server'], updated: '2 days ago' },
+  { slug: 'review-criteria', title: 'What a review checks', tags: ['process'], updated: 'last week' },
+  { slug: 'client-architecture', title: 'Web client: core and interface', tags: ['web', 'architecture'], updated: 'today' },
+  { slug: 'forge-setup', title: 'Connecting a GitHub repository', tags: ['integrations'], updated: '3 weeks ago' },
+];
+
+/** What waits on the person, most costly to leave first. kind: decision, help, chat, failure, notice. */
+export const attention = [
+  { kind: 'decision', address: 'decision/D-14', who: 'riley', title: 'How far back should the event stream replay?', detail: 'Blocked for 2 h · T-425' },
+  { kind: 'help', address: 'chat/@ada', who: 'ada', title: 'Needs a test account on the staging Serve', detail: 'Asked 40 min ago · T-431' },
+  { kind: 'chat', address: 'chat/C-88', who: 'morgan', title: 'Release planning', detail: '3 new messages' },
+  { kind: 'chat', address: 'chat/@riley', who: 'riley', title: 'Riley', detail: '2 new messages' },
+  { kind: 'failure', address: 'chat/@jules', who: 'jules', title: 'Jules could not start', detail: 'No account available · T-433' },
+  { kind: 'notice', address: 'ticket/T-431', who: 'quinn', title: 'T-431 passed review round 1', detail: '1 h ago' },
+];
+
+export const decisions = [
+  { id: 'D-14', from: 'riley', ticket: 'T-425', question: 'How far back should the event stream replay after a reconnect?',
+    choices: ['Last 100 events', 'Everything since the last seen event', 'Nothing; the client reads state again'], blocked: '2 h' },
+];
+
+const person = handle => people.find(p => p.handle === handle);
+
+/**
+ * What an address stands for: { kind, icon, title, subtitle?, unread? }.
+ * kind is chat, ticket, article or decision; an unknown address is described as missing rather than thrown on.
+ */
+export function describe(address) {
+  const [kind, id] = [address.slice(0, address.indexOf('/')), address.slice(address.indexOf('/') + 1)];
+  if (kind === 'chat' && id.startsWith('@')) {
+    const p = person(id.slice(1));
+    if (p) return { kind: 'chat', icon: 'chats', title: p.name, subtitle: p.role, unread: p.unread ?? 0, person: p };
+  }
+  if (kind === 'chat') { const c = chats.find(one => one.id === id); if (c) return { kind: 'chat', icon: 'chats', title: c.title, subtitle: `${c.members.length} people`, unread: c.unread, chat: c }; }
+  if (kind === 'pr') { const pr = pulls.find(one => one.id === id); if (pr) return { kind: 'pull', icon: 'pull', title: `#${pr.id} ${pr.title}`, short: '#' + pr.id, pull: pr }; }
+  if (kind === 'ticket') { const t = tickets.find(one => one.id === id); if (t) return { kind: 'ticket', icon: 'tickets', title: `${t.id} ${t.title}`, short: t.id, ticket: t }; }
+  if (kind === 'kb') { const a = articles.find(one => one.slug === id); if (a) return { kind: 'article', icon: 'knowledge', title: a.title, article: a }; }
+  if (kind === 'decision') { const d = decisions.find(one => one.id === id); if (d) return { kind: 'decision', icon: 'decision', title: `${d.id} Decision`, short: d.id, decision: d }; }
+  return { kind: 'missing', icon: 'more', title: address };
+}
+
+/** The address a reference such as "T-425", "@riley", "C-88", "C-88:412" (one post of it), "kb:deploy-process" or "D-14" opens. */
+export const addressOfRef = ref => ref[0] === '@' ? 'chat/' + ref : ref.startsWith('T-') ? 'ticket/' + ref : ref.startsWith('C-') ? 'chat/' + ref.split(':')[0]
+  : ref.startsWith('D-') ? 'decision/' + ref : ref.startsWith('kb:') ? 'kb/' + ref.slice(3) : ref;
+
+/** Everything that can be searched for, as { address, title, group }. */
+export const everything = () => [
+  ...people.filter(p => p.handle !== company.me.handle).map(p => ({ address: 'chat/@' + p.handle, title: p.name, hint: p.role, group: 'People' })),
+  ...chats.map(c => ({ address: 'chat/' + c.id, title: c.title, hint: c.id, group: 'Chats' })),
+  ...tickets.map(t => ({ address: 'ticket/' + t.id, title: t.title, hint: t.id, group: 'Tickets' })),
+  ...articles.map(a => ({ address: 'kb/' + a.slug, title: a.title, hint: a.tags.join(', '), group: 'Knowledge' })),
+];
