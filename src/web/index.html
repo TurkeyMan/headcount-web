@@ -1612,7 +1612,45 @@ async function openPoolAdd(pos, trigger) {
   }, { once: true });
   document.body.append(dialog); preview(); dialog.showModal(); name.focus();
 }
-function poolSessionImport(pos, accounts, dialog, current, setBusy, back) {
+/** Import an external session straight into a role, from the role's own page. Holders of a standing role keep it. */
+function openRoleImport(pos, accounts, trigger) {
+  document.querySelector('dialog.pool-add-dialog')?.close();
+  const epochAtOpen = contextEpoch;
+  let busy = false;
+  const dialog = el('dialog', { class: 'pool-add-dialog', 'aria-labelledby': 'role-import-title' },
+    el('h2', { id: 'role-import-title' }, pos.kind === 'worker' ? `Import a session into the ${pos.title} pool` : `Import a session as ${pos.title}`),
+    pos.kind !== 'worker' && pos.occupants?.length ? el('p', { class: 'muted' },
+      `${pos.occupants.map(h => '@' + h).join(', ')} already ${pos.occupants.length === 1 ? 'holds' : 'hold'} this role and will keep it. The imported agent joins alongside.`) : null);
+  const pane = poolSessionImport(pos, accounts, dialog, () => epochAtOpen === contextEpoch && dialog.open, value => { busy = value; }, () => dialog.close(), 'Cancel');
+  dialog.append(pane);
+  dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (epochAtOpen === contextEpoch && trigger.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.append(dialog); dialog.showModal(); pane.querySelector('select')?.focus();
+}
+/** The role page's import card, or null for people who cannot import. */
+function roleImportCard(pos) {
+  if (!S.can_import_session) return null;
+  const says = el('p', { role: 'status' });
+  const open = el('button', { type: 'button', onclick: async () => {
+    open.disabled = true; says.textContent = '';
+    try {
+      const accounts = await api('session-import/accounts');
+      if (!open.isConnected) return;
+      if (accounts.length) openRoleImport(pos, accounts, open);
+      else says.textContent = 'No account here can import sessions. Sign in to Claude Code, Codex or Antigravity on this machine first.';
+    } catch (error) { says.textContent = error.message; }
+    finally { open.disabled = false; }
+  } }, 'Import session…');
+  return [el('h2', {}, 'Import a session'), el('div', { class: 'card' },
+    el('p', { class: 'muted' }, pos.kind === 'worker' ? 'Bring in a Claude Code, Codex or Antigravity session from this machine, with its history, as a new agent in this pool.'
+      : 'Bring in a Claude Code, Codex or Antigravity session from this machine, with its history, as a new agent in this role.'),
+    el('div', { class: 'actions' }, open), says)];
+}
+function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLabel = 'Back') {
+  const noun = pos.kind === 'standing' ? 'agent' : 'worker';
   const account = el('select', { 'aria-label': 'Import account' }, el('option',{value:''},'Choose an account'),
     accounts.map(a=>el('option',{value:a.name},`${a.name} · ${a.runtime}`)));
   const sessions = el('select', { 'aria-label': 'External session', disabled:true });
@@ -1623,8 +1661,8 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back) {
   const memories = el('div', { class:'import-memories' });
   const notice = el('p', { role:'status' });
   const confirm = el('input', { type:'checkbox', disabled:true });
-  const submit = el('button', { type:'submit', class:'primary', disabled:true }, 'Import worker');
-  const cancel = el('button', { type:'button', onclick:back }, 'Back');
+  const submit = el('button', { type:'submit', class:'primary', disabled:true }, 'Import '+noun);
+  const cancel = el('button', { type:'button', onclick:back }, backLabel);
   let initial = [], candidates = [], generation = 0, saving = false, searchTimer;
   // Claude project memories for the selected session's folder: {include, scope, keys} or null when there are none.
   let memoryChoice = null, memoryVersion = 0;
@@ -1653,7 +1691,7 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back) {
   }
   const pane = el('form', {},
     field('Account',account), field('Search sessions',search), field('Session',sessions),
-    el('label',{for:name.id},'Worker name'), name, details, memories,
+    el('label',{for:name.id},noun === 'agent' ? 'Agent name' : 'Worker name'), name, details, memories,
     el('label',{},confirm,' I confirm the working directory shown above.'), notice,
     el('div',{class:'actions'},submit,cancel));
   const active = () => current() && pane.isConnected;
@@ -1734,7 +1772,7 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back) {
         el('p',{class:'muted'},row.model || 'Model reported on import when available', row.effort ? ' · '+row.effort : '',
           row.updated ? ' · '+when(new Date(row.updated).toISOString()) : ''));
       if (row.liveCheckout) details.append(el('p',{class:'err'},'This directory overlaps the live Serve checkout.'));
-      if (row.launch === 'home') details.append(el('p',{},'The original directory is protected or unavailable. The worker will start in its Headcount home.'));
+      if (row.launch === 'home') details.append(el('p',{},'The original directory is protected or unavailable. The '+noun+' will start in its Headcount home.'));
       if (row.launch === 'unavailable') details.append(el('p',{class:'err'},'This runtime needs its original working folder to fork. The folder is protected or unavailable.'));
     }
     update();
@@ -4113,7 +4151,7 @@ async function viewRoles(slug, sub) {
       el('div', { class: 'actions' }, act('Spawn', async () => {
         const r = await tool('worker_spawn', { position: p.slug, brief: brief.value || undefined, ticket: ticket.value.trim() || undefined, model: wr.modelValue || undefined, account: wr.account.value || undefined, effort: wr.effortValue ?? undefined });
         await refresh(); location.hash = '#/team/' + r.worker.slice(1) + '/session'; return 'Spawned ' + r.worker;
-      }), el('span', { class: 'muted' }, 'The worker reports to you, runs in its own home directory, and leaves when it is done.'))));
+      }), el('span', { class: 'muted' }, 'The worker reports to you, runs in its own home directory, and leaves when it is done.'))), ...(roleImportCard(p) ?? []));
     }
   } else {
     const handle = el('input', { placeholder: 'handle' }), name = el('input', { placeholder: 'display name' }), persona = el('textarea', { placeholder: 'Optional: individual character and working style' });
@@ -4122,6 +4160,7 @@ async function viewRoles(slug, sub) {
     const leaver = el('select', {}, p.occupants.map(h => el('option', {}, h)));
     detail.append(el('h2', {}, 'Add someone new to this role'), el('div', { class: 'card' }, el('div', { class: 'grid2' }, field('Handle', handle), field('Name', name), field('Kind', kind)), field('Persona', persona),
         el('div', { class: 'actions' }, act('Hire', async () => { await tool('staff_hire', { handle: handle.value.trim(), name: name.value || undefined, kind: kind.value, position: p.slug, persona: persona.value || undefined }); await refresh(); route(); return 'Hired'; }))),
+      ...(roleImportCard(p) ?? []),
       el('h2', {}, 'Seat an existing person'), el('div', { class: 'card' }, el('div', { class: 'grid2' }, field('Person', who), field('Until (optional, e.g. covering for a day)', until)),
         el('div', { class: 'actions' }, act('Seat', async () => { await tool('seat_assign', { handle: who.value, position: p.slug, until: until.value ? new Date(until.value + 'T23:59:59').toISOString() : undefined }); await refresh(); route(); return 'Seated'; }, ''),
           p.occupants.length ? [leaver, act('Remove from role', async () => { await tool('seat_assign', { handle: leaver.value, position: p.slug, remove: true }); await refresh(); route(); return 'Removed'; }, '')] : null)));

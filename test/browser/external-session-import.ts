@@ -43,6 +43,7 @@ try {
   const companies = openWebCompanies(h, 'owner', { version: 2, revision: 'fixture', companies:
     [h, secondary].map(({context}) => ({ id: context.id, home: context.home, operator: 'owner' })) });
   secondary.setPeerCompanyHomes(companies.get('secondary')!.h.peerHomes);
+  let offerLead = false;
   const imports = new SessionImports(companies.list.map(c => c.h), async (selected, account) => {
     assert.ok(selected === h || selected === secondary);
     assert.equal(account.name,'codex');
@@ -51,6 +52,7 @@ try {
       { id:'external-one', title:'Existing external session', cwd, model:'gpt-fixture', updated:Date.now() },
       { id:'internal-one', title:'Headcount session', cwd:join(h.context.homesDir,'S-10-worker') },
       { id:'protected-one', title:'Protected original folder', cwd:h.context.home },
+      ...(offerLead ? [{ id:'lead-one', title:'Lead session', cwd:h.context.home }] : []),
       ...(selected === h ? [
         ...Array.from({length:157}, (_, i) => ({ id:`recent-${i}`, title:'Recent session', cwd })),
         { id:'last-by-date', title:'Older external session', cwd },
@@ -190,6 +192,33 @@ try {
     assert.equal(homeSession.launch_cwd, null);
     assert.equal(homeSession.import_pending, 0);
     assert.deepEqual(secondary.additionalWorkdirs(manager.id,'worker',homeSession.staff_id).configured, []);
+
+    // A standing role takes an import from its own page, in any company, beside whoever holds it already.
+    offerLead = true;
+    secondary.definePosition({ slug:'lead', title:'Lead' });
+    secondary.hire({ handle:'first-lead', kind:'agent', position:'lead' });
+    await page.goto(web.url + '/c/secondary/#/roles/lead');
+    await page.reload();
+    await page.getByRole('button',{name:'Import session…'}).click();
+    await dialog.getByRole('heading',{name:'Import a session as Lead'}).waitFor();
+    await dialog.getByText('@first-lead already holds this role and will keep it.').waitFor();
+    await dialog.getByRole('button',{name:'Cancel'}).click();
+    await dialog.waitFor({ state:'detached' });
+    await page.getByRole('button',{name:'Import session…'}).click();
+    await dialog.getByRole('combobox',{name:'Import account'}).selectOption('codex');
+    await sessions.selectOption('lead-one');
+    await dialog.getByText(/The agent will start in its Headcount home/).waitFor();
+    await dialog.getByLabel('Agent name').fill('Imported Lead');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button',{name:'Import agent'}).click();
+    await page.waitForURL(/\/c\/secondary\/#\/team\/imported-lead\/session$/);
+    const lead = secondary.staff('imported-lead');
+    assert.equal(lead.manager_id, null);
+    assert.equal(secondary.activeSession(lead.id)!.position_id, secondary.position('lead').id);
+    assert.deepEqual(secondary.occupants(secondary.position('lead').id).map(s => s.handle), ['first-lead', 'imported-lead']);
+    // Pools offer it on their page as well.
+    await page.goto(web.url + '/c/secondary/#/roles/pool');
+    await page.getByRole('button',{name:'Import session…'}).waitFor();
     assert.deepEqual(errors,[]);
   } finally { await browser.close();await web.close(); }
 } finally {
@@ -197,4 +226,4 @@ try {
   h.db.raw.close();
   rmSync(root,{recursive:true,force:true,maxRetries:3});
 }
-console.log('PASS pool import confirmation, filtering, immediate history and in-place switching in a scheduled company');
+console.log('PASS pool and standing role import, confirmation, filtering, immediate history and in-place switching in a scheduled company');
