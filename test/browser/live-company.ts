@@ -186,6 +186,33 @@ try {
   assert.deepEqual({ ...h.db.get('SELECT model, effort, account_id FROM staff WHERE id=?', ada.id) }, { model: 'claude-opus-fixture', effort: 'high', account_id: claudeAccount.id });
   pass('a model, account and effort are chosen for an agent');
 
+  // A message in a chat that is not open counts on its row until the chat is opened.
+  await mode('Chats');
+  h.post(Number(String(talk).replace(/\D/g, '')), ada.id, 'One more thing.');
+  const planning = row('Planning');
+  await page.waitForFunction(() => [...document.querySelectorAll('.navigator .row')].find(one => one.textContent!.includes('Planning'))?.querySelector('.count')?.textContent === '1', null, { timeout: 15_000 });
+  await planning.click();
+  await page.waitForFunction(() => ![...document.querySelectorAll('.navigator .row')].find(one => one.textContent!.includes('Planning'))?.querySelector('.count'), null, { timeout: 15_000 });
+  pass('a chat counts what has not been read');
+
+  // Someone at the end of a chat stays at the end as more is said; someone further up keeps their place.
+  const talkId = Number(String(talk).replace(/\D/g, '')), group = page.locator('.view:visible', { has: page.locator('.composer') });
+  const scroller = group.locator('.view-body'), fromEnd = () => scroller.evaluate(node => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight));
+  for (let n = 1; n <= 40; n++) h.post(talkId, operator.id, `Line ${n} of many.`);
+  await group.locator('.message', { hasText: 'Line 40 of many.' }).waitFor({ timeout: 15_000 });
+  await page.waitForFunction(() => { const node = document.querySelector('.view:not([hidden]) .view-body')!; return node.scrollHeight - node.scrollTop - node.clientHeight < 2; });
+  await scroller.evaluate(node => { node.scrollTop = 120; });
+  await page.waitForTimeout(100);
+  h.post(talkId, operator.id, 'Said while reading further up.');
+  await group.locator('.message', { hasText: 'Said while reading further up.' }).waitFor({ timeout: 15_000 });
+  assert.equal(await scroller.evaluate(node => Math.round(node.scrollTop)), 120);
+  await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await page.waitForTimeout(100);
+  h.post(talkId, operator.id, 'Said while reading the end.');
+  await group.locator('.message', { hasText: 'Said while reading the end.' }).waitFor({ timeout: 15_000 });
+  assert.ok(await fromEnd() < 2, 'the end stays in sight');
+  pass('a chat keeps the reader where they are, or at the end');
+
   // An article reads as a page, with its lists and references.
   await mode('Knowledge');
   await row('How we sign in').click();

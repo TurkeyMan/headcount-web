@@ -177,6 +177,7 @@ export function chatView({ what, sample, life }) {
       inHand(person));
   };
 
+  if (sample.reading) life.until(sample.reading(id));   // what is open is being read, so it does not count as unread
   life.follow(talk, drawTalk);
   life.follow(sample.revision, drawHead);
   drawHead();
