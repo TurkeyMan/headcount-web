@@ -2,7 +2,8 @@
 // Every detail is below in a section that folds, open only where something is still to do. A tile opens its section.
 // In a wide pane the facts and what the ticket is tied to stand in a column at the side.
 import { el, fill } from '../ui/dom.js';
-import { linked, ref, skeleton } from '../ui/parts.js';
+import { ref, skeleton } from '../ui/parts.js';
+import { inline, prose } from '../ui/prose.js';
 
 const STATUS_TONE = { 'in progress': 'working', done: 'working', blocked: 'failed', review: 'waiting' };
 const PULL_TONE = { merged: 'working', 'in review': 'waiting', open: 'waiting', failed: 'failed' };
@@ -57,7 +58,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
   const isOpen = (key, byDefault) => folded.has(key) ? folded.get(key) : byDefault;
   /** A quiet line that unfolds, such as "5 settled". */
   const fold = (key, title, ...content) => el('details', { class: 'settled', open: isOpen(key, false), ontoggle: event => folded.set(key, event.currentTarget.open) }, el('summary', {}, title), content);
-  const text = words => linked(words, sample.addressOfRef);
+  const text = words => inline(words, sample.addressOfRef);
   const statusPill = status => el('span', { class: 'pill ' + (STATUS_TONE[status] ?? '') }, status);
 
   /** A ticket this one is tied to, on one line: its reference, what it is, and where it stands. */
@@ -106,7 +107,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
         detail.waiting ? el('div', { class: 'held-line', role: 'link', tabindex: '0', dataset: { address: detail.waiting.address } }, el('b', {}, 'Held up'), detail.waiting.text) : null,
         tiles.some(Boolean) ? el('div', { class: 'tiles' }, tiles) : null,
         section('brief', 'Brief', detail.brief.find(line => !line.startsWith('## ')) ?? '', ticket.status === 'open',
-          detail.brief.map(line => line.startsWith('## ') ? el('h3', {}, line.slice(3)) : el('p', {}, text(line)))),
+          el('div', { class: 'prose' }, prose(detail.brief.join('\n\n'), sample.addressOfRef))),
         items.length ? section('items', 'Items', openItems.length ? `${openItems.length} open of ${items.length}` : `all ${items.length} settled`, openItems.length > 0,
           groups.map(group => itemGroup(group.title, group.items, fold))) : null,
         detail.rounds.length || detail.criteria.length ? section('review', 'Review',

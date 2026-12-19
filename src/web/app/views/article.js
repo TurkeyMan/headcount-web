@@ -1,16 +1,23 @@
-// A knowledge article, set for reading.
-import { el } from '../ui/dom.js';
-import { ref, skeleton } from '../ui/parts.js';
+// A knowledge article, set for reading. The view follows the article, so an edit elsewhere shows.
+import { el, fill } from '../ui/dom.js';
+import { skeleton } from '../ui/parts.js';
+import { prose } from '../ui/prose.js';
 
-export function articleView({ what }) {
-  const article = what.article;
-  return el('article', { class: 'view' },
-    el('header', { class: 'view-head' }, el('div', { class: 'main' }, el('h2', {}, article.title),
-      el('div', { class: 'facts' }, article.tags.map(tag => el('span', { class: 'pill' }, tag)), 'Updated ' + article.updated)),
-      el('button', { class: 'button' }, 'Edit')),
-    el('div', { class: 'view-body scroll' }, el('div', { class: 'article' },
-      el('p', {}, 'This is where the article reads as a page: a comfortable measure, plain headings, and references such as ',
-        ref('ticket/T-428', 'T-428'), ' or ', ref('kb/review-criteria', 'What a review checks'), ' that open like anything else.'),
-      el('h3', {}, 'A section'), skeleton(96, 90, 94, 60),
-      el('h3', {}, 'Another section'), skeleton(92, 97, 45))));
+export function articleView({ what, sample, life }) {
+  const source = sample.watch.article(what.article.slug), root = el('article', { class: 'view' });
+  const labelOf = reference => reference.startsWith('kb:') ? sample.describe(sample.addressOfRef(reference)).title : reference;
+  const draw = () => {
+    const article = source.value, scrolled = root.querySelector('.view-body')?.scrollTop ?? 0;
+    fill(root,
+      el('header', { class: 'view-head' }, el('div', { class: 'main' }, el('h2', {}, article?.title ?? what.article.title),
+        el('div', { class: 'facts' }, (article?.tags ?? what.article.tags).map(tag => el('span', { class: 'pill' }, tag)),
+          article?.updated ? 'Updated ' + article.updated : null, article?.by ? ['by', el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'chat/@' + article.by } }, '@' + article.by)] : null))),
+      el('div', { class: 'view-body scroll' }, el('div', { class: 'article prose' },
+        source.error && !article ? el('p', { class: 'quiet' }, 'Could not read this article: ' + source.error.message) : !article ? skeleton(96, 90, 94, 60)
+          : prose(article.body, sample.addressOfRef, labelOf))));
+    root.querySelector('.view-body').scrollTop = scrolled;
+  };
+  life.follow(source, draw);
+  draw();
+  return root;
 }

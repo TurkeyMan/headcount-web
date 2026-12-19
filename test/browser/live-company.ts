@@ -33,6 +33,7 @@ const ticket = h.createTicket({ by: operator.id, owner: 'operator', assignee: 'a
 h.updateTicket(ticket, operator.id, { status: 'in_progress', now: 'Building the form' });
 h.hire({ handle: 'bo', name: 'Bo', kind: 'human', position: 'builder' });
 // Three people, so it is a group and not the chat between two of them.
+h.kbWrite({ by: operator.id, title: 'How we sign in', tags: ['auth'], body: `# How we sign in\n\nOne page, two steps.\n\n## Steps\n\n- where is Serve\n- who are you, see T-${ticket}\n` });
 const talk = h.openConversation({ by: ada.id, title: 'Planning', members: ['operator', 'bo'], message: `The plan is on T-${ticket}.` });
 
 const allowedBefore = process.env.HARNESS_ALLOWED_ORIGINS;
@@ -104,6 +105,14 @@ try {
   await direct.locator('.message', { hasText: 'How is it going?' }).waitFor({ timeout: 15_000 });
   pass('a first message to a person opens their chat');
   await shot('l2-live-chat');
+
+  // An article reads as a page, with its lists and references.
+  await mode('Knowledge');
+  await row('How we sign in').click();
+  const article = page.locator('.article');
+  await article.locator('li', { hasText: 'where is Serve' }).waitFor();
+  assert.equal(await article.locator('.ref', { hasText: 'T-' + ticket }).count(), 1);
+  pass('an article reads as a page');
 
   // A decision asked of the reader shows in Attention with its choices, and answering it reaches Serve.
   h.askDecision({ by: ada.id, to: 'operator', working_on: 'The sign-in form.', why_yours: 'You own the page.', situation: 'There are two places an error can show.',

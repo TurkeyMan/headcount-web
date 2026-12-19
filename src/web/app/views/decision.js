@@ -1,12 +1,13 @@
 // A decision or a request for help that someone is waiting on: the question, who asks and why, and the answer.
 // The view follows the company: once answered or withdrawn, it says so.
 import { el, fill } from '../ui/dom.js';
-import { linked, ref } from '../ui/parts.js';
+import { ref } from '../ui/parts.js';
+import { inline, prose } from '../ui/prose.js';
 
 export function decisionView({ what, sample, life }) {
   const id = what.decision.id, root = el('article', { class: 'view' });
   const chosen = { choice: null }, note = el('textarea', { rows: '3', 'aria-label': 'Note' }), problem = el('p', { class: 'problem', role: 'alert' });
-  const text = words => linked(words, sample.addressOfRef);
+  const text = words => inline(words, sample.addressOfRef);
 
   function draw() {
     const decision = sample.decisions.find(one => one.id === id);
@@ -34,7 +35,7 @@ export function decisionView({ what, sample, life }) {
           decision.chat ? ['· talk in', ref('chat/' + decision.chat, decision.chat)] : null))),
       el('div', { class: 'view-body scroll' },
         decision.workingOn ? el('div', { class: 'now-line' }, el('b', {}, 'They are working on'), text(decision.workingOn)) : null,
-        decision.context ? el('div', { class: 'decision-context' }, decision.context.split(/\n{2,}/).map(block => el('p', {}, text(block)))) : null,
+        decision.context ? el('div', { class: 'decision-context prose' }, prose(decision.context, sample.addressOfRef)) : null,
         decision.whyYours ? el('p', { class: 'quiet' }, el('b', {}, 'Why you: '), text(decision.whyYours)) : null,
         options, note, problem, el('div', {}, answer)));
   }

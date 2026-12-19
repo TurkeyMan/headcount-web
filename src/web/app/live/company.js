@@ -40,7 +40,9 @@ function shaped(source, shape) {
 export function createLiveCompany({ client, name }) {
   const revision = createStore(0);
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
-  let people = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], me = '';
+  // The articles changed most recently; finding any other is a search.
+  const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
+  let people = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -108,11 +110,12 @@ export function createLiveCompany({ client, name }) {
     } catch (error) { trouble.set(name, `Could not show the ${name}: ${error.message}`); console.error(error); }
     draw();
   });
-  const draw = () => { const now = JSON.stringify([people, attention, accounts, decisions, tickets, chats, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { const now = JSON.stringify([people, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   const stops = [
     reading('company', state, readState),
     reading('tickets', ticketPage, page => { tickets = page.tickets.map(ticketFrom); }),
     reading('chats', chatPage, page => { chats = page.rows.map(c => ({ id: c.id, title: c.title, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: 0 })); }),
+    reading('articles', articlePage, page => { articles = page.articles.map(row => ({ slug: row.ref.replace(/^kb:/, ''), title: row.title, tags: row.tags, updated: ago(row.updated_at) })); }),
   ];
 
   const personOf = handle => people.find(p => p.handle === handle);
@@ -151,7 +154,7 @@ export function createLiveCompany({ client, name }) {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
     get people() { return people; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
-    articles: [], models: [], efforts: [],
+    get articles() { return articles; }, models: [], efforts: [],
     revision, addressOfRef, ticketOf, pullOf,
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },
@@ -168,6 +171,8 @@ export function createLiveCompany({ client, name }) {
     watch: {
       ticket: id => shaped(client.watch.ticket(id), ticketShape),
       chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
+      article: slug => shaped(client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000),
+        article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body })),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       context: handle => shaped(client.watch.staff(handle), person => ({
         prompt: person.system_prompt ? [{ title: 'The whole prompt', note: 'as it was given for the current or last session', text: person.system_prompt }] : [],
@@ -199,6 +204,7 @@ export function createLiveCompany({ client, name }) {
       if (kind === 'chat') { const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] }; return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: `${chat.members.length} people`, unread: 0, chat }; }
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
+      if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'decision') { const decision = seenDecisions.get(id); if (decision) return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
     },
@@ -208,6 +214,7 @@ export function createLiveCompany({ client, name }) {
       ...people.filter(p => p.handle !== me).map(p => ({ address: 'chat/@' + p.handle, title: p.name, hint: p.role, group: 'People' })),
       ...chats.map(chat => ({ address: 'chat/' + chat.id, title: chat.title, hint: chat.id, group: 'Chats' })),
       ...tickets.map(ticket => ({ address: 'ticket/' + ticket.id, title: ticket.title, hint: ticket.id, group: 'Tickets' })),
+      ...articles.map(article => ({ address: 'kb/' + article.slug, title: article.title, hint: article.tags.join(', '), group: 'Knowledge' })),
     ],
   };
   return { company, stop: () => { for (const stop of stops.splice(0)) stop(); } };

@@ -135,6 +135,7 @@ const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance'
  *   ticket(id)        { ticket, detail }; see ticket-detail.js for the detail
  *   chat(id)          { messages: [{ from, when, text }] }; id is a chat's id or "@handle"; text may name references
  *   activity(handle)  what an agent has just done, newest first: [{ at, text }]
+ *   article(slug)     { title, tags, updated, by, body }; the body is plain written text with headings and lists
  *   context(handle)   what shapes an agent: { prompt: [{ title, note, text? }], memories: [{ scope, key, summary }] or null }
  */
 export const watch = {
@@ -149,6 +150,26 @@ export const watch = {
   activity: handle => still([
     { at: '10:14', text: person(handle).doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
     { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' }]),
+  article(slug) {
+    const article = articles.find(one => one.slug === slug);
+    return still({ ...article, by: 'riley', body: `This is where the article reads as a page: a comfortable measure, plain headings, and references such as T-428 or kb:review-criteria that open like anything else.
+
+## A section
+
+Written text keeps its shape:
+
+- a list reads as a list
+- a reference such as @riley or C-88 is a link, and so is one post of a chat, C-88:412
+- code stays as it was typed
+
+\`\`\`
+npm test -- test/browser/workspace-scaffold.ts
+\`\`\`
+
+## Another section
+
+Sample text. On a company read from Serve this is the article itself.` });
+  },
   context: () => still({ prompt: promptParts.map(([title, note]) => ({ title, note })), memories: null }),
 };
 /** Said in the navigator, so nobody takes the sample for their company. */
