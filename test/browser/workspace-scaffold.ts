@@ -214,6 +214,46 @@ try {
   await page.getByLabel('Theme').selectOption('midnight');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'midnight');
   await shot('5-settings-dark');
+
+  // Every page of settings is the same kind of form. A change waits to be saved, and leaving is refused until it is saved or discarded.
+  const settings = page.locator('.settings'), nav = (name: string) => settings.locator('nav').getByRole('button', { name, exact: true });
+  await page.getByLabel('Theme').selectOption('slate');
+  await nav('Roles').click();
+  await settings.locator('.item-list .row').first().click();
+  await shot('7-settings-role');
+  await settings.getByLabel('Title').fill('Chief of everything');
+  await settings.locator('.save-bar').getByText('Changes not saved').waitFor();
+  await nav('People').click();
+  assert.equal(await settings.getByLabel('Title').count(), 1, 'the page stays until the change is saved or discarded');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.equal(await settings.locator('.save-bar').isVisible(), false);
+  assert.equal(await settings.getByLabel('Title').inputValue(), 'Chief of everything');
+  // A list is ordered, added to and removed from in place.
+  await nav('Review criteria').click();
+  await settings.getByRole('button', { name: 'Add a criterion' }).click();
+  await settings.getByLabel('Short name 3').fill('tested');
+  await settings.getByRole('button', { name: 'Move 3 up' }).click();
+  assert.equal(await settings.getByLabel('Short name 2').inputValue(), 'tested');
+  await settings.getByRole('button', { name: 'Discard' }).click();
+  assert.equal(await settings.getByLabel('Short name 3').count(), 0);
+  await shot('8-settings-criteria');
+  // What cannot be undone asks first, in place.
+  await nav('Access tokens').click();
+  await settings.getByRole('button', { name: 'Revoke' }).first().click();
+  await settings.getByText('Revoke this token? Whatever uses it stops working.').waitFor();
+  await settings.getByRole('button', { name: 'Revoke' }).first().click();
+  assert.equal(await settings.locator('.things tbody tr').count(), 1);
+  await shot('9-settings-tokens');
+  // A setting is found by what it is called, on whichever page it lives.
+  await settings.getByLabel('Find a setting').fill('rebase');
+  await settings.locator('.item-list .row', { hasText: 'Remind to rebase' }).filter({ hasText: 'Company › Pull requests and checks' }).click();
+  assert.equal(await settings.locator('.setting.found .label').innerText(), 'Remind to rebase when behind by');
+  await shot('10-settings-found');
+  await nav('Serve').click();
+  await shot('11-settings-serve');
+  pass('settings pages are one kind of form: saved or discarded, listed, confirmed and found');
+  await nav('Appearance').click();
+  await page.getByLabel('Theme').selectOption('midnight');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.overlay').count(), 0);
   await shot('6-dark');
