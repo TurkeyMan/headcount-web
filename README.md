@@ -53,14 +53,19 @@ const stop = client.watch.state().subscribe(state => draw(state.value, state.err
 
 ## The new interface
 
-The interface that replaces the current page is growing under `src/web/app`. For now it is a frame on a made-up company, to judge how it feels: open `app/sample.html` from any file server, for example `python -m http.server 8080 -d src/web` and then `http://localhost:8080/app/sample.html`. Nothing in it reaches a server.
+The interface that replaces the current page is growing under `src/web/app`. It has two entries, and any file server can host the folder, for example `python -m http.server` in `src/web`:
+
+- `app/` connects to a Serve, signs in and opens the workspace on a company read from it. A Serve only answers pages from origins it allows; see its `HARNESS_ALLOWED_ORIGINS`.
+- `app/sample.html` opens the same workspace on a made-up company, with no server, to judge how it looks and feels.
+
+Both draw from a company of one shape: `app/sample/company.js` describes it, and `app/live/company.js` makes it from what Serve gives. A view follows what it shows through that company's `watch`, so it stays current.
 
 - `core/workspace-layout.js` is the workspace without drawing: columns, each one stack of tabs or two, and every way a view can be opened, moved and closed. The interface only draws a layout and asks for the next one.
 - `app/shell` is the frame: the rail of modes, the navigator, search and settings.
 - `app/workspace` draws the layout and handles dragging, resizing and the shared behaviour of anything that names an address (a click goes there, a middle-click or Ctrl+click opens it beside).
 - `app/views` holds one file per kind of thing shown.
 - `app/ui` holds the small parts everything else is made of, and `app/styles/tokens.css` names every colour and size once.
-- `app/sample` is the made-up company and the entry that starts the frame on it.
+- `app/sample` is the made-up company and the entry that starts the frame on it; `app/live` is the company read from Serve, and `app/main.js` the entry that signs in and starts the frame on it.
 
 ## Local tests
 

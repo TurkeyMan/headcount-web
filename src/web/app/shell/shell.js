@@ -2,6 +2,7 @@
 import * as L from '../../core/workspace-layout.js';
 import { el, fill, onKey } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { showMenu } from '../ui/menu.js';
 import { createStore } from '../ui/store.js';
 import { renderView } from '../views/index.js';
 import { enableLinks } from '../workspace/links.js';
@@ -15,8 +16,10 @@ import { setTheme } from './theme.js';
 /**
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }.
+ * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
+ * Gives { stop() }, which ends the app's hold on the page.
  */
-export function startShell(root, { company, memory }) {
+export function startShell(root, { company, memory, account = null }) {
   const state = createStore({ mode: 'attention', theme: 'system', ...memory.read('choices') });
   const layout = createStore(L.restoreLayout(memory.read('layout')) ?? L.emptyLayout());
   state.subscribe(now => memory.write('choices', now));
@@ -25,16 +28,17 @@ export function startShell(root, { company, memory }) {
   const rail = el('nav', { class: 'rail', 'aria-label': 'Modes' });
   const navigator = el('aside', { class: 'navigator', 'aria-label': 'Navigator' });
   const main = el('main', { class: 'workspace', 'aria-label': 'Workspace' });
-  fill(root, el('div', { class: 'shell' }, rail, navigator, main));
+  const frame = el('div', { class: 'shell' }, rail, navigator, main);
+  fill(root, frame);
 
   const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company) });
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
     const person = company.describe(address).person;
-    return [...workspace.menuForAddress(address), ...(person?.kind === 'agent' ? ['divider',
+    return [...workspace.menuForAddress(address), ...(person?.kind === 'agent' && company.models.length ? ['divider',
       { label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company, onChoose: choice => company.setModel(person.handle, choice) }) }] : [])];
   };
-  enableLinks(root, { ...workspace, menuForAddress });
+  enableLinks(frame, { ...workspace, menuForAddress });
 
   const search = () => showPalette([
     ...company.everything().map(entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) })),
@@ -50,6 +54,10 @@ export function startShell(root, { company, memory }) {
         onclick: () => state.set(now => ({ ...now, mode: one.id })) }, icon(one.icon),
         one.id === 'attention' && company.attention.length ? el('span', { class: 'count' }, String(company.attention.length)) : null)),
       el('div', { class: 'spacer' }),
+      account ? el('button', { class: 'rail-button', 'aria-label': 'Account', title: 'Account', onclick: event => {
+        const at = event.currentTarget.getBoundingClientRect();
+        showMenu(at.right + 4, at.top, account());
+      } }, icon('team')) : null,
       el('button', { class: 'rail-button', 'aria-label': 'Settings', title: 'Settings', onclick: () => showSettings(state) }, icon('settings')));
   }
   const list = createNavigator(navigator, { sample: company,
@@ -57,10 +65,12 @@ export function startShell(root, { company, memory }) {
 
   state.subscribe((now, before) => { setTheme(now.theme); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
-  company.revision.subscribe(() => list.draw());
-  onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state) });
+  // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
+  const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
+  const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state) });
 
   setTheme(state.get().theme);
   drawRail();
   list.draw(state.get().mode);
+  return { stop() { stopFollowing(); stopKeys(); workspace.stop(); fill(root); } };
 }
