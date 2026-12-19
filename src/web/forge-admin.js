@@ -277,10 +277,36 @@ function connectGitHub(host, options, account, refresh, alongsideToken) {
   host.append(begin, status, advanced);
 }
 
+const CLONE_TEXT = {pending: 'Waiting to clone…', cloning: 'Cloning…', ready: 'Cloned'};
+
+// Serve clones a repository as soon as it is linked. Follow it until it is ready, without redrawing the form beside it.
+function followClones(rows, {read, current}) {
+  const shown = node => node.isConnected && current();
+  function show(repositories) {
+    let waiting = false;
+    for (const [id, node] of rows) {
+      const repo = repositories.find(row => row.repo_id === id);
+      if (!repo?.clone_state) continue; // an older server does not report clones
+      const failed = repo.clone_error && repo.clone_state !== 'ready';
+      node.textContent = failed ? (repo.clone_state === 'failed' ? 'Clone failed: ' : 'Retrying clone. Last error: ') + repo.clone_error
+        : CLONE_TEXT[repo.clone_state] ?? '';
+      node.classList.toggle('error', !!failed);
+      if (repo.clone_state !== 'ready') waiting = true;
+    }
+    if (waiting) setTimeout(poll, 2000);
+  }
+  async function poll() {
+    if (![...rows.values()].some(shown)) return;
+    try { show((await read()).repositories); } catch { if ([...rows.values()].some(shown)) setTimeout(poll, 10000); }
+  }
+  return show;
+}
+
 export function mountProjectForge({slug, ...options}) {
   return mount(options, 'Forge repositories', (host, {accounts, repositories}, save) => {
     if (repositories.length) {
       const list = el(host, 'ul');
+      const clones = new Map();
       for (const repo of repositories) {
         const account = accounts.find(row => row.id === repo.account_id);
         const item = el(host, 'li', repo.name + ' · ' + repo.base + ' · ' + accountName(account) + ' ');
@@ -293,9 +319,15 @@ export function mountProjectForge({slug, ...options}) {
         item.append(button(host, 'Unlink', () => {
           void save('forge_project_repository_set', {project: slug, account_id: repo.account_id, repository_id: repo.repo_id, base: null});
         }));
+        const clone = el(host, 'div');
+        clone.className = 'forge-clone';
+        clone.setAttribute('role', 'status');
+        clones.set(repo.repo_id, clone);
+        item.append(clone);
         list.append(item);
       }
       host.append(list);
+      followClones(clones, options)(repositories);
     }
     if (!accounts.length) {
       host.append(el(host, 'p', 'Add a forge account in Company settings to link repositories.'));
