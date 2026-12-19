@@ -230,13 +230,38 @@ try {
   assert.equal(await settings.getByLabel('Title').inputValue(), 'Chief of everything');
   // A list is ordered, added to and removed from in place.
   await nav('Review criteria').click();
-  await settings.getByRole('button', { name: 'Add a criterion' }).click();
-  await settings.getByLabel('Short name 3').fill('tested');
-  await settings.getByRole('button', { name: 'Move 3 up' }).click();
-  assert.equal(await settings.getByLabel('Short name 2').inputValue(), 'tested');
+  // One thing set at several levels is one page: the company's, then under it the project's, chosen from a list.
+  const level = (at: number) => settings.locator('.settings-section.level').nth(at);
+  assert.deepEqual(await settings.locator('.settings-section.level h4').allInnerTexts(), ['Company', 'Project', 'Role']);
+  await level(2).getByLabel('Role', { exact: true }).selectOption({ label: 'Coder' });
+  assert.equal(await level(2).getByLabel('Short name 1').inputValue(), 'own-tests');
+  assert.equal(await level(1).getByLabel('Short name 1').inputValue(), 'browser-test');
+  await level(0).getByRole('button', { name: 'Add a criterion' }).click();
+  await level(0).getByLabel('Short name 3').fill('tested');
+  await level(0).getByRole('button', { name: 'Move 3 up' }).click();
+  assert.equal(await level(0).getByLabel('Short name 2').inputValue(), 'tested');
+  // Which project is shown is not changed while there is something to save.
+  await level(1).getByLabel('Project', { exact: true }).selectOption({ label: 'Android' });
+  assert.equal(await level(1).getByLabel('Short name 1').inputValue(), 'browser-test');
   await settings.getByRole('button', { name: 'Discard' }).click();
-  assert.equal(await settings.getByLabel('Short name 3').count(), 0);
+  assert.equal(await level(0).getByLabel('Short name 3').count(), 0);
   await shot('8-settings-criteria');
+  await level(1).getByLabel('Project', { exact: true }).selectOption({ label: 'Android' });
+  await level(1).getByText('None yet').or(level(1).getByRole('button', { name: 'Add a criterion' })).first().waitFor();
+  assert.equal(await level(1).getByLabel('Short name 1').count(), 0);
+  // Guidance has three: choosing a project shows its text and narrows the roles to its own.
+  await nav('Guidance').click();
+  assert.deepEqual(await settings.locator('.settings-section.level h4').allInnerTexts(), ['Company', 'Project', 'Role']);
+  assert.equal(await level(1).getByLabel('Text').count(), 0, 'company-wide shows no project text');
+  await level(1).getByLabel('Project', { exact: true }).selectOption({ label: 'Web client' });
+  assert.match(await level(1).getByLabel('Text').inputValue(), /plain modules/);
+  assert.deepEqual(await level(2).getByLabel('Role', { exact: true }).locator('option').allInnerTexts(), ['Epic lead', 'Coder', 'Designer']);
+  await level(2).getByLabel('Text').fill('Changed for the role.');
+  await level(1).getByLabel('Text').fill('Changed for the project.');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.equal(await settings.locator('.save-bar').isVisible(), false);
+  assert.equal(await level(2).getByLabel('Text').inputValue(), 'Changed for the role.');
+  await shot('8b-settings-guidance');
   // What cannot be undone asks first, in place.
   await nav('Access tokens').click();
   await settings.getByRole('button', { name: 'Revoke' }).first().click();

@@ -210,9 +210,12 @@ export function createApi({ read, ask, query, change, run }) {
     guidance: {
       company: signal => read('company-guidance', signal),
       setCompany: (name, text, options) => run('startup_guidance_set', { company: { name, text } }, options),
+      /** Sets the startup guidance of one project; "" clears it. */
+      setProject: (slug, text, options) => run('startup_guidance_set', { projects: [{ slug, text }] }, options),
       reviewCriteria: signal => read('review-criteria', signal),
       setCompanyReviewCriteria: (criteria, options) => run('startup_guidance_set', { review_criteria: { company: criteria } }, options),
       setProjectReviewCriteria: (slug, criteria, options) => run('startup_guidance_set', { review_criteria: { projects: [{ slug, criteria }] } }, options),
+      setRoleReviewCriteria: (slug, criteria, options) => run('startup_guidance_set', { review_criteria: { roles: [{ slug, criteria }] } }, options),
     },
 
     forge: {

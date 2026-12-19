@@ -11,7 +11,9 @@
 //              info (value)                   something to know that is not changed here
 //              action (run, danger, confirm)  something done at once
 //   items    { noun, list(), page(id), add }: a page that is a list of things, each with a page of its own
+// One thing set at several levels is one page that stacks them (see `stack` in shell/settings.js).
 // A change to a value is kept until the person saves; an action or a table's action happens at once.
+import { stack } from '../shell/settings.js';
 import { accounts, efforts, models, people } from './company.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -51,6 +53,14 @@ const persons = Object.fromEntries(people.map(p => [p.handle, kept({ name: p.nam
 const accountPages = Object.fromEntries(accounts.map(a => [slug(a.name), kept({ name: a.name, provider: a.maker, signIn: 'a profile folder', where: `D:\\harness-operator\\profiles\\${slug(a.name)}`, model: '', note: '', disabled: false })]));
 const projectPages = Object.fromEntries(projects.map(p => [p.id, kept({ ...p, criteria: p.id === 'web' ? [{ id: 'browser-test', text: 'A browser test covers what a person can do with the change.' }] : [] })]));
 
+const projectGuidance = Object.fromEntries(projects.map(p => [p.id, kept({ text: p.id === 'web' ? 'The client is plain modules: nothing is bundled or transpiled.' : '' })]));
+// One store seen through some of its values, so the same thing is edited from two pages.
+const part = (store, keys) => ({ values: () => Object.fromEntries(keys.map(key => [key, store.values()[key]])), save: values => store.save({ ...store.values(), ...values }) });
+// Some roles belong to one project; the rest are the company's. What is being looked at in the stacked pages is kept here.
+const projectOfRole = id => /server/.test(id) ? 'server' : /coder|designer|epic/.test(id) ? 'web' : '';
+const rolesOf = project => Object.keys(roles).filter(id => projectOfRole(id) === project);
+const chosen = { project: '', role: rolesOf('')[0] ?? '', criteriaOf: 'web', criteriaOfRole: Object.keys(roles)[0] };
+const roleCriteria = Object.fromEntries(Object.keys(roles).map(id => [id, kept({ criteria: id === 'coder' ? [{ id: 'own-tests', text: 'The author ran the tests and says what they covered.' }] : [] })]));
 const general = kept({ pausedAll: false });
 const guidance = kept({ name: 'Company standards', text: 'When writing a ticket, explain the problem, constraints, and desired outcome. Leave the approach to the assignee unless choosing a particular strategy is itself part of the work.\n\nConsult the project maintainer or a human director one-on-one when an approach would affect neighboring work or raise a broader design question.' });
 const review = kept({ criteria: [
@@ -85,11 +95,6 @@ export const settings = [
     { fields: [{ key: 'name', label: 'Name', kind: 'info', value: 'Headcount development', source: 'Set when the company was registered' }] },
     { title: 'Stopping work', danger: true, fields: [
       { key: 'pausedAll', label: 'Pause every agent', help: 'Agents finish the step they are on and wait. Nothing is lost; resume when ready.', kind: 'toggle' }] }] },
-  { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text every agent of the company is given before its first turn. Roles and projects add their own.', ...guidance, sections: [{ fields: [
-    { key: 'name', label: 'Heading', help: 'What the text is called in an agent\'s prompt.', kind: 'text' },
-    { key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] },
-  { id: 'review', scope: 'Company', title: 'Review criteria', about: 'What every review in the company checks, in this order. A project can add its own.', ...review, sections: [{ fields: [
-    { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] },
   { id: 'roles', scope: 'Company', title: 'Roles', about: 'What each role is for, who it answers to and what its holders run on.',
     items: { noun: 'role', add: 'New role', list: () => roleNames.map(title => ({ id: slug(title), title, detail: `${people.filter(p => p.role === title).length} held` })),
       page: id => ({ title: roles[id].values().title, ...roles[id], sections: [
@@ -158,9 +163,30 @@ export const settings = [
           { key: 'now', label: 'Now', help: 'One line: where the project is at.', kind: 'text' }] },
         { title: 'Changes', fields: [
           { key: 'gate', label: 'Checks must pass before sign-off', help: 'Turning this off signs off tickets that were waiting only on their checks.', kind: 'toggle' },
-          { key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: 'The company\'s is 20' },
-          { key: 'criteria', label: 'Review criteria of this project', help: 'Checked after the company\'s.', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) } },
+          { key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: 'The company\'s is 20' }] }] }) } },
 
+  { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
+    { title: 'Company', about: 'Given to everyone.', page: () => ({ ...guidance, sections: [{ fields: [
+      { key: 'name', label: 'Heading', help: 'What the text is called in an agent\'s prompt.', kind: 'text' },
+      { key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] }) },
+    { title: 'Project', about: 'Then, to everyone working on one project.',
+      pick: { label: 'Project', options: () => [{ value: '', label: 'Company-wide: no project' }, ...projects.map(p => ({ value: p.id, label: p.name }))], get: () => chosen.project,
+        set: id => { chosen.project = id; chosen.role = rolesOf(id)[0] ?? ''; } },
+      page: () => chosen.project ? { ...projectGuidance[chosen.project], sections: [{ fields: [{ key: 'text', label: 'Text', kind: 'long', max: 8000 }] }] } : null },
+    { title: 'Role', about: 'Then, to every holder of one role. The same text as on the role\'s own page.',
+      pick: { label: 'Role', options: () => rolesOf(chosen.project).map(id => ({ value: id, label: roles[id].values().title })), get: () => chosen.role, set: id => { chosen.role = id; } },
+      page: () => chosen.role ? { ...part(roles[chosen.role], ['prompt']), sections: [{ fields: [{ key: 'prompt', label: 'Text', kind: 'long' }] }] } : null }]) },
+  { id: 'review', scope: 'Company', title: 'Review criteria', about: 'What a review checks, in this order: the company\'s criteria, then the project\'s, then those of the role of whoever did the work.', ...stack([
+    { title: 'Company', about: 'Checked in every review.', page: () => ({ ...review, sections: [{ fields: [
+      { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) },
+    { title: 'Project', about: 'Then, in a review of one project.',
+      pick: { label: 'Project', options: () => projects.map(p => ({ value: p.id, label: p.name })), get: () => chosen.criteriaOf, set: id => { chosen.criteriaOf = id; } },
+      page: () => ({ ...part(projectPages[chosen.criteriaOf], ['criteria']), sections: [{ fields: [
+        { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) },
+    { title: 'Role', about: 'Then, in a review of work done in one role.',
+      pick: { label: 'Role', options: () => Object.keys(roles).map(id => ({ value: id, label: roles[id].values().title })), get: () => chosen.criteriaOfRole, set: id => { chosen.criteriaOfRole = id; } },
+      page: () => ({ ...roleCriteria[chosen.criteriaOfRole], sections: [{ fields: [
+        { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) }]) },
   { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can see is set under Company access.', sections: [{ fields: [
     { key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['admin', ''], ['state', 'State']], rows: () => users,
       actions: [{ label: 'Disable', danger: true, confirm: 'Disable this user? They are signed out everywhere.', run: row => { row.state = 'disabled'; } }, { label: 'Revoke tokens', danger: true, confirm: 'Revoke every token of this user?', run: () => {} }],
