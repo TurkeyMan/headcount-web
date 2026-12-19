@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: TurkeyMan/headcount
-          ref: eb166f36d11b4ca5774ce68723ff5682e71716f3
+          ref: 74a555fe0d0ad8821462162ea9cc8a41d28cff89
           path: .headcount-server
           # Exercise Serve with the web checkout as its only source of UI assets.
           sparse-checkout: |
