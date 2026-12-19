@@ -8,7 +8,7 @@ Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this
 
 The client has two halves under `src/web`.
 
-- `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, drafts, local memory, formatting, and the models behind views such as ticket filters, knowledge search, references and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
+- `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, drafts, local memory, formatting, routes, the words for member states, and the models behind views such as ticket filters, knowledge search, references and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
 - Everything else under `src/web` is the user interface. It imports the core; the core never imports it.
 
 ## Local tests

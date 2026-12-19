@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
+import { isDeletedRef, refHref as hrefFor } from '../src/web/core/routes.js';
 const home = mkdtempSync(join(tmpdir(), 'harness-t108-'));
 process.env.HARNESS_HOME = home;
 const { Harness } = await import('#headcount/harness.ts');
@@ -68,12 +69,12 @@ const { codeRefFor, createRefLabels, linkPaths, renderMarkdown, retitleTicket } 
 const { linkPrRefs } = await import(new URL('../src/web/pr-ref.js', import.meta.url).href);
 let payload:any = {messages:[{id:1,author:'@other',at:'now',body}],ticket_refs:structuredClone(refs)};
 const pending: (()=>void)[]=[];
-const context = vm.createContext({codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,contextReadAbort:new AbortController(),document, console, location:{hash:'#/conversations/C-1'}, S:{me:'manu'},
+const context = vm.createContext({hrefFor,isDeletedRef,codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,contextReadAbort:new AbortController(),document, console, location:{hash:'#/conversations/C-1'}, S:{me:'manu'},
   api:async()=>structuredClone(payload), when:()=>'', keepDraft:()=>()=>{}, chatDraft:()=>({}), watchDraft:()=>{}, imageTray:()=>({strip:new Node(),count:()=>0}),
   setInterval:(fn:()=>void)=>{pending.push(fn);return 1;}, clearInterval:()=>{}, refresh:()=>{}, sendsOnEnter:()=>false });
 const script = inline;
 vm.runInContext(script.slice(script.indexOf('function el('),script.indexOf('async function api(')) +
- script.slice(script.indexOf('const hrefFor'),script.indexOf('/** Pending files')) +
+ script.slice(script.indexOf('const deletedWorker'),script.indexOf('/** Pending files')) +
  script.slice(script.indexOf('function chatPane('),script.indexOf('// ── team member')) +
  script.slice(script.indexOf('function sideChat('),script.indexOf('/** A decision someone')),context);
 const links = (n:any):any[] => [ ...(n.tag==='a'?[n]:[]), ...n.children.flatMap(links) ];

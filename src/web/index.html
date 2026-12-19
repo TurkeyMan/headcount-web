@@ -349,6 +349,8 @@ import { createReader, expectOk } from "/assets/core/http.js";
 import { acceptRoute, acceptTool, createWriteJournal, writeRefs } from "/assets/core/write-journal.js";
 import { createDrafts } from "/assets/core/drafts.js";
 import { ago, commaList as list, tokens as tok, until, usd, when } from "/assets/core/format.js";
+import { destinationRoute as canonicalRoute, hashParts, isConversationId, isDeletedRef, paneRoute, refHref as hrefFor } from "/assets/core/routes.js";
+import { STATE_HELP, STATE_LABEL, WAIT_WHY, effortLabel, handleFromName, startLine, waitSummary, waits } from "/assets/core/staff.js";
 import { mountMemberActivity } from "/assets/member-activity.js";
 'use strict';
 const userStorage = userStorageKey(SERVE_USER);
@@ -510,10 +512,7 @@ function cacheLine(s) {
   return el('div', { class: 'cacheline' }, resume,
     el('span', { class: 'chip spend', title: tip }, el('b', {}, 'last turn cache'), what + counts + ` · observed ${when(c.at)}`), unknown);
 }
-const hrefFor = ref => ref[0] === '@' ? '#/team/' + ref.slice(1) : /^D-\d+$/.test(ref) ? '#/decisions' : ref.startsWith('T-') ? '#/tickets/' + ref
-  : ref.startsWith('C-') ? '#/conversations/' + ref.replace(':', '/message/') : '#/kb/' + ref.slice(3);   // T-314: C-n:m is one post
 /** T-237: a deleted worker's tombstone (@deleted-worker-<id>) is shown as "Deleted worker", never as a person or a link. */
-const isDeletedRef = ref => /^@deleted-worker-\d+$/.test(ref || '');
 const deletedWorker = () => el('span', { class: 'muted', title: 'This worker and their records were deleted' }, 'Deleted worker');
 const personLink = ref => isDeletedRef(ref) ? deletedWorker() : el('a', { href: hrefFor(ref) }, ref);
 /** An @handle opens that agent's latest session; a person with no session (or a human) opens their page. */
@@ -1061,23 +1060,16 @@ function ensureOrdinaryPanes() {
   return panes;
 }
 /** The canonical single view of a pane destination: its "Open full view" link and its journalled recovery route. */
-function canonicalRoute(destination){
-  return destination.kind==='worker'?'#/team/'+encodeURIComponent(destination.id)+'/activity':'#/conversations/'+destination.id;
-}
 /** True while the journal holds an unresolved pane write owned by this draft identity on this page's company. */
 function unresolvedDraftWrite(key){
   let rows;try{rows=journal.read();}catch{return false;} // an unreadable journal already refuses every send
   return rows.some(row=>row.company===COMPANY&&row.draft===key&&!(row.page===PAGE_ID&&journal.isInFlight(row.id)));
 }
 function disposeOrdinaryPanes(){const panes=typeof ordinaryPanes==='undefined'?null:ordinaryPanes;panes?.dispose();}
-/** The "Open beside" route for a pane destination. */
-function paneRoute(destination){
-  return destination.kind==='worker'?'#/team/'+encodeURIComponent(destination.id)+'/pane':'#/conversations/'+destination.id+'/pane';
-}
 /** The pane destination an "Open beside" route names, or null. */
 function paneDestination(section,id,tab){
   if(tab!=='pane'||!id)return null;
-  if(section==='conversations'&&/^C-[1-9]\d*$/.test(id))return {kind:'conversation',id,label:id};
+  if(section==='conversations'&&isConversationId(id))return {kind:'conversation',id,label:id};
   if(section==='team'){
     const member=S.staff.find(s=>s.handle===id);
     if(!member||member.handle===S.me)return null;
@@ -1118,8 +1110,6 @@ function filterPeople() {
   for (const row of team.querySelectorAll('.person')) row.hidden = !!query && !row.dataset.search.includes(query);
 }
 
-const STATE_LABEL = { retired: 'finished', held: 'waiting for limit', working: 'working', queued: 'starting', needs_input: 'needs input', stopped: 'stopped', sleeping: 'asleep', failed: 'failed', human: 'human', paused: 'paused', pausing: 'pausing' };
-const STATE_HELP = { retired: 'Retired worker: a direct message, human or manager mention, or follow-up assignment starts a fresh session', retired_admin: 'Retired by a person from the menu: messages, mentions and assignments no longer start a session', paused: 'Paused by a person: nothing of theirs runs and notices wait until they are resumed', pausing: 'Paused: finishing the turn in progress, then waits until resumed', held: 'Paused: its account reached a usage limit. Resumes by itself when the limit resets', working: 'Working now', queued: 'About to start a turn', needs_input: 'Waiting on a decision it asked for', stopped: 'Stopped after its last turn; wakes on the next message or notice', sleeping: 'Asleep: nothing for a long while, or no session yet', failed: 'Last session failed', human: 'Human' };
 function meter(w) {
   const pct = w.used_pct == null ? null : Math.max(0, Math.min(100, w.used_pct));
   return el('div', { class: 'meter', title: `${w.label}: ${pct == null ? 'unknown' : Math.round(pct) + '% used'}${w.resets_at ? ', ' + until(w.resets_at) : ''}` },
@@ -1202,7 +1192,7 @@ function decisionCard(r, canAnswer, { prior = null, onConflict = () => {} } = {}
   return node;
 }
 function every(fn, ms = 2500) { clearInterval(viewTimer); viewTimer = setInterval(() => { fn().catch(() => {}); }, ms); }
-function parts() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
+const parts = () => hashParts(location.hash);
 /** Text retains its existing localStorage convention; files and in-flight state stay page-local. */
 function keepDraft(box, key) {
   const draft = chatDraft(key);
@@ -1432,10 +1422,6 @@ function applyRouteFocus(section,id,epoch,sequence) {
 }
 
 /** T-193: a handle from a display name, within hire()'s rule (lowercase letters, digits, - or _; starts with a letter or digit). */
-function handleFromName(name) {
-  return name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 40).replace(/[-_]+$/, '');
-}
 /** T-193: "+" on a worker pool heading. Asks for a name and, optionally, an explicit account|model pair (plus effort where the
  *  account reports levels), then hires an agent into the pool through one staff_hire (management rights are checked server-side).
  *  Automatic saves no pair. The agent waits idle until someone gives it work. Cancel or Escape creates nothing. */
@@ -1722,13 +1708,6 @@ function modelIcon(model, state) {
 }
 /** T-49: who an idle agent is waiting on (`staff[].waiting`, derived server side). An icon in the row's left padding;
  *  hovering it (or clicking, on touch) opens a card on <body>, like the ⋯ menu, so the sidebar's re-render does not drop it. */
-const WAIT_WHY = { decision: 'to decide', assistance: 'to help with', review: 'reviewing', signoff: 'to sign off', worker: 'working on', question: 'to reply in' };
-/** T-56: the agent's own rest note (`staff[].rest`, only while fresh) also earns the icon; derived waits stay the source of truth. */
-const waits = p => (p.waiting || []).length > 0 || !!p.rest || !!p.start_error;
-/** T-222: the host could not start this agent (staff[].start_error): the reason, until a session starts. */
-const startLine = e => e.reason + (e.at ? ` (${ago(e.at)})` : '');
-const restLine = r => `${r.category}${r.on ? ' on ' + r.on : ''}${r.reason ? ': ' + r.reason : ''}`;
-const waitSummary = p => [(p.waiting || []).length ? 'Waiting on ' + p.waiting.map(w => `${w.who} ${WAIT_WHY[w.why]} ${w.ref}`).join('; ') : '', p.rest ? 'Says: ' + restLine(p.rest) : '', p.start_error ? 'Cannot start: ' + startLine(p.start_error) : ''].filter(Boolean).join(' · ');
 let waitFor = null, waitHide = 0, waitPinned = false;
 /** T-301: a transparent full-window layer under an open People menu or tapped wait card. A tap or click on it only dismisses that
  *  layer (the same path as Escape), so dismissing never also activates the row control beneath. */
@@ -2343,7 +2322,6 @@ async function openModelDialog(d) {
 }
 
 const CLAUDE_EFFORT_HINT = 'Changing Claude effort may make the next turn read its context uncached.';
-const effortLabel = level => level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1);
 
 function setEffortOptions(select, levels, value, empty) {
   select.replaceChildren(el('option', { value: '' }, empty),
