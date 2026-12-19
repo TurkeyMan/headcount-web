@@ -138,6 +138,11 @@ for (const kind of ['ended', 'replaced', 'pending', 'incompatible', 'navigated',
   const f = fixture(); f.state.sessions[0].switching.handover = { model: target.id }; await f.open();
   assert.ok(f.dialog().textContent.includes('already waiting')); assert.equal(f.button('Commit').disabled, true);
   assert.equal(f.button('Cancel queued swap'), undefined, 'a waiting handover is not a swap to cancel');
+  f.setPostHook(async () => 'Cancelled the handover');
+  await f.button('Cancel handover').onclick!();
+  assert.deepEqual(f.posts.at(-1), ['session_switch', { session: 'S-1', cancel: true }]);
+  assert.ok(f.dialog().textContent.includes('Cancelled the handover'));
+  assert.equal(f.button('Cancel handover'), undefined, 'the button goes once the handover is withdrawn');
 }
 {
   const f = fixture(); f.state.sessions[0].switching.pending = { model: target.id }; await f.open();

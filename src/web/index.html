@@ -2269,10 +2269,10 @@ function messageLinkButton(conversation, messageId) {
 var FOCUS_WINDOW = 50;   // messages either side of a linked post; the server caps each side at 100 (var: read only after load)
 
 // ── team member ──
-// Withdraw a session's queued model swap; refresh() redraws the view on success, a refusal is shown beside the button.
-function cancelSwapButton(session, refresh) {
+// Withdraw a session's queued model swap or waiting handover; refresh() redraws the view on success, a refusal is shown beside the button.
+function cancelSwapButton(session, refresh, label = 'Cancel swap') {
   const msg = el('span', { class: 'err' });
-  const button = el('button', { type: 'button', title: 'The next turn runs on the current model and account.' }, 'Cancel swap');
+  const button = el('button', { type: 'button', title: 'The next turn runs on the current model and account.' }, label);
   button.onclick = async () => {
     button.disabled = true; msg.textContent = '';
     try { await tool('session_switch', { session, cancel: true }); await refresh(); }
@@ -2313,21 +2313,19 @@ async function openModelDialog(d) {
     if (switching?.pending || switching?.handover) {
       status.textContent = switching.handover ? 'A handover is already waiting for this agent’s brief.' : 'A model swap is already queued for the next turn.';
       cancel.textContent = 'Close';
-      if (!switching.handover) {
-        // The queued swap can be withdrawn before it applies; afterwards the dialog must be reopened to choose a new target.
-        const drop = el('button', { type: 'button' }, 'Cancel queued swap');
-        drop.onclick = async () => {
-          if (!dialogCurrent() || busy) return;
-          busy = true; drop.disabled = cancel.disabled = true;
-          try {
-            const result = await tool('session_switch', { session: session.session, cancel: true });
-            if (dialogCurrent()) { status.className = ''; status.textContent = String(result); content.replaceChildren(); }
-          } catch (e) {
-            if (dialogCurrent()) { status.className = 'err'; status.textContent = e.message; drop.disabled = false; }
-          } finally { busy = false; cancel.disabled = false; }
-        };
-        content.append(drop);
-      }
+      // Either can be withdrawn before it happens; afterwards the dialog must be reopened to choose a new target.
+      const drop = el('button', { type: 'button' }, switching.handover ? 'Cancel handover' : 'Cancel queued swap');
+      drop.onclick = async () => {
+        if (!dialogCurrent() || busy) return;
+        busy = true; drop.disabled = cancel.disabled = true;
+        try {
+          const result = await tool('session_switch', { session: session.session, cancel: true });
+          if (dialogCurrent()) { status.className = ''; status.textContent = String(result); content.replaceChildren(); }
+        } catch (e) {
+          if (dialogCurrent()) { status.className = 'err'; status.textContent = e.message; drop.disabled = false; }
+        } finally { busy = false; cancel.disabled = false; }
+      };
+      content.append(drop);
       return;
     }
     const commitKey = d.handle + ':' + session.session;
@@ -2354,7 +2352,7 @@ async function openModelDialog(d) {
     const handover = el('input', { type: 'radio', name: 'model-change-action', value: 'session_handover' });
     actions.append(el('label', {}, swap, 'Direct swap'), el('label', {}, handover, 'Hand over'));
     const swapText = el('p');
-    const handoverText = el('p', {}, 'Hand over: asks this agent to write a brief, then starts a fresh session of the same agent and home. The brief and waiting prompt carry over; the earlier record remains available for detail. Full context is not replayed.');
+    const handoverText = el('p', {}, 'Hand over: asks this agent to write a brief, then starts a fresh session of the same agent and home. If its account is out of quota, Headcount writes the brief, with its last messages. The brief and waiting prompt carry over; the earlier record remains available for detail. Full context is not replayed.');
     const keptText = el('p', { hidden: true }, 'Applies on the next turn in this session. Conversation context is kept.');
     // An agy session's model and effort are settings of that session: a change on the same sign-in needs no swap or handover
     // choice. Any other target (another account or runtime) keeps both choices.
@@ -2664,6 +2662,7 @@ async function viewStaff(handle, tab) {
         sw.pending ? el('b', {}, `Switches to ${sw.pending.model || (sw.pending.model === null ? 'the default model' : s.model || 'the same model')}${sw.pending.account ? ' on ' + sw.pending.account : ''} at its next turn. `) : '',
         sw.pending && ['running', 'idle', 'queued'].includes(s.status) ? cancelSwapButton(s.id, load) : '',
         sw.handover ? el('b', {}, 'Handover asked for: waiting for the agent\'s brief. ') : '',
+        sw.handover && !sw.pending && ['running', 'idle', 'queued'].includes(s.status) ? cancelSwapButton(s.id, load, 'Cancel handover') : '',
         s.summary ? linkify('Summary: ' + s.summary) : '', s.error ? el('span', { class: 'err' }, ' Error: ' + s.error) : '', cacheLine(s));
       const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
       if (wantView === 'record') {

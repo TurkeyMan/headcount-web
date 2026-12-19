@@ -63,7 +63,7 @@ try {
         await queued.waitFor();
         await page.route('**/tool/session_switch', async route => { h.setSwitchState(sid, {}); await route.continue(); });
         await page.getByRole('button', { name: 'Cancel swap', exact: true }).click();
-        await page.getByText(/has no pending model swap to cancel/).waitFor();
+        await page.getByText(/has no pending model swap/).waitFor();
         assert.deepEqual(errors, []);
         console.log('PASS queued swap cancelled from the model dialog and the session view; a refusal is shown');
       } finally { await browser.close(); }
