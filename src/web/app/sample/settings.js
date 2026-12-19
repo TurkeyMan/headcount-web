@@ -47,7 +47,7 @@ const roles = Object.fromEntries(roleNames.map(title => [slug(title), kept({
   title, kind: people.find(p => p.role === title).kind === 'human' ? 'for people' : 'for agents', reportsTo: 'Engineering Manager', manages: /manager|principal/i.test(title),
   quota: 'wait for the limit to reset', responsibilities: `What a ${title.toLowerCase()} is answerable for, in a sentence or two.`,
   prompt: `You are a ${title.toLowerCase()}.\n\nThis is the standing guidance every holder of the role is given before their first turn. It is long text, written and read as a document, so it gets the width of the page and grows with what is in it.\n\n- Search what the company knows before investigating.\n- Keep the ticket's "now" current.\n- Ask when a choice belongs to someone else.`,
-  runsOn: [{ account: accounts[0].name, model: models[0].name, effort: 'high' }, { account: accounts[2].name, model: models.find(m => m.maker === 'OpenAI').name, effort: 'medium' }],
+  runsOn: [{ pair: `${models[0].name} on ${accounts[0].name}`, effort: 'high' }, { pair: `${models.find(m => m.maker === 'OpenAI').name} on ${accounts[2].name}`, effort: 'medium' }],
   network: true, shell: false })]));
 const persons = Object.fromEntries(people.map(p => [p.handle, kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused' })]));
 const accountPages = Object.fromEntries(accounts.map(a => [slug(a.name), kept({ name: a.name, provider: a.maker, signIn: 'a profile folder', where: `D:\\harness-operator\\profiles\\${slug(a.name)}`, model: '', note: '', disabled: false })]));
@@ -107,8 +107,10 @@ export const settings = [
           { key: 'responsibilities', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long', max: 400 },
           { key: 'prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
         { title: 'What its holders run on', about: 'The first pair with room is used. A person\'s own choice comes before these.', fields: [
-          { key: 'runsOn', label: 'Accounts and models', kind: 'list', max: 50, add: 'Add a pair', columns: [{ key: 'account', label: 'Account', options: accounts.map(a => a.name) }, { key: 'model', label: 'Model', options: models.map(m => m.name) }, { key: 'effort', label: 'Effort', options: efforts, width: '110px' }] },
-          { key: 'quota', label: 'When every pair is out of quota', kind: 'choice', options: ['wait for the limit to reset', 'ask a manager', 'use any account with room'] }] },
+          { key: 'runsOn', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', columns: [
+            { key: 'pair', label: 'Model, and the account it runs on', options: accounts.flatMap(a => models.filter(m => m.maker === a.maker && !m.old).map(m => `${m.name} on ${a.name}`)) },
+            { key: 'effort', label: 'Effort', options: efforts, width: '150px' }] },
+          { key: 'quota', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: ['wait for the limit to reset', 'move the session to another of these', 'start afresh on another, from a brief'] }] },
         { title: 'What its holders may reach', fields: [
           { key: 'network', label: 'The network', kind: 'toggle' },
           { key: 'shell', label: 'A full shell', help: 'Only where the host runs on the same computer.', kind: 'toggle', source: 'Changed by a human manager only' }] },

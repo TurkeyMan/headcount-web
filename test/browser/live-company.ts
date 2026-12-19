@@ -337,9 +337,15 @@ try {
   await nav('Roles').click();
   await settings.locator('.item-list .row', { hasText: 'Builder' }).click();
   await settings.getByLabel('Answerable for').fill('Builds what the tickets ask for.');
+  // What its holders run on: a model and its account are chosen as one, strongest first.
+  await settings.getByRole('button', { name: 'Add a model' }).click();
+  assert.equal(await settings.getByLabel('Model, and the account it runs on 1').locator('option').first().innerText(), 'claude-opus-fixture on anthropic');
+  await settings.getByLabel('Model, and the account it runs on 1').selectOption({ label: 'gpt-fixture on openai' });
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await settings.locator('.save-bar').waitFor({ state: 'hidden' });
   assert.equal(h.db.get<{ description: string }>(`SELECT description FROM positions WHERE slug='builder'`)!.description, 'Builds what the tickets ask for.');
+  assert.deepEqual(JSON.parse(h.db.get<{ worker_model_pairs: string }>(`SELECT worker_model_pairs FROM positions WHERE slug='builder'`)!.worker_model_pairs).map((pair: { model: string }) => pair.model), ['gpt-fixture']);
+  assert.equal(await settings.getByLabel('Model, and the account it runs on 1').inputValue(), codexAccount.id + '|gpt-fixture');
   await nav('Projects').click();
   await nav('Model accounts').click();
   await settings.locator('.item-list .row', { hasText: 'anthropic' }).click();
