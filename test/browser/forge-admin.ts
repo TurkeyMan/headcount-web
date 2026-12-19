@@ -45,7 +45,30 @@ try {
       await links.getByLabel('Repository', { exact: true }).selectOption(repository.id);
       await links.getByLabel('Base branch').fill('release');
       await links.getByRole('button', { name: 'Save repository link' }).click();
-      await links.getByRole('listitem').filter({ hasText: repository.name + ' · release' }).waitFor();
+      const linked = links.getByRole('listitem').filter({ hasText: repository.name + ' · release' });
+      await linked.waitFor();
+
+      // The link follows Serve's clone by itself, and leaves the form beside it alone.
+      const clone = { state: 'pending', error: null as string | null };
+      const forge = (url: URL) => url.pathname.endsWith('/project/' + slug + '/forge');
+      await page.route(forge, async route => {
+        const response = await route.fetch(), body = await response.json();
+        for (const row of body.repositories) Object.assign(row, { clone_state: clone.state, clone_error: clone.error });
+        await route.fulfill({ response, json: body });
+      });
+      await page.reload();
+      await linked.getByText('Waiting to clone…').waitFor();
+      await links.getByLabel('Base branch').fill('half-typed');
+      clone.state = 'cloning';
+      await linked.getByText('Cloning…').waitFor();
+      Object.assign(clone, { state: 'failed', error: 'GitHub refused the read.' });
+      await linked.getByText('Clone failed: GitHub refused the read.').waitFor();
+      clone.state = 'cloning';
+      await linked.getByText('Retrying clone. Last error: GitHub refused the read.').waitFor();
+      Object.assign(clone, { state: 'ready', error: null });
+      await linked.getByText('Cloned', { exact: true }).waitFor();
+      assert.equal(await links.getByLabel('Base branch').inputValue(), 'half-typed');
+      await page.unroute(forge);
 
       const requirements = panel(page, 'Landing requirements');
       assert.equal(await requirements.locator('[data-review-criteria="company"]').count(), 0);
