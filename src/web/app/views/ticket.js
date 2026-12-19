@@ -1,11 +1,11 @@
 // A ticket. What is true now comes first: where it is, what holds it up, and a row of tiles that sum up the rest.
 // Every detail is below in a section that folds, open only where something is still to do. A tile opens its section.
 // In a wide pane the facts and what the ticket is tied to stand in a column at the side.
-import { el } from '../ui/dom.js';
-import { ref } from '../ui/parts.js';
+import { el, fill } from '../ui/dom.js';
+import { linked, ref, skeleton } from '../ui/parts.js';
 
 const STATUS_TONE = { 'in progress': 'working', done: 'working', blocked: 'failed', review: 'waiting' };
-const PULL_TONE = { merged: 'working', 'in review': 'waiting' };
+const PULL_TONE = { merged: 'working', 'in review': 'waiting', open: 'waiting', failed: 'failed' };
 const VERDICT = { approved: { word: 'Approved', tone: 'working' }, changes: { word: 'Changes requested', tone: 'failed' }, pending: { word: 'With the reviewer', tone: 'waiting' } };
 const KINDS = [['scope', 'Scope'], ['risk', 'Risks'], ['consideration', 'Considerations'], ['check', 'Checks']];
 const SHOWN_LOG = 3;   // the lines of the log shown before "show all"
@@ -22,19 +22,42 @@ const itemRow = item => el('li', { class: 'item ' + item.state },
   el('span', { class: 'mark', role: 'img', 'aria-label': item.state }, item.state === 'done' ? '✓' : item.state === 'struck' ? '×' : ''),
   el('span', { class: 'item-text' }, el('span', { class: 'says' }, item.text), item.outcome ? el('span', { class: 'outcome' }, item.outcome) : null));
 
-/** The items of one kind: those still open in sight, those settled behind a line that unfolds. */
-function itemGroup(title, items) {
+/** The items of one kind: those still open in sight, those settled behind a line that unfolds. `fold` makes that line. */
+function itemGroup(title, items, fold) {
   const open = items.filter(item => !settled(item)), closed = items.filter(settled);
   return el('div', { class: 'item-group' },
     el('div', { class: 'group-head' }, el('span', { class: 'group-title' }, title), el('span', { class: 'faint' }, `${closed.length}/${items.length}`), progress(closed.length, items.length)),
     open.length ? el('ul', { class: 'items' }, open.map(itemRow)) : null,
-    closed.length ? el('details', { class: 'settled' }, el('summary', {}, open.length ? `${closed.length} settled` : `All ${closed.length} settled`), el('ul', { class: 'items' }, closed.map(itemRow))) : null);
+    closed.length ? fold('settled:' + title, open.length ? `${closed.length} settled` : `All ${closed.length} settled`, el('ul', { class: 'items' }, closed.map(itemRow))) : null);
 }
 
-export function ticketView({ what, sample }) {
-  const ticket = what.ticket, detail = sample.ticketDetail(ticket);
-  const ticketOf = id => sample.tickets.find(one => one.id === id), pullOf = id => sample.pulls.find(one => one.id === id);
+/**
+ * The view follows the ticket, so it is drawn again when the ticket changes. What the person folded or unfolded, and how
+ * far they scrolled, is kept across that.
+ */
+export function ticketView({ what, sample, life }) {
+  const root = el('article', { class: 'view ticket' }), source = sample.watch.ticket(what.ticket.id), folded = new Map();
+  const draw = () => {
+    const scrolled = root.querySelector('.view-body')?.scrollTop ?? 0;
+    fill(root, source.value ? ticketParts(source.value, sample, folded) : [
+      el('header', { class: 'view-head' }, el('div', { class: 'main' }, el('h2', {}, what.ticket.title), el('div', { class: 'facts' }, el('span', { class: 'faint' }, what.ticket.id)))),
+      el('div', { class: 'view-body' }, source.error ? el('p', { class: 'quiet' }, 'Could not read this ticket: ' + source.error.message) : skeleton(70, 92, 55, 84))]);
+    const body = root.querySelector('.view-body');
+    if (body) body.scrollTop = scrolled;
+  };
+  life.follow(source, draw);
+  draw();
+  return root;
+}
+
+/** The header and body of a ticket. `folded` remembers what the person opened and closed, by name. */
+function ticketParts({ ticket, detail }, sample, folded) {
+  const ticketOf = sample.ticketOf, pullOf = sample.pullOf;
   const person = handle => ref('chat/@' + handle, '@' + handle);
+  const isOpen = (key, byDefault) => folded.has(key) ? folded.get(key) : byDefault;
+  /** A quiet line that unfolds, such as "5 settled". */
+  const fold = (key, title, ...content) => el('details', { class: 'settled', open: isOpen(key, false), ontoggle: event => folded.set(key, event.currentTarget.open) }, el('summary', {}, title), content);
+  const text = words => linked(words, sample.addressOfRef);
   const statusPill = status => el('span', { class: 'pill ' + (STATUS_TONE[status] ?? '') }, status);
 
   /** A ticket this one is tied to, on one line: its reference, what it is, and where it stands. */
@@ -43,7 +66,7 @@ export function ticketView({ what, sample }) {
 
   // Sections fold. Each says in its heading what it holds, so a closed one still reads.
   const sections = {};
-  const section = (key, title, digest, open, ...content) => sections[key] = el('details', { class: 'fold', open, dataset: { section: key } },
+  const section = (key, title, digest, open, ...content) => sections[key] = el('details', { class: 'fold', open: isOpen(key, open), dataset: { section: key }, ontoggle: event => folded.set(key, event.currentTarget.open) },
     el('summary', {}, el('span', { class: 'fold-title' }, title), el('span', { class: 'digest truncate' }, digest)), el('div', { class: 'fold-body' }, content));
   const reveal = key => { sections[key].open = true; sections[key].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); sections[key].querySelector('summary').focus({ preventScroll: true }); };
   /** One thing summed up, which opens the section that has the rest. */
@@ -63,15 +86,15 @@ export function ticketView({ what, sample }) {
       return tile('items', group.title, `${done}/${group.items.length}`, group.kind === 'risk' && done < group.items.length ? 'waiting' : '', progress(done, group.items.length));
     }),
     detail.subs.length ? tile('tied', 'Sub-tickets', `${subsDone}/${detail.subs.length}`, '', progress(subsDone, detail.subs.length)) : null,
-    last ? tile('review', 'Review', `Round ${detail.rounds.length}`, VERDICT[last.verdict].tone, el('span', { class: 'tile-note' }, VERDICT[last.verdict].word)) : null,
+    last ? tile('review', 'Review', `Round ${last.round}`, VERDICT[last.verdict].tone, el('span', { class: 'tile-note' }, VERDICT[last.verdict].word)) : null,
     pulls.length ? tile('pulls', plural(pulls.length, 'Pull request').replace(/^\d+ /, ''), pulls.map(p => '#' + p.id).join(' '), PULL_TONE[pulls[0].state], el('span', { class: 'tile-note' }, pulls.map(p => p.state).join(', '))) : null,
     holding.length ? tile('tied', 'Held by', holding.join(' '), 'failed', el('span', { class: 'tile-note' }, 'not done yet')) : null,
   ];
 
-  const logLine = line => el('div', { class: 'log-line' }, el('time', {}, line.when), person(line.who), el('span', {}, line.text));
+  const logLine = line => el('div', { class: 'log-line' }, el('time', {}, line.when), person(line.who), el('span', {}, text(line.text)));
   const fact = (name, ...value) => value.flat().some(Boolean) ? [el('dt', {}, name), el('dd', {}, value)] : null;
 
-  return el('article', { class: 'view ticket' },
+  return [
     el('header', { class: 'view-head' }, el('div', { class: 'main' },
       detail.parent ? el('div', { class: 'under' }, ref('ticket/' + detail.parent, detail.parent), el('span', { class: 'faint truncate' }, ticketOf(detail.parent)?.title)) : null,
       el('h2', {}, ticket.title),
@@ -79,25 +102,25 @@ export function ticketView({ what, sample }) {
         ticket.assignee ? person(ticket.assignee) : el('span', { class: 'faint' }, 'Unassigned'), el('span', {}, ticket.project)))),
     el('div', { class: 'view-body scroll' }, el('div', { class: 'ticket-columns' },
       el('div', { class: 'ticket-main' },
-        el('div', { class: 'now-line' }, el('b', {}, 'Now'), ticket.now),
+        ticket.now ? el('div', { class: 'now-line' }, el('b', {}, 'Now'), text(ticket.now)) : null,
         detail.waiting ? el('div', { class: 'held-line', role: 'link', tabindex: '0', dataset: { address: detail.waiting.address } }, el('b', {}, 'Held up'), detail.waiting.text) : null,
         tiles.some(Boolean) ? el('div', { class: 'tiles' }, tiles) : null,
         section('brief', 'Brief', detail.brief.find(line => !line.startsWith('## ')) ?? '', ticket.status === 'open',
-          detail.brief.map(line => line.startsWith('## ') ? el('h3', {}, line.slice(3)) : el('p', {}, line))),
+          detail.brief.map(line => line.startsWith('## ') ? el('h3', {}, line.slice(3)) : el('p', {}, text(line)))),
         items.length ? section('items', 'Items', openItems.length ? `${openItems.length} open of ${items.length}` : `all ${items.length} settled`, openItems.length > 0,
-          groups.map(group => itemGroup(group.title, group.items))) : null,
+          groups.map(group => itemGroup(group.title, group.items, fold))) : null,
         detail.rounds.length || detail.criteria.length ? section('review', 'Review',
-          last ? `round ${detail.rounds.length}: ${VERDICT[last.verdict].word.toLowerCase()}` + (unfixed ? `, ${plural(unfixed, 'finding')} open` : '') : 'not yet requested', Boolean(last) && last.verdict !== 'approved',
-          detail.rounds.map((round, index) => el('div', { class: 'round' },
-            el('div', { class: 'round-head' }, el('b', {}, 'Round ' + (index + 1)), el('span', { class: 'pill ' + VERDICT[round.verdict].tone }, VERDICT[round.verdict].word), person(round.reviewer), el('time', { class: 'faint' }, round.when)),
+          last ? `round ${last.round}: ${VERDICT[last.verdict].word.toLowerCase()}` + (unfixed ? `, ${plural(unfixed, 'finding')} open` : '') : 'not yet requested', Boolean(last) && last.verdict !== 'approved',
+          detail.rounds.map(round => el('div', { class: 'round' },
+            el('div', { class: 'round-head' }, el('b', {}, 'Round ' + round.round), el('span', { class: 'pill ' + VERDICT[round.verdict].tone }, VERDICT[round.verdict].word), person(round.reviewer), el('time', { class: 'faint' }, round.when)),
             el('p', { class: 'quiet' }, round.note),
             round.findings.length ? el('ul', { class: 'items' }, round.findings.map(finding => itemRow({ state: finding.fixed ? 'done' : 'open', text: finding.text, outcome: finding.fixed ? 'Fixed.' : undefined }))) : null)).reverse(),
-          detail.criteria.length ? el('details', { class: 'settled' }, el('summary', {}, `Every round checks ${plural(detail.criteria.length, 'criterion', 'criteria')}`),
+          detail.criteria.length ? fold('criteria', `Every round checks ${plural(detail.criteria.length, 'criterion', 'criteria')}`,
             el('dl', { class: 'criteria' }, detail.criteria.map(criterion => [el('dt', {}, criterion.id), el('dd', {}, criterion.text)]))) : null) : null,
-        detail.result ? section('result', 'Result', detail.result, true, el('p', {}, detail.result)) : null,
-        section('log', 'Log', `${detail.log[0].when}: ${detail.log[0].text}`, false,
+        detail.result ? section('result', 'Result', detail.result, true, el('p', {}, text(detail.result))) : null,
+        detail.log.length ? section('log', 'Log', `${detail.log[0].when}: ${detail.log[0].text}`, false,
           detail.log.slice(0, SHOWN_LOG).map(logLine),
-          detail.log.length > SHOWN_LOG ? el('details', { class: 'settled' }, el('summary', {}, `${detail.log.length - SHOWN_LOG} earlier`), detail.log.slice(SHOWN_LOG).map(logLine)) : null)),
+          detail.log.length > SHOWN_LOG ? fold('log-earlier', `${detail.log.length - SHOWN_LOG} earlier`, detail.log.slice(SHOWN_LOG).map(logLine)) : null) : null),
       el('aside', { class: 'ticket-side' },
         pulls.length ? section('pulls', 'Pull requests', String(pulls.length), true, detail.prs.map(pullRow)) : null,
         tied ? section('tied', 'Tied to', String(tied), true,
@@ -106,6 +129,6 @@ export function ticketView({ what, sample }) {
           detail.blocks.length ? [el('div', { class: 'group-title' }, 'Holds up'), detail.blocks.map(ticketRow)] : null,
           detail.subs.length ? [el('div', { class: 'group-title' }, `Sub-tickets · ${subsDone}/${detail.subs.length} done`), detail.subs.map(ticketRow)] : null) : null,
         section('facts', 'Facts', '', true, el('dl', { class: 'fact-grid' },
-          fact('Assignee', ticket.assignee ? person(ticket.assignee) : null), fact('Owner', person(detail.owner)), fact('Project', ticket.project), fact('Priority', detail.priority),
-          fact('Label', detail.label), fact('Tags', detail.tags.map(tag => el('span', { class: 'pill' }, tag))), fact('Created', detail.created), fact('Updated', detail.updated)))))));
+          fact('Assignee', ticket.assignee ? person(ticket.assignee) : null), fact('Owner', detail.owner ? person(detail.owner) : null), fact('Project', ticket.project), fact('Priority', detail.priority),
+          fact('Label', detail.label), fact('Tags', detail.tags.map(tag => el('span', { class: 'pill' }, tag))), fact('Created', detail.created), fact('Updated', detail.updated))))))];
 }

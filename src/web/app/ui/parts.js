@@ -2,8 +2,9 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const STATE_WORDS = { working: 'Working', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start', paused: 'Paused', human: 'Person' };
-const STATE_TONE = { working: 'working', needs_input: 'waiting', paused: 'waiting', failed: 'failed' };
+const STATE_WORDS = { working: 'Working', queued: 'Starting', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start',
+  paused: 'Paused', pausing: 'Pausing', held: 'Waiting for a limit', human: 'Person' };
+const STATE_TONE = { working: 'working', queued: 'working', needs_input: 'waiting', paused: 'waiting', pausing: 'waiting', held: 'waiting', failed: 'failed' };
 
 const WARMTH_WORDS = { warm: 'Cache warm: the next turn is cheap', cold: 'Cache cold: the next turn pays in full', unsure: 'Cache may have run out', unknown: 'Cache state not known' };
 
@@ -19,6 +20,14 @@ export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[stat
 /** A reference that opens `address`. It behaves as every other thing that names an address does. */
 export const ref = (address, text) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address } }, text);
 
+/**
+ * Text with the references in it made into links: tickets, chats, one post of a chat ("C-88:412"), decisions, people and articles.
+ * addressOf(reference) gives the address one opens; labelOf(reference), when given, the words to show for it.
+ */
+export function linked(text, addressOf, labelOf = reference => reference) {
+  return String(text).split(/(\bC-\d+:\d+\b|\b[TCD]-\d+\b|\bkb:[a-z0-9-]+|(?<![\w@])@[a-z0-9][a-z0-9_-]*)/).map((part, index) => index % 2 ? ref(addressOf(part), labelOf(part)) : part);
+}
+
 /** The tickets and pull requests a person has in hand, as references. */
 export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, '#' + id))];
 
@@ -29,8 +38,10 @@ export const stateTone = state => STATE_TONE[state] ?? '';
  * One limit as a bar: how much is used, and a marker for how far through its period it is.
  * Use ahead of the marker is burning faster than the period allows, and is coloured as a warning; near the end it is coloured as failed.
  */
-export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed' : w.used > w.elapsed ? 'waiting' : ''), title: `${w.label}: ${w.used}% used, ${w.elapsed}% of the period gone, resets in ${w.resets}` },
-  el('span', { class: 'label truncate' }, w.short), el('span', { class: 'track' }, el('span', { class: 'fill', style: `width: ${Math.min(100, w.used)}%` }), el('span', { class: 'cursor', style: `left: ${Math.min(100, w.elapsed)}%` })),
+export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed' : w.elapsed != null && w.used > w.elapsed ? 'waiting' : ''),
+  title: [`${w.label}: ${w.used}% used`, w.elapsed != null ? `${w.elapsed}% of the period gone` : null, w.resets ? `resets in ${w.resets}` : null].filter(Boolean).join(', ') },
+  el('span', { class: 'label truncate' }, w.short), el('span', { class: 'track' }, el('span', { class: 'fill', style: `width: ${Math.min(100, w.used)}%` }),
+    w.elapsed != null ? el('span', { class: 'cursor', style: `left: ${Math.min(100, w.elapsed)}%` }) : null),
   el('span', { class: 'value' }, w.used + '%'));
 
 /**
@@ -40,8 +51,10 @@ export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed
  * It pulses while the agent is in the middle of a turn.
  */
 export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
-  style: `--model: var(--maker-${model.maker})`, 'aria-label': `${model.name}, ${model.effortName} effort` + (working ? ', working' : ''),
-  title: `${model.name}, ${model.effortName} effort${working ? ' · working now' : ''}\nAccount: ${model.account}\n${model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`}` }, icon(model.key));
+  style: `--model: var(--maker-${model.maker})`, 'aria-label': model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ', working' : ''),
+  // Effort, account and its limits are said where they are known.
+  title: [model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ' · working now' : ''), model.account ? 'Account: ' + model.account : null,
+    model.used == null ? null : model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`].filter(Boolean).join('\n') }, icon(model.key));
 
 /** An agent's model and effort as text. */
 export const modelText = person => person.effort ? `${person.model} · ${person.effort}` : person.model;

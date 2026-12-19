@@ -29,7 +29,7 @@ export function createWorkspace({ root, layout, describe, renderView }) {
   };
   const forget = current => {
     const keep = new Set(current.columns.flatMap(c => c.stacks.flatMap(s => s.views.map(v => v.id + ' ' + L.addressOf(v)))));
-    for (const key of shown.keys()) if (!keep.has(key)) shown.delete(key);
+    for (const [key, element] of shown) if (!keep.has(key)) { shown.delete(key); element.dispatchEvent(new Event('gone')); }
   };
 
   function tab(stack, view) {
@@ -73,7 +73,7 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     el('li', {}, el('kbd', {}, 'Ctrl'), ' ', el('kbd', {}, 'K'), ' finds anything.')));
 
   // A change of focus alone only moves the highlight: rebuilding under the pointer would lose the click that caused it.
-  layout.subscribe((current, previous) => {
+  const stopDrawing = layout.subscribe((current, previous) => {
     if (current.columns !== previous.columns) return draw(current);
     for (const stack of root.querySelectorAll('.stack')) stack.classList.toggle('focused', stack.dataset.stack === current.focus);
   });
@@ -113,17 +113,18 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     if (stack) change(l => L.travel(L.focusStack(l, stack.id), stack.active, step));
   };
   const sideButton = event => event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
-  addEventListener('mousedown', event => { if (sideButton(event)) event.preventDefault(); });
+  const ending = new AbortController(), whileShown = { signal: ending.signal };   // what listens on the window stops with the workspace
+  addEventListener('mousedown', event => { if (sideButton(event)) event.preventDefault(); }, whileShown);
   addEventListener('mouseup', event => {
     if (!sideButton(event)) return;
     event.preventDefault();   // the browser's own back and forward would leave the app
     travel(sideButton(event), event.target.closest?.('.stack')?.dataset.stack);
-  });
+  }, whileShown);
   addEventListener('keydown', event => {
     if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     event.preventDefault();
     travel(event.key === 'ArrowLeft' ? -1 : 1);
-  });
+  }, whileShown);
 
   /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */
   function menuForView(viewId) {
@@ -224,5 +225,17 @@ export function createWorkspace({ root, layout, describe, renderView }) {
   enableDrag(document.body, { sourceOf, targetAt, drop: (source, target) => change(l => L.openAt(l, source.address, target)) });
 
   draw(layout.get());
-  return { open, openBeside, openInTab, menuForAddress };
+  /** Names the tabs again, in place: what a tab stands for may have been read or renamed since it was drawn. */
+  const retitle = () => {
+    for (const tabElement of root.querySelectorAll('.tab')) {
+      const found = L.findView(layout.get(), tabElement.dataset.view);
+      if (!found) continue;
+      const what = describe(L.addressOf(found.view));
+      tabElement.title = what.title;
+      tabElement.querySelector('.title').textContent = what.short ?? what.title;
+    }
+  };
+  /** Ends the workspace: its views stop following what they show, and nothing listens any more. */
+  const stop = () => { stopDrawing(); ending.abort(); for (const element of shown.values()) element.dispatchEvent(new Event('gone')); shown.clear(); };
+  return { open, openBeside, openInTab, menuForAddress, retitle, stop };
 }

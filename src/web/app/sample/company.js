@@ -1,7 +1,9 @@
 // A made-up company for the scaffold. Nothing here comes from a server and nothing is saved.
 // Addresses name things the workspace can open: chat/@handle, chat/C-n, ticket/T-n, pr/n, kb/slug, decision/D-n.
 
+import { still } from '../ui/follow.js';
 import { createStore } from '../ui/store.js';
+import { ticketDetail } from './ticket-detail.js';
 
 export const company = { name: 'Northwind Robotics', me: { handle: 'manu', name: 'Manu' } };
 
@@ -125,13 +127,34 @@ export function setModel(handle, { account, model, effort }) {
 }
 
 /** What an agent is given before its first turn, in the order it reads it: [part, where it comes from]. */
-export const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance', 'from its position'], ['Company standards', 'set by the company'],
+const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance', 'from its position'], ['Company standards', 'set by the company'],
   ['Startup guidance', 'set by its manager'], ['Ticket brief', 'the work in hand'], ['Notices', 'what arrived while it worked']];
 
-/** What a person has just done, newest first: [{ at, text }]. */
-export const activityOf = person => [
-  { at: '10:14', text: person.doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
-  { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' }];
+/**
+ * What a view follows to stay current. Each gives a value in the shape of a live one (see ui/follow.js); here they never change.
+ *   ticket(id)        { ticket, detail }; see ticket-detail.js for the detail
+ *   chat(id)          { messages: [{ from, when, text }] }; id is a chat's id or "@handle"; text may name references
+ *   activity(handle)  what an agent has just done, newest first: [{ at, text }]
+ *   context(handle)   what shapes an agent: { prompt: [{ title, note, text? }], memories: [{ scope, key, summary }] or null }
+ */
+export const watch = {
+  ticket: id => still({ ticket: ticketOf(id), detail: ticketDetail(ticketOf(id)) }),
+  chat(id) {
+    const speakers = id.startsWith('@') ? [id.slice(1), company.me.handle] : chats.find(one => one.id === id).members;
+    return still({ messages: [
+      { from: speakers[0], when: '10:02', text: 'I have the first pass ready. The open question is on T-425.' },
+      { from: speakers[1], when: '10:05', text: 'Good. Does it follow kb:deploy-process?' },
+      { from: speakers[0], when: '10:09', text: 'It does. @quinn is reviewing T-431 in the meantime.' }] });
+  },
+  activity: handle => still([
+    { at: '10:14', text: person(handle).doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
+    { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' }]),
+  context: () => still({ prompt: promptParts.map(([title, note]) => ({ title, note })), memories: null }),
+};
+/** Said in the navigator, so nobody takes the sample for their company. */
+export const notice = 'Sample company. Nothing here is real or saved.';
+export const ticketOf = id => tickets.find(one => one.id === id);
+export const pullOf = id => pulls.find(one => one.id === id);
 
 /**
  * The accounts the agents run on: there may be several with one maker, and each has its own limits, few or many.
@@ -143,8 +166,6 @@ export const accounts = [
   { name: 'ChatGPT Pro', maker: 'OpenAI', windows: [{ label: '5 hours', short: '5h', used: 12, elapsed: 20, resets: '4 h' }, { label: 'Week', short: 'wk', used: 100, elapsed: 98, resets: '3 h' }] },
   { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: '5 d' }] },
 ];
-
-export { ticketDetail } from './ticket-detail.js';
 
 export const tickets = [
   ...Array.from({ length: 30 }, (unused, i) => ({ id: 'T-' + (441 + i), title: ['Tighten', 'Document', 'Test', 'Rework', 'Speed up', 'Fix'][i % 6] + ' ' + ['the session picker', 'account rotation', 'the cost report', 'ticket filters', 'the review packet', 'forge sync', 'the inbox'][i % 7],

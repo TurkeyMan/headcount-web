@@ -6,7 +6,7 @@
 //   brief       paragraphs; one that starts "## " is a heading
 //   items       { kind: scope | risk | consideration | check, text, state: open | done | struck, outcome }
 //   criteria    what every review round checks: { id, text }
-//   rounds      review rounds, oldest first: { reviewer, verdict: approved | changes | pending, when, note, findings: [{ text, fixed }] }
+//   rounds      review rounds, oldest first: { round, reviewer, verdict: approved | changes | pending, when, note, findings: [{ text, fixed }] }
 //   prs         pull request ids      dependsOn, blocks, subs   ticket ids
 //   waiting     what holds it up, if anything: { address, text }
 //   result      the outcome in words, once there is one
@@ -47,9 +47,9 @@ const DETAILS = {
     ],
     criteria: CRITERIA,
     rounds: [
-      { reviewer: 'quinn', verdict: 'changes', when: '2 days ago', note: 'One correctness finding, one on text.',
+      { round: 1, reviewer: 'quinn', verdict: 'changes', when: '2 days ago', note: 'One correctness finding, one on text.',
         findings: [{ text: 'An older refresh can overwrite a replacement sign-in when it finishes late.', fixed: true }, { text: 'clear-text: the second message names a ticket.', fixed: true }] },
-      { reviewer: 'quinn', verdict: 'changes', when: '1 h ago', note: 'The fix is right. The revised head has no CI run.',
+      { round: 2, reviewer: 'quinn', verdict: 'changes', when: '1 h ago', note: 'The fix is right. The revised head has no CI run.',
         findings: [{ text: 'Supply CI evidence for the revised head.', fixed: false }] },
     ],
     prs: ['186'], dependsOn: ['T-425'], blocks: ['T-433', 'T-437'], subs: [],
@@ -133,8 +133,8 @@ export function ticketDetail(ticket) {
       { kind: 'check', text: 'Full suite passes', state: done ? 'done' : 'open', outcome: done ? 'Passed on the final head.' : undefined },
     ],
     criteria: CRITERIA,
-    rounds: ticket.status === 'review' ? [{ reviewer: 'quinn', verdict: 'pending', when: 'today', note: 'With the reviewer.', findings: [] }]
-      : done ? [{ reviewer: 'quinn', verdict: 'approved', when: 'yesterday', note: 'Nothing to change.', findings: [] }] : [],
+    rounds: ticket.status === 'review' ? [{ round: 1, reviewer: 'quinn', verdict: 'pending', when: 'today', note: 'With the reviewer.', findings: [] }]
+      : done ? [{ round: 1, reviewer: 'quinn', verdict: 'approved', when: 'yesterday', note: 'Nothing to change.', findings: [] }] : [],
     prs: [], dependsOn: [], blocks: [], subs: [],
     waiting: ticket.status === 'blocked' ? { address: 'chat/@morgan', text: 'Waiting on access to the repository.' } : undefined,
     result: done ? 'Landed. One patch with its tests.' : undefined,
