@@ -76,6 +76,7 @@ try {
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: /How far back should the event stream replay/ }).click();
   assert.equal(await picture(), '*[D-14]');
+  assert.equal(await page.getByRole('radio', { name: /Everything since the last seen event/ }).isVisible(), true, 'a decision shows its choices');
   await page.keyboard.press('Alt+ArrowLeft');
   await page.keyboard.press('Alt+ArrowLeft');
   assert.equal(await picture(), '*[Riley]');

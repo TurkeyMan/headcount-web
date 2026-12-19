@@ -115,8 +115,15 @@
 .ticket-side .group-title { margin-top: 8px; }
 .log-line { display: grid; grid-template-columns: 76px max-content minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 2px 0; font-size: var(--text-small); }
 .log-line time { color: var(--ink-3); }
-.choices { display: grid; gap: 8px; }
-.choices .button { height: auto; min-height: 34px; padding: 7px 12px; text-align: left; }
+.choices { display: grid; gap: 6px; }
+.choices .button { display: flex; align-items: baseline; gap: 10px; height: auto; min-height: 34px; padding: 7px 12px; text-align: left; }
+.choices .button span:first-of-type { flex: 1; }
+.choices .button[aria-checked="true"] { background: var(--selected); color: var(--selected-ink); border-color: var(--selected); }
+.decision-context p { max-width: 76ch; line-height: 1.5; }
+.decision-context p + p { margin-top: 8px; }
+.view-body textarea { display: block; width: 100%; max-width: 76ch; padding: 6px 8px; border: 1px solid var(--line-strong); background: var(--raised); resize: vertical; }
+.problem { color: var(--failed); }
+.problem:empty { display: none; }
 
 /* Article. */
 .article { max-width: 68ch; }

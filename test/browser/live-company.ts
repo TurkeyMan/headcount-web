@@ -105,7 +105,25 @@ try {
   pass('a first message to a person opens their chat');
   await shot('l2-live-chat');
 
+  // A decision asked of the reader shows in Attention with its choices, and answering it reaches Serve.
+  h.askDecision({ by: ada.id, to: 'operator', working_on: 'The sign-in form.', why_yours: 'You own the page.', situation: 'There are two places an error can show.',
+    question: 'Where should errors show?', options: ['Under the field', 'In a banner'] });
+  await mode('Attention');
+  await row('Where should errors show?').click({ timeout: 15_000 });
+  const decision = page.locator('.view', { hasText: 'Where should errors show?' });
+  assert.equal(await decision.getByText('There are two places an error can show.').isVisible(), true);
+  assert.equal(await decision.getByRole('button', { name: 'Answer' }).isDisabled(), true, 'nothing to send before a choice is made');
+  await decision.getByRole('radio', { name: /In a banner/ }).click();
+  await decision.getByLabel('Note').fill('Banners get missed less.');
+  await decision.getByRole('button', { name: 'Answer' }).click();
+  await decision.getByText('This has been answered or withdrawn.').waitFor({ timeout: 15_000 });
+  assert.equal(await row('Where should errors show?').count(), 0, 'Serve no longer lists it as waiting');
+  assert.match(JSON.stringify(h.db.all('SELECT * FROM requests')), /Banners get missed less\./, 'Serve has the answer');
+  pass('a decision is answered from its view');
+  await shot('l3-live-decision');
+
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
+  await mode('Team');
   h.hire({ handle: 'newcomer', name: 'Nia Newcomer', kind: 'human', position: 'manager' });
   await row('Nia Newcomer').waitFor({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Account' }).click();

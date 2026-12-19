@@ -202,10 +202,27 @@ export const attention = [
   { kind: 'notice', address: 'ticket/T-431', who: 'quinn', title: 'T-431 passed review round 1', detail: '1 h ago' },
 ];
 
+/**
+ * What someone is waiting on the reader for. kind: decision or help. choices come with the recommended one first; a
+ * request with none is answered in words.
+ */
 export const decisions = [
-  { id: 'D-14', from: 'riley', ticket: 'T-425', question: 'How far back should the event stream replay after a reconnect?',
-    choices: ['Last 100 events', 'Everything since the last seen event', 'Nothing; the client reads state again'], blocked: '2 h' },
+  { id: 'D-14', kind: 'decision', from: 'riley', ticket: 'T-425', chat: 'C-88', question: 'How far back should the event stream replay after a reconnect?',
+    choices: ['Everything since the last seen event', 'Last 100 events', 'Nothing; the client reads state again'], blocked: '2 h',
+    workingOn: 'The event stream for live state, T-425.',
+    context: 'A client that reconnects names the last event it saw. Replaying everything since is exact, but a client away for a day asks for a lot.\n\nA fixed 100 is cheap and can miss changes; reading state again is simplest and loses what happened in between.',
+    whyYours: 'It decides how much the server keeps, which is a cost you set.' },
 ];
+
+const answered = [];   // still describable, so a tab keeps its name
+
+/** Answers a decision: the choice by its place in the list, and a note. Here it only takes it off the lists. */
+export async function answer(id) {
+  answered.push(...decisions.filter(one => one.id === id));
+  decisions.splice(decisions.findIndex(one => one.id === id), 1);
+  attention.splice(attention.findIndex(item => item.address === 'decision/' + id), 1);
+  revision.set(n => n + 1);
+}
 
 const person = handle => people.find(p => p.handle === handle);
 
@@ -223,7 +240,7 @@ export function describe(address) {
   if (kind === 'pr') { const pr = pulls.find(one => one.id === id); if (pr) return { kind: 'pull', icon: 'pull', title: `#${pr.id} ${pr.title}`, short: '#' + pr.id, pull: pr }; }
   if (kind === 'ticket') { const t = tickets.find(one => one.id === id); if (t) return { kind: 'ticket', icon: 'tickets', title: `${t.id} ${t.title}`, short: t.id, ticket: t }; }
   if (kind === 'kb') { const a = articles.find(one => one.slug === id); if (a) return { kind: 'article', icon: 'knowledge', title: a.title, article: a }; }
-  if (kind === 'decision') { const d = decisions.find(one => one.id === id); if (d) return { kind: 'decision', icon: 'decision', title: `${d.id} Decision`, short: d.id, decision: d }; }
+  if (kind === 'decision') { const d = decisions.find(one => one.id === id) ?? answered.find(one => one.id === id); if (d) return { kind: 'decision', icon: 'decision', title: `${d.id} Decision`, short: d.id, decision: d }; }
   return { kind: 'missing', icon: 'more', title: address };
 }
 
