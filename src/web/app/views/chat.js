@@ -167,13 +167,13 @@ export function chatView({ what, sample, life }) {
     fill(mark, avatar(person, { large: true, warmth: sample.warmthOf(person) }));
     const model = person.model ? sample.modelOf(person) : null;
     const modelFace = model ? [modelBadge(model, { working: person.state === 'working' }), modelText(person), person.account ? el('span', { class: 'account' }, 'on ' + person.account) : null] : null;
-    const canChange = model && sample.models?.length;
+    const canChange = person.kind === 'agent' && sample.modelChoices;   // also for an agent whose model is not known yet
     fill(facts, statePill(person.state), el('span', {}, person.role),
-      !model ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
+      !model && !canChange ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
         : el('button', { class: 'pill choice', 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
           const at = event.currentTarget.getBoundingClientRect();
-          showModelPicker(at.left, at.bottom + 4, { person, company: sample, onChoose: choice => { sample.setModel(person.handle, choice); drawHead(); } });
-        } }, modelFace, icon('down')),
+          showModelPicker(at.left, at.bottom + 4, { person, company: sample });
+        } }, modelFace ?? 'Choose a model', icon('down')),
       inHand(person));
   };
 

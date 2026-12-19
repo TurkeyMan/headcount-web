@@ -33,6 +33,12 @@ const ticket = h.createTicket({ by: operator.id, owner: 'operator', assignee: 'a
   items: [{ kind: 'scope', text: 'The form' }, { kind: 'scope', text: 'The errors' }, { kind: 'check', text: 'A browser test signs in' }] });
 h.updateTicket(ticket, operator.id, { status: 'in_progress', now: 'Building the form' });
 h.hire({ handle: 'bo', name: 'Bo', kind: 'human', position: 'builder' });
+// Two accounts with what they offer, so there is something to choose between.
+const checkedAt = new Date().toISOString();
+const claudeAccount = h.defineAccount({ name: 'anthropic', provider: 'claude' });
+h.setAccountUsage(claudeAccount.id, { ok: true, checked_at: checkedAt, windows: [], models: [{ id: 'claude-opus-fixture', effort_levels: ['low', 'high'] }, { id: 'claude-sonnet-fixture' }] });
+const codexAccount = h.defineAccount({ name: 'openai', provider: 'codex' });
+h.setAccountUsage(codexAccount.id, { ok: true, checked_at: checkedAt, windows: [], models: [{ id: 'gpt-fixture' }] });
 h.definePosition({ slug: 'checker', title: 'Checker', reports_to: 'manager' });
 h.hire({ handle: 'cy', name: 'Cy', kind: 'human', position: 'checker' });
 // Three people, so it is a group and not the chat between two of them.
@@ -168,6 +174,18 @@ try {
   pass('a pasted picture is sent and shown; Shift+Enter breaks the line');
   await shot('l2-live-chat');
 
+  // What an agent without a session runs on is chosen from its view and saved for its next session.
+  await direct.getByRole('button', { name: 'Change model and effort' }).click();
+  const picker = page.locator('.model-picker');
+  await picker.getByText('anthropic').click();
+  await picker.getByRole('radio', { name: /claude-opus-fixture/ }).click();
+  await picker.getByRole('group', { name: 'Effort' }).getByRole('button', { name: 'high' }).click();
+  await picker.getByText('Saved. It applies from its next session.').waitFor();
+  await picker.getByRole('button', { name: 'Apply' }).click();
+  await picker.waitFor({ state: 'detached' });
+  assert.deepEqual({ ...h.db.get('SELECT model, effort, account_id FROM staff WHERE id=?', ada.id) }, { model: 'claude-opus-fixture', effort: 'high', account_id: claudeAccount.id });
+  pass('a model, account and effort are chosen for an agent');
+
   // An article reads as a page, with its lists and references.
   await mode('Knowledge');
   await row('How we sign in').click();
@@ -220,6 +238,23 @@ try {
   await session.getByText('the errors source').waitFor();
   pass('a session reads as words, with its steps folded');
   await shot('l4-live-session');
+
+  // With a session in progress a change of model is queued for its next turn, and can be withdrawn.
+  h.db.run(`UPDATE sessions SET runtime='claude', account_id=?, model='claude-opus-fixture' WHERE id=?`, claudeAccount.id, sid);
+  const pending = () => h.switchState(h.session(sid)).pending;
+  await agent.getByRole('button', { name: 'Change model and effort' }).click();
+  await picker.getByText('openai').click();
+  await picker.getByRole('radio', { name: /gpt-fixture/ }).click();
+  assert.equal(await picker.getByRole('group', { name: 'How to change' }).getByRole('button', { name: 'Direct swap' }).getAttribute('aria-pressed'), 'true');
+  await picker.getByRole('button', { name: 'Apply' }).click();
+  await picker.waitFor({ state: 'detached' });
+  assert.equal(pending()?.model, 'gpt-fixture');
+  await agent.getByRole('button', { name: 'Change model and effort' }).click();
+  await picker.getByText(/A swap to gpt-fixture on openai is queued/).waitFor();
+  await picker.getByRole('button', { name: 'Cancel it' }).click();
+  await picker.waitFor({ state: 'detached' });
+  assert.equal(pending(), undefined);
+  pass('a change of model is queued for a running session and can be withdrawn');
 
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
   await mode('Team');
