@@ -81,6 +81,21 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       showMenu(at.left, at.bottom + 4, items.map(item => ({ label: item.title, hint: KIND_WORD[item.kind], run: () => onOpen(item.address) })));
     } }, String(items.length));
   }
+  // Naming a new agent for a pool. What the company refuses is said under the name.
+  // The form is made once and kept while it is open, so what is being typed outlives the list being drawn again.
+  const poolForm = pool => view.form?.pool === pool.id ? view.form.node : (view.form = { pool: pool.id, node: makePoolForm(pool) }).node;
+  const makePoolForm = pool => {
+    const name = el('input', { class: 'field', ...PLAIN, placeholder: 'e.g. Ada', 'aria-label': 'What to call the new agent', maxlength: 80 }), says = el('span', { class: 'refused', role: 'alert' });
+    const create = el('button', { class: 'button primary', type: 'submit' }, 'Add');
+    return el('form', { class: 'pool-form', onsubmit: async event => {
+      event.preventDefault();
+      if (!name.value.trim()) return void name.focus();
+      create.disabled = true; says.textContent = '';
+      try { await sample.join(pool.id, name.value.trim()); view.adding = null; drawNow(); }
+      catch (error) { says.textContent = error.message; create.disabled = false; name.focus(); }
+    }, onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); view.adding = null; drawNow(); } } },
+      name, create, says);
+  };
   const everyoneUnder = handle => sample.people.filter(p => p.reportsTo === handle).flatMap(p => [p, ...everyoneUnder(p.handle)]);
 
   const lists = {
@@ -93,14 +108,21 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       const branch = (p, depth) => { const reports = everyoneUnder(p.handle).length; return [personRow(p, depth, reports), ...(view.folded.has(p.handle) ? [] : tree(p.handle, depth + 1))]; };
       // Under one person, those who share a role stand together under its name, in the order of the roles.
       const tree = (handle, depth) => {
-        const roles = new Map();
-        for (const p of sample.people.filter(p => p.reportsTo === handle).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))) roles.set(p.role, [...(roles.get(p.role) ?? []), p]);
+        // A pool is a role agents are added to as they are needed: it keeps its heading even when empty, with a way to add one.
+        const roles = new Map(), pools = (sample.pools ?? []).filter(pool => pool.under === handle), poolOf = p => pools.find(pool => pool.id === p.pool);
+        for (const p of sample.people.filter(p => p.reportsTo === handle).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))) { const name = poolOf(p)?.title ?? p.role; roles.set(name, [...(roles.get(name) ?? []), p]); }
+        for (const pool of pools) if (!roles.has(pool.title)) roles.set(pool.title, []);
         return [...roles].flatMap(([role, holders]) => {
-          if (roles.size < 2 || holders.length < 2) return holders.flatMap(p => branch(p, depth));
+          const pool = pools.find(one => one.title === role);
+          if (!pool && (roles.size < 2 || holders.length < 2)) return holders.flatMap(p => branch(p, depth));
           const key = `role:${handle}:${role}`, folded = view.folded.has(key);
-          return [el('button', { class: 'row role-row', 'aria-expanded': String(!folded), onclick: () => { if (folded) view.folded.delete(key); else view.folded.add(key); drawNow(); } },
+          const heading = el('button', { class: 'row role-row', 'aria-expanded': String(!folded), onclick: () => { if (folded) view.folded.delete(key); else view.folded.add(key); drawNow(); } },
             Array.from({ length: depth }, () => el('span', { class: 'tree-indent' })), el('span', { class: 'fold-toggle' }, icon(folded ? 'forward' : 'down')),
-            el('span', { class: 'title truncate' }, role), el('span', { class: 'count' }, String(holders.length))),
+            el('span', { class: 'title truncate' }, role), el('span', { class: 'count' }, String(holders.length)));
+          if (!pool || !sample.join) return [heading, ...(folded ? [] : holders.flatMap(p => branch(p, depth + 1)))];
+          const adding = view.adding === pool.id;
+          return [el('div', { class: 'pool-row' }, heading, el('button', { class: 'pool-add', title: `Add an agent to ${role}`, 'aria-label': `Add an agent to ${role}`, onclick: () => { view.adding = adding ? null : pool.id; drawNow(); document.querySelector('.navigator .pool-form input')?.focus(); } }, icon('plus'))),
+            adding ? poolForm(pool) : null,
             ...(folded ? [] : holders.flatMap(p => branch(p, depth + 1)))];
         });
       };
@@ -131,6 +153,8 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
 
   function drawNow() {
     const scrolled = root.querySelector('.navigator-body')?.scrollTop ?? 0, first = sample.attention[0];
+    const typing = root.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null;
+    if (!view.adding) view.form = null;
     fill(root,
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
         el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
@@ -142,6 +166,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
       sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null);
     root.querySelector('.navigator-body').scrollTop = scrolled;
+    if (typing?.isConnected) typing.focus();
   }
   return { draw };
 }

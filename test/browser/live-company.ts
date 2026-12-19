@@ -25,6 +25,7 @@ const authDb = join(root, 'auth.db');
 const h = new Harness(new DB(new CompanyContext(join(root, 'company'), 'fixture')));
 h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
 h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
+h.definePosition({ slug: 'hands', title: 'Hands', kind: 'worker', reports_to: 'manager' });
 const operator = h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
 const ada = h.hire({ handle: 'ada', name: 'Ada', kind: 'agent', position: 'builder' });
 registerCompany(h.db, { name: 'Fixture Company', owner: operator.handle });
@@ -75,11 +76,11 @@ try {
   await row('Ada').waitFor();
   assert.match(await row('Ada').innerText(), /asleep/);
   // Those who share a role stand together under its name; a role held by one has no heading.
-  assert.deepEqual(await page.locator('.navigator .role-row').allInnerTexts().then(all => all.map(one => one.replace(/\s+/g, ' ').trim())), ['Builder 2']);
-  await page.locator('.navigator .role-row').click();
+  assert.deepEqual(await page.locator('.navigator .role-row').allInnerTexts().then(all => all.map(one => one.replace(/\s+/g, ' ').trim())), ['Builder 2', 'Hands 0']);
+  await page.locator('.navigator .role-row').first().click();
   assert.equal(await row('Ada').count(), 0);
   await row('Cy').waitFor();
-  await page.locator('.navigator .role-row').click();
+  await page.locator('.navigator .role-row').first().click();
   await row('Ada').waitFor();
   pass('the team shows the people of the company and what they are doing');
 
@@ -346,6 +347,26 @@ try {
   await shot('l5-live-settings');
   await page.keyboard.press('Escape');
   pass('settings are read from Serve and saved to it');
+
+  // A pool keeps its heading while empty, and an agent is added to it by name; what Serve refuses is said.
+  await mode('Team');
+  const pool = page.locator('.navigator .pool-row', { hasText: 'Hands' });
+  await pool.waitFor({ timeout: 15_000 });
+  await pool.getByRole('button', { name: 'Add an agent to Hands' }).click();
+  // What is typed stays while the team is read again.
+  await page.getByLabel('What to call the new agent').pressSequentially('Ad');
+  h.updateTicket(ticket, operator.id, { now: 'Still building the form' });
+  await row('Ada').getByText('Still building the form').waitFor({ timeout: 15_000 }).catch(() => {});
+  await page.waitForTimeout(3000);
+  await page.keyboard.type('a');
+  assert.equal(await page.getByLabel('What to call the new agent').inputValue(), 'Ada');
+  await page.locator('.pool-form').getByRole('button', { name: 'Add' }).click();
+  await page.locator('.pool-form [role=alert]', { hasText: /taken/ }).waitFor();
+  await page.getByLabel('What to call the new agent').fill('Hal Nine');
+  await page.locator('.pool-form').getByRole('button', { name: 'Add' }).click();
+  await row('Hal Nine').waitFor({ timeout: 15_000 });
+  assert.equal(h.staff('hal-nine').kind, 'agent');
+  pass('an agent is added to a pool by name');
 
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
   await mode('Team');
