@@ -150,6 +150,7 @@ const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance'
  *   session(handle)   the agent's current or last session: { id, status, turns, cost, ticket, total, entries }, entries being
  *                     [{ n, kind: 'text'|'call'|'result', role, name, text }] oldest first; null where it has never run
  *   article(slug)     { title, tags, updated, by, body }; the body is plain written text with headings and lists
+ *   context(handle)   (its memories are [{ scope, key, summary }]; `memory(one)` reads the whole of one)
  *   context(handle)   what shapes an agent: { prompt: [{ title, note, text? }], memories: [{ scope, key, summary }] or null }
  */
 export const watch = {
@@ -197,8 +198,14 @@ npm test -- test/browser/workspace-scaffold.ts
 
 Sample text. On a company read from Serve this is the article itself.` });
   },
-  context: () => still({ prompt: promptParts.map(([title, note]) => ({ title, note })), memories: null }),
+  context: () => still({ prompt: promptParts.map(([title, note]) => ({ title, note })), memories: [
+    { scope: 'Personal', key: 'layout-remembered', summary: 'Where the saved-layout work stands and which test to rerun' },
+    { scope: 'Personal', key: 'manu-prefers-terse', summary: 'Manu wants the conclusion first and no ceremony' },
+    { scope: 'Server maintainer', key: 'migrations', summary: 'The extra checks a migration needs before review' },
+    { scope: 'Web client', key: 'no-build-step', summary: 'The client is plain modules: nothing is bundled or transpiled' }] }),
 };
+/** The whole of one memory from an agent's context: { text, updated, by }. */
+export const memory = one => ({ text: `${one.summary}.\n\nThis is where the memory reads in full: what was learned, **why** it matters and when to apply it.\n\n- written by the agent or its manager\n- read on demand, so only its one line costs anything until then`, updated: '2 days ago', by: 'riley' });
 /** Said in the navigator, so nobody takes the sample for their company. */
 export const notice = 'Sample company. Nothing here is real or saved.';
 export const ticketOf = id => tickets.find(one => one.id === id);

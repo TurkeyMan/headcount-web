@@ -25,7 +25,9 @@ function activityStrip(source, life) {
 }
 
 /** What shapes the agent: everything attached to it, then how it is prompted and what it can remember. */
-function contextFace(person, sample, context) {
+function contextFace(person, sample, context, kept) {
+  // What was opened stays open, and what was read stays read, as the context is drawn again.
+  const opens = id => ({ open: kept.open.has(id) ? '' : null, ontoggle: event => { if (event.currentTarget.open) kept.open.add(id); else kept.open.delete(id); } });
   const part = (title, note, ...content) => el('details', { class: 'fold', open: true }, el('summary', {}, title, note ? el('span', { class: 'faint' }, ' · ' + note) : null), content);
   const facts = pairs => el('dl', { class: 'fact-grid' }, pairs.filter(([, value]) => value != null).flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
   const reports = sample.people.filter(p => p.reportsTo === person.handle);
@@ -39,11 +41,25 @@ function contextFace(person, sample, context) {
       ['Runs on', runsOn || null]])),
     !context ? skeleton(60, 80, 50) : [
       part('How it is prompted', context.prompt.length > 1 ? 'in the order it reads them' : null, context.prompt.map(one =>
-        el('details', { class: 'prompt-part' }, el('summary', {}, one.title, one.note ? el('span', { class: 'faint' }, ' · ' + one.note) : null),
-          one.text != null ? el('pre', { class: 'prompt-text' }, one.text) : skeleton(88, 74, 60)))),
-      part('Memories it can read', context.memories ? String(context.memories.length) : null, context.memories
-        ? el('dl', { class: 'memories' }, context.memories.map(memory => [el('dt', {}, el('span', { class: 'faint' }, memory.scope + ' · '), memory.key), el('dd', {}, memory.summary)]))
-        : skeleton(52, 64, 40)),
+        el('details', { class: 'prompt-part', ...opens('prompt:' + one.title) }, el('summary', {}, one.title, one.note ? el('span', { class: 'faint' }, ' · ' + one.note) : null),
+          one.text != null ? el('div', { class: 'prompt-text prose' }, prose(one.text, sample.addressOfRef)) : skeleton(88, 74, 60)))),
+      // The memories stand under whose they are, each kind folding away. A memory shows its one line; opening it reads the whole of it, once.
+      part('Memories it can read', context.memories ? String(context.memories.length) : null, !context.memories ? skeleton(52, 64, 40)
+        : context.memories.length === 0 ? el('p', { class: 'quiet' }, 'None.') : [...new Set(context.memories.map(memory => memory.scope))].map(scope => { const held = context.memories.filter(memory => memory.scope === scope); return el('details', { class: 'memory-scope', open: kept.shut.has(scope) ? null : '',
+            ontoggle: event => { if (event.currentTarget.open) kept.shut.delete(scope); else kept.shut.add(scope); } },
+          el('summary', {}, scope, el('span', { class: 'faint' }, ' · ' + held.length)),
+          held.map(memory => {
+            const id = `memory:${scope}:${memory.key}`, text = el('div', { class: 'memory-text prose' }, skeleton(70, 85, 40));
+            const show = read => fill(text, prose(read.text, sample.addressOfRef), read.updated ? el('p', { class: 'faint' }, `Updated ${read.updated}${read.by ? ' by @' + read.by : ''}`) : null);
+            const read = () => {
+              if (kept.read.has(id)) return show(kept.read.get(id));
+              Promise.resolve(sample.memory(memory)).then(got => { kept.read.set(id, got); show(got); }, error => fill(text, el('p', { class: 'quiet' }, 'Could not read it: ' + error.message)));
+            };
+            const toggles = opens(id);
+            if (kept.open.has(id)) read();
+            return el('details', { class: 'memory', open: toggles.open, ontoggle: event => { toggles.ontoggle(event); if (event.currentTarget.open && !text.dataset.read) { text.dataset.read = 'yes'; read(); } } },
+              el('summary', {}, el('b', {}, memory.key), el('span', { class: 'truncate' }, memory.summary)), text);
+          })); })),
     ],
   ];
 }
@@ -55,8 +71,9 @@ export function chatView({ what, sample, life }) {
   const isAgent = () => personNow()?.kind === 'agent', id = what.person ? '@' + what.person.handle : what.chat.id;
   const talk = sample.watch.chat(id);
   let context = null;
+  const contextKept = { open: new Set(), shut: new Set(), read: new Map() };
   const contextNow = () => {
-    if (!context) { context = sample.watch.context(what.person.handle); life.follow(context, () => { if (face === 'Context') show('Context'); }); }
+    if (!context) { context = sample.watch.context(what.person.handle); life.follow(context, () => { if (face === 'Context') { const top = body.scrollTop; fill(body, faces.Context()); body.scrollTop = top; } }); }
     return context;
   };
   const speaker = handle => sample.people.find(p => p.handle === handle) ?? { name: handle, handle, kind: 'human' };
@@ -110,7 +127,7 @@ export function chatView({ what, sample, life }) {
       drawn.set(key, { text: message.text, node });
     });
   });
-  const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value) };
+  const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
   const show = name => { face = name; fill(body, faces[name]()); composer.hidden = name === 'Context';
     field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
     note.textContent = name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line';
