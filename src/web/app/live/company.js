@@ -22,6 +22,19 @@ const WARMTH = { warm: 'warm', cold: 'cold', likely_warm: 'unsure', unknown: 'un
 const WINDOW_SHORT = { '5-hour': '5h', Weekly: 'wk', 'Weekly, Opus': 'wk Opus', 'Weekly, Sonnet': 'wk Sonnet' };
 const VERDICT = { pass: 'approved', changes_requested: 'changes' };
 
+/** The prompt an agent was given, by its headings, in the order it reads them: [{ title, note, text }]. */
+function promptParts(prompt) {
+  if (!prompt) return [];
+  const parts = [];
+  for (const line of prompt.split('\n')) {
+    const heading = /^#{1,2}\s+(.+)$/.exec(line);
+    if (heading || !parts.length) parts.push({ title: heading ? heading[1] : 'Opening', lines: [] });
+    if (!heading) parts.at(-1).lines.push(line);
+  }
+  return parts.map(part => ({ title: part.title, text: part.lines.join('\n').trim() })).filter(part => part.text || part.title !== 'Opening')
+    .map(part => ({ ...part, note: part.text ? `${part.text.split(/\s+/).length} words` : 'a heading only' }));
+}
+
 /** How far the badge fills for an effort, on its scale of four. */
 const EFFORT_FILL = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
 
@@ -188,6 +201,9 @@ export function createLiveCompany({ client, name }) {
     },
     warmthOf: person => person.warmth,
 
+    /** The whole of one memory from an agent's context: { text, updated, by }. */
+    async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, updated: ago(read.updated_at), by: bare(read.updated_by) }; },
+
     /** Says a chat is open and being read, by its id or "@handle"; gives the function that says it no longer is. */
     reading(id) {
       openChats.set(id, (openChats.get(id) ?? 0) + 1);
@@ -247,10 +263,10 @@ export function createLiveCompany({ client, name }) {
         ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })) } : null),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       context: handle => shaped(client.watch.staff(handle), person => ({
-        prompt: person.system_prompt ? [{ title: 'The whole prompt', note: 'as it was given for the current or last session', text: person.system_prompt }] : [],
-        memories: [...person.context.personal.map(memory => ({ scope: 'personal', key: memory.key, summary: memory.summary })),
-          ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: position.title, key: memory.key, summary: memory.summary }))),
-          ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: project.name, key: memory.key, summary: memory.summary })))] })),
+        prompt: promptParts(person.system_prompt),
+        memories: [...person.context.personal.map(memory => ({ scope: 'Personal', from: '@' + bare(handle), key: memory.key, summary: memory.summary })),
+          ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: 'Role: ' + position.title, from: position.slug, key: memory.key, summary: memory.summary }))),
+          ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
     },
 
     /** Types `text` straight into an agent's live session. */

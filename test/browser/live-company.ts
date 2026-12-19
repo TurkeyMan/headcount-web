@@ -266,6 +266,26 @@ try {
   pass('a session reads as words, with its steps folded');
   await shot('l4-live-session');
 
+  // The context names the parts of the prompt and reads a memory in full when it is opened.
+  h.ctxSet(ada, 'me', 'form-notes', 'The form has **one** field.\n\n- keep it that way', 'What was decided about the form');
+  await agent.getByRole('button', { name: 'Context', exact: true }).click();
+  const memory = agent.locator('details.memory', { hasText: 'form-notes' });
+  await memory.locator('summary').click();
+  await memory.locator('.memory-text strong', { hasText: 'one' }).waitFor({ timeout: 15_000 });
+  // It stays open as the context is read again.
+  h.ctxSet(ada, 'me', 'later-note', 'Added later.', 'A second memory');
+  await agent.locator('details.memory', { hasText: 'later-note' }).waitFor({ timeout: 15_000 });
+  assert.equal(await memory.locator('.memory-text strong', { hasText: 'one' }).isVisible(), true);
+  // The memories of one kind fold away under its heading, and stay folded when the list is read again.
+  const kind = agent.locator('details.memory-scope', { hasText: 'form-notes' });
+  await kind.locator('> summary').click();
+  await memory.waitFor({ state: 'hidden' });
+  await kind.locator('> summary').click();
+  await memory.locator('.memory-text strong', { hasText: 'one' }).waitFor();
+  assert.ok(await agent.locator('details.prompt-part').count() >= 1, 'the prompt is shown by its parts');
+  pass('the context shows the prompt by its parts and reads a memory in full');
+  await agent.getByRole('button', { name: 'Session', exact: true }).click();
+
   // With a session in progress a change of model is queued for its next turn, and can be withdrawn.
   h.db.run(`UPDATE sessions SET runtime='claude', account_id=?, model='claude-opus-fixture' WHERE id=?`, claudeAccount.id, sid);
   const pending = () => h.switchState(h.session(sid)).pending;
