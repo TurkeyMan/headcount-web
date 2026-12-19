@@ -2,6 +2,7 @@
 // shape). Each page reads what it shows when it is opened and saves through the same calls the rest of the app uses, so
 // what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
 import { stack } from '../shell/settings.js';
+import { ago } from '../../core/format.js';
 import { byStrength } from './company.js';
 
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
@@ -13,9 +14,74 @@ const HEALTH = [{ value: 'green', label: 'On track' }, { value: 'amber', label: 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile folder', api_key_env: 'a key in an environment variable' };
 
-/** client: the company client from the core. company: the company as the frame draws it, for who is in it. */
-export function liveSettings(client, company) {
+/**
+ * client: the company client from the core. company: the company as the frame draws it, for who is in it.
+ * serve: { fetch, company }: requests to Serve itself as the person signed in, for what belongs to them and to the server
+ * and not to one company, and the id of the company that is open.
+ */
+export function liveSettings(client, company, serve = null) {
   const api = client.api;
+  // Asks Serve itself. What it refuses is said in its own words.
+  const ask = async (path, body) => {
+    const response = await serve.fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const given = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(given.error ?? given.message ?? `Serve answered ${response.status}`);
+    return given;
+  };
+  let browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
+  const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const userName = id => admin.users.find(user => user.id === id)?.username ?? 'user ' + id, companyName = id => admin.companies.find(one => one.id === id)?.name ?? id;
+  const personal = !serve ? [] : [
+    { id: 'browsers', scope: 'Personal', title: 'Signed-in browsers', about: 'Everywhere you are signed in. Signing one out ends it there at once.',
+      async load() { browsers = await ask('/api/auth/sessions'); },
+      sections: () => [{ fields: [{ key: 'browsers', label: 'Browsers and apps', kind: 'table', columns: [['where', 'Where'], ['since', 'Signed in'], ['last', 'Last used'], ['kept', '']],
+        rows: () => browsers.sessions.map(one => ({ id: one.id, where: (one.device || 'A browser') + (one.id === browsers.current ? ' (this one)' : ''), since: day(one.created_at), last: ago(one.last_seen_at), kept: one.remembered ? `remembered until ${day(one.expires_at)}` : '' })),
+        actions: [{ label: 'Sign out', danger: true, confirm: 'Sign this one out?', run: row => ask('/api/auth/sessions/revoke', { session_id: row.id }) }] }] }] },
+    { id: 'tokens', scope: 'Personal', title: 'Access tokens', about: 'A token lets a script act as you. It is shown once, when it is made, and cannot be read again.',
+      async load() { tokens = await ask('/api/auth/tokens'); },
+      sections: () => [
+        // A new token is shown until the page is left; Serve keeps only what it starts with.
+        ...(madeToken ? [{ title: 'Your new token', about: 'Copy it now. It is not shown again.', fields: [
+          { key: 'made', label: madeToken.label, kind: 'info', value: madeToken.token, source: 'Keep it out of anything shared' },
+          { key: 'forget', label: 'I have copied it', kind: 'action', run: () => { madeToken = null; } }] }] : []),
+        { fields: [{ key: 'tokens', label: 'Your tokens', kind: 'table', columns: [['label', 'Name'], ['may', 'May'], ['where', 'In'], ['prefix', 'Starts'], ['expires', 'Expires'], ['last', 'Last used']],
+          rows: () => tokens.tokens.filter(one => !one.revoked_at).map(one => ({ id: one.id, label: one.label, may: one.scope === 'read' ? 'read' : 'read and write', prefix: one.prefix + '…',
+            where: one.company_ids ? one.company_ids.map(id => tokens.companies.find(c => c.id === id)?.name ?? id).join(', ') : 'every company you can open',
+            expires: one.expires_at ? day(one.expires_at) : 'never', last: one.last_used_at ? ago(one.last_used_at) : 'never' })),
+          actions: [{ label: 'Revoke', danger: true, confirm: 'Revoke this token? Whatever uses it stops working.', run: row => ask('/api/auth/tokens/revoke', { token_id: row.id }) }],
+          add: { label: 'New token', fields: [{ key: 'label', label: 'Name', kind: 'text' },
+            { key: 'scope', label: 'May', kind: 'choice', options: [{ value: 'read', label: 'read' }, { value: 'read_write', label: 'read and write' }] },
+            { key: 'where', label: 'In', kind: 'choice', options: [{ value: '', label: 'every company you can open' }, ...(serve.company ? [{ value: serve.company, label: 'only ' + company.company.name }] : [])] },
+            { key: 'days', label: 'Expires', kind: 'choice', options: [{ value: '30', label: 'in 30 days' }, { value: '90', label: 'in 90 days' }, { value: '365', label: 'in a year' }, { value: '', label: 'never' }] }],
+            async run(made) {
+              const { token } = await ask('/api/auth/tokens', { label: made.label, scope: made.scope, ...(made.where ? { company_ids: [made.where] } : {}),
+                ...(made.days ? { expires_at: new Date(Date.now() + Number(made.days) * 86400000).toISOString() } : {}) });
+              madeToken = { label: made.label, token };
+            } } }] }] }];
+  // Who may sign in and what they may open: for an administrator of the server only, which Serve checks on every request.
+  const readAdmin = async () => { admin = await ask('/api/serve/admin'); };
+  const server = !serve || client.watch.state().value?.server_admin === false ? [] : [
+    { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can open is set under Company access.',
+      load: readAdmin,
+      sections: () => [{ fields: [{ key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['email', 'Email'], ['admin', ''], ['state', '']],
+        rows: () => admin.users.map(user => ({ id: user.id, name: user.username, shown: user.display_name, email: user.email ?? '', admin: user.is_server_admin ? 'administrator' : '', state: user.disabled_at ? 'disabled' : 'active', off: Boolean(user.disabled_at) })),
+        actions: [
+          { label: 'Disable or enable', confirm: 'Change whether this user can sign in? Disabling signs them out everywhere.', run: row => ask('/api/serve/admin/users/disabled', { user_id: row.id, disabled: !row.off }) },
+          { label: 'Revoke tokens', danger: true, confirm: 'Revoke every access token of this user?', run: row => ask('/api/serve/admin/tokens/revoke', { user_id: row.id }) }],
+        add: { label: 'New user', fields: [{ key: 'username', label: 'Signs in as', kind: 'text' }, { key: 'display_name', label: 'Name', kind: 'text' }, { key: 'email', label: 'Email (optional)', kind: 'text' },
+          { key: 'password', label: 'Password, 12 or more', kind: 'secret' }],
+          run: made => ask('/api/serve/admin/users', { username: made.username, display_name: made.display_name, password: made.password, ...(made.email ? { email: made.email } : {}) }) } }] }] },
+    { id: 'grants', scope: 'Server', title: 'Company access', about: 'Which companies a user may open, and which person of the company they are in it.',
+      load: readAdmin,
+      sections: () => [{ fields: [{ key: 'grants', label: 'Access', kind: 'table', columns: [['user', 'User'], ['company', 'Company'], ['as', 'As']],
+        rows: () => admin.grants.map(grant => ({ user_id: grant.user_id, company_id: grant.company_id, user: userName(grant.user_id), company: companyName(grant.company_id),
+          as: grant.company_id === serve.company ? '@' + (client.watch.state().value?.staff.find(one => one.id === grant.staff_id)?.handle ?? 'person ' + grant.staff_id) : 'person ' + grant.staff_id })),
+        actions: [{ label: 'Remove', danger: true, confirm: 'Remove this access? The user can no longer open the company.', run: row => ask('/api/serve/admin/grants/revoke', { user_id: row.user_id, company_id: row.company_id }) }],
+        add: { label: 'Give access', fields: [
+          { key: 'user', label: 'User', kind: 'choice', options: admin.users.filter(user => !user.disabled_at).map(user => ({ value: String(user.id), label: user.username })) },
+          { key: 'company', label: 'Company', kind: 'choice', options: admin.companies.map(one => ({ value: one.id, label: one.name })) },
+          { key: 'handle', label: 'As which person of it (their handle)', kind: 'text' }],
+          run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] }];
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
   const person = {}, projectPolicy = {};
   // Every model of every account in use, the strongest first, and any the role already names that is no longer offered.
@@ -31,7 +97,7 @@ export function liveSettings(client, company) {
   const roleOf = slug => roles.find(one => one.slug === slug), projectOf = slug => projects.find(one => one.slug === slug), accountOf = name => accounts.find(one => one.name === name);
   const fullest = account => { const used = (account.usage?.windows ?? []).map(w => w.used_pct).filter(n => n != null); return used.length ? `fullest limit ${Math.round(Math.max(...used))}% used` : null; };
 
-  return [
+  return [...personal,
     { id: 'general', scope: 'Company', title: 'General', about: 'The company as a whole.',
       async load() { await client.watch.state().refresh?.(); },
       sections() {
@@ -173,6 +239,7 @@ export function liveSettings(client, company) {
           : chosen.criteriaOfRole ? { values: () => ({ criteria: review.roles.find(one => one.slug === chosen.criteriaOfRole)?.criteria ?? [] }),
             save: values => api.guidance.setRoleReviewCriteria(chosen.criteriaOfRole, values.criteria),
             sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] } : null }]) },
+    ...server,
     { id: 'host', scope: 'Server', title: 'How it was started', about: 'The options the host and the server run with. They are set where those are started, not here.',
       async load() { options = await api.settings(); },
       sections: () => [...new Set(options.rows.map(row => row.group))].map(group => ({ title: group, fields: options.rows.filter(row => row.group === group).map(row => (

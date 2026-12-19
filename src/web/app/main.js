@@ -121,7 +121,7 @@ async function open(session, companies, company) {
     write(key, value) { client.memory.set(kept(key), JSON.stringify(value)); },
   };
   styles(true);
-  const shell = startShell(app, { company: live.company, memory, settings: liveSettings(client, live.company), account: () => [
+  const shell = startShell(app, { company: live.company, memory, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: session.origin || location.origin, disabled: true },
     ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
     'divider',
