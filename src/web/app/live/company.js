@@ -1,0 +1,206 @@
+// A company read from Serve, in the shape the interface draws from: the same shape as the sample company.
+// It follows the company's shared state, its tickets and its chats, and turns what Serve gives into that shape;
+// `revision` counts the changes, so what shows the company can draw again.
+import { ago, until, when } from '../../core/format.js';
+import { restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
+import { createStore } from '../ui/store.js';
+
+const bare = handle => handle ? handle.replace(/^@/, '') : null;
+const statusWord = status => status.replace(/_/g, ' ');
+
+/** The address a reference such as "T-425", "@riley", "C-88", "C-88:412" (one post of it), "kb:deploy-process" or "D-14" opens. */
+export const addressOfRef = ref => ref[0] === '@' ? 'chat/' + ref : ref.startsWith('T-') ? 'ticket/' + ref : ref.startsWith('C-') ? 'chat/' + ref.split(':')[0]
+  : ref.startsWith('D-') ? 'decision/' + ref : ref.startsWith('kb:') ? 'kb/' + ref.slice(3) : ref;
+
+// What a model is drawn with: its maker gives the colour, its family the sign. Both are read from its name.
+const SIGNS = ['fable', 'opus', 'sonnet', 'haiku', 'astra', 'sol', 'terra', 'luna', 'carbon', 'neon', 'hydrogen'];
+const MAKER_OF_RUNTIME = { claude: 'anthropic', codex: 'openai', gemini: 'google' };
+const makerOf = (name, runtime) => /claude|fable|opus|sonnet|haiku/.test(name) ? 'anthropic' : /gpt|codex|astra|sol\b|terra|luna/.test(name) ? 'openai'
+  : /gemini|carbon|neon|hydrogen/.test(name) ? 'google' : MAKER_OF_RUNTIME[runtime] ?? 'anthropic';
+
+const WARMTH = { warm: 'warm', cold: 'cold', likely_warm: 'unsure', unknown: 'unknown' };
+const WINDOW_SHORT = { '5-hour': '5h', Weekly: 'wk', 'Weekly, Opus': 'wk Opus', 'Weekly, Sonnet': 'wk Sonnet' };
+const VERDICT = { pass: 'approved', changes_requested: 'changes' };
+
+/** A live value seen through `shape`: the same notices, the value turned into what a view draws. */
+function shaped(source, shape) {
+  let from, made;
+  return {
+    get value() { if (source.value === undefined) return undefined; if (from !== source.value) { from = source.value; made = shape(from); } return made; },
+    get error() { return source.error; },
+    get loaded() { return source.loaded; },
+    subscribe: listener => source.subscribe(() => listener()),
+  };
+}
+
+/**
+ * client: a company client from the core (see core/client.js). name: what the company is called.
+ * Gives the company, and `stop()` to end its reading.
+ */
+export function createLiveCompany({ client, name }) {
+  const revision = createStore(0);
+  const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
+  let people = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], me = '';
+  const pulls = new Map(), seenTickets = new Map();
+
+  const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
+    priority: t.priority, kind: t.kind });
+  const seen = summary => { if (summary) seenTickets.set(summary.ref, ticketFrom(summary)); return summary?.ref ?? null; };
+  const pullFrom = (number, url, title, pullState) => {
+    const id = String(number), known = pulls.get(id);
+    pulls.set(id, { id, url, title: title || known?.title || '', state: pullState ?? known?.state ?? 'unknown', ticket: known?.ticket ?? null, author: known?.author ?? null });
+    return id;
+  };
+
+  /** What a person is doing or why they are not, in one line. */
+  function doing(p) {
+    if (p.start_error) return 'Could not start: ' + startLine(p.start_error);
+    const wait = p.waiting?.[0];
+    if (wait) return `Waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}`.replace(/\s+/g, ' ');
+    if (p.rest && p.state !== 'working') return restLine(p.rest);
+    return p.now || (p.kind === 'agent' ? STATE_LABEL[p.state] ?? p.state : null);
+  }
+
+  function readState(s) {
+    me = s.me;
+    const active = s.staff.filter(p => p.status !== 'retired');
+    // Who reports to whom follows the roles: a person reports to whoever holds the role their own role reports to.
+    const holder = slug => active.find(p => p.positions.some(position => position.slug === slug))?.handle ?? null;
+    const managerOf = p => {
+      for (const position of p.positions) {
+        const above = s.org.find(role => role.slug === position.slug)?.reports_to, who = above ? holder(above) : null;
+        if (who && who !== p.handle) return who;
+      }
+      return p.handle === me ? null : me;   // nobody is left out of the team: without a manager, they stand under the reader
+    };
+    people = active.map(p => {
+      const model = p.model?.name ?? null;
+      for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
+      return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
+        state: p.kind === 'human' ? 'human' : p.state, reportsTo: managerOf(p), unread: 0,
+        model, runtime: p.model?.runtime ?? null, account: null, effort: null, warmth: p.kind !== 'agent' ? null : WARMTH[p.warmth?.state] ?? 'none',
+        doing: doing(p), tickets: p.ticket && p.live !== false ? [p.ticket] : [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
+    });
+    decisions = s.decisions.map(d => ({ id: d.id, from: bare(d.from), ticket: d.ticket, question: d.question, choices: d.options, blocked: ago(d.asked_at).replace(' ago', '') }));
+    attention = [
+      ...s.decisions.map(d => ({ kind: d.kind === 'assistance' ? 'help' : 'decision', address: 'decision/' + d.id, who: bare(d.from), title: d.question,
+        detail: [`Asked ${ago(d.asked_at)}`, d.ticket].filter(Boolean).join(' · ') })),
+      ...active.filter(p => p.start_error || p.state === 'failed').map(p => ({ kind: 'failure', address: 'chat/@' + p.handle, who: p.handle,
+        title: `${p.display || p.name} could not start`, detail: p.start_error ? startLine(p.start_error) : 'The last session failed' })),
+    ];
+    accounts = s.accounts.map(account => ({ name: account.name, error: account.error, windows: account.windows.filter(w => w.used_pct != null).map(w => {
+      const left = w.resets_at ? Date.parse(w.resets_at) - Date.now() : null;
+      return { label: w.label, short: WINDOW_SHORT[w.label] ?? w.label, used: Math.round(w.used_pct),
+        elapsed: left != null && w.duration_ms ? Math.max(0, Math.min(100, Math.round(100 * (1 - left / w.duration_ms)))) : null,
+        resets: until(w.resets_at).replace(/^resets in /, '') };
+    }) }));
+  }
+
+  // Serve's state changes in ways that draw the same; only a change in what is drawn counts.
+  // What cannot be read, or cannot be made sense of, is said in the navigator and leaves the last good picture standing.
+  let drawn = '', trouble = new Map();
+  const reading = (name, source, read) => source.subscribe(() => {
+    try {
+      if (source.error) trouble.set(name, `Not up to date (${name}): ${source.error.message}`); else trouble.delete(name);
+      if (source.value) read(source.value);
+    } catch (error) { trouble.set(name, `Could not show the ${name}: ${error.message}`); console.error(error); }
+    draw();
+  });
+  const draw = () => { const now = JSON.stringify([people, attention, accounts, decisions, tickets, chats, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const stops = [
+    reading('company', state, readState),
+    reading('tickets', ticketPage, page => { tickets = page.tickets.map(ticketFrom); }),
+    reading('chats', chatPage, page => { chats = page.rows.map(c => ({ id: c.id, title: c.title, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: 0 })); }),
+  ];
+
+  const personOf = handle => people.find(p => p.handle === handle);
+  const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
+  const pullOf = id => pulls.get(id) ?? null;
+
+  /** A ticket as Serve gives it, as { ticket, detail } (see sample/ticket-detail.js for the detail). */
+  function ticketShape(t) {
+    const subs = t.items.filter(item => item.sub).map(item => seen(item.sub));
+    const holder = people.find(p => p.handle === bare(t.assignee) && p.tickets.includes(t.ref)), wait = state.value?.staff.find(p => p.handle === holder?.handle)?.waiting?.[0];
+    const review = t.review;
+    return { ticket: ticketFrom(t), detail: {
+      priority: t.priority, owner: bare(t.owner), label: t.label, tags: t.tags, parent: seen(t.parent), created: ago(t.created_at), updated: ago(t.updated_at),
+      brief: t.brief ? t.brief.split(/\n{2,}/).flatMap(block => block.startsWith('## ') && block.includes('\n') ? [block.slice(0, block.indexOf('\n')), block.slice(block.indexOf('\n') + 1)] : [block]) : [],
+      items: t.items.map(item => ({ kind: item.kind, text: item.text, state: item.state, outcome: item.outcome ?? undefined })),
+      criteria: review?.criteria.map(criterion => ({ id: criterion.id, text: criterion.text })) ?? [],
+      rounds: review ? [{ round: review.round, reviewer: bare(review.reviewer), verdict: review.result ? VERDICT[review.result.verdict] ?? 'pending' : 'pending',
+        when: review.submitted_at ? ago(review.submitted_at) : '', note: review.result?.summary ?? 'With the reviewer.',
+        findings: (review.result?.findings ?? []).map(finding => ({ text: `${finding.priority} · ${finding.location}: ${finding.change}`, fixed: false })) }] : [],
+      prs: t.code_refs.filter(reference => reference.pr_url).map(reference => pullFrom(reference.pr_url.split('/').pop(), reference.pr_url, reference.title)),
+      dependsOn: t.depends_on.map(seen), blocks: [], subs,
+      waiting: wait ? { address: addressOfRef(wait.chat ?? wait.ref), text: `@${holder.handle} is waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}${wait.title ? ': ' + wait.title : ''}` } : undefined,
+      result: t.result || undefined,
+      log: t.log.entries.map(entry => ({ when: ago(entry.at), who: bare(entry.by), text: entry.body })).reverse(),
+    } };
+  }
+
+  /** The messages of a chat with one person: the chat is found through the person, and there may be none yet. */
+  const directChat = handle => client.watch.custom('direct:' + handle, async signal => {
+    const person = await client.api.staff.get(handle, signal);
+    return person.dm ? { ...await client.api.conversations.get(person.dm, {}, signal), id: person.dm } : { id: null, messages: [] };
+  }, 2500);
+  const messagesOf = conversation => ({ messages: conversation.messages.map(message => ({ from: bare(message.author), when: when(message.at), text: message.body })) });
+
+  const company = {
+    company: { get name() { return name; }, me: { get handle() { return me; } } },
+    get people() { return people; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
+    get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
+    articles: [], models: [], efforts: [],
+    revision, addressOfRef, ticketOf, pullOf,
+    /** Said in the navigator while something cannot be read. */
+    get notice() { return [...trouble.values()].join(' · ') || null; },
+
+    /** What there is to draw of what a person runs on. Effort, account and limits are not known from the shared state. */
+    modelOf(person) {
+      if (!person.model) return null;
+      const lower = person.model.toLowerCase();
+      return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false, effort: 0, effortName: null, account: null, used: null };
+    },
+    warmthOf: person => person.warmth,
+    waitingFrom: handle => attention.filter(item => item.who === handle),
+
+    watch: {
+      ticket: id => shaped(client.watch.ticket(id), ticketShape),
+      chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
+      activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
+      context: handle => shaped(client.watch.staff(handle), person => ({
+        prompt: person.system_prompt ? [{ title: 'The whole prompt', note: 'as it was given for the current or last session', text: person.system_prompt }] : [],
+        memories: [...person.context.personal.map(memory => ({ scope: 'personal', key: memory.key, summary: memory.summary })),
+          ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: position.title, key: memory.key, summary: memory.summary }))),
+          ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: project.name, key: memory.key, summary: memory.summary })))] })),
+    },
+
+    /** Says `text` in a chat; `id` is a chat's id or "@handle". A first message to a person opens their chat. */
+    async send(id, text) {
+      if (!id.startsWith('@')) return client.api.conversations.post({ conversation: id, message: text });
+      const direct = directChat(id.slice(1)), known = direct.value?.id ?? (await client.api.staff.get(id.slice(1))).dm;
+      return known ? client.api.conversations.post({ conversation: known, message: text }) : client.api.conversations.open({ members: [id.slice(1)], message: text });
+    },
+
+    /** What an address stands for; see the sample company. Something not read yet is described by its address alone. */
+    describe(address) {
+      const kind = address.slice(0, address.indexOf('/')), id = address.slice(address.indexOf('/') + 1);
+      if (kind === 'chat' && id.startsWith('@')) {
+        const person = personOf(id.slice(1)) ?? { handle: id.slice(1), name: id.slice(1), role: '', kind: 'human', state: 'human', tickets: [], prs: [] };
+        return { kind: 'chat', icon: 'chats', title: person.name, subtitle: person.role, unread: 0, person };
+      }
+      if (kind === 'chat') { const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] }; return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: `${chat.members.length} people`, unread: 0, chat }; }
+      if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
+      if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
+      if (kind === 'decision') { const decision = decisions.find(one => one.id === id); if (decision) return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
+      return { kind: 'missing', icon: 'more', title: address };
+    },
+
+    /** Everything that can be searched for, as { address, title, hint, group }. */
+    everything: () => [
+      ...people.filter(p => p.handle !== me).map(p => ({ address: 'chat/@' + p.handle, title: p.name, hint: p.role, group: 'People' })),
+      ...chats.map(chat => ({ address: 'chat/' + chat.id, title: chat.title, hint: chat.id, group: 'Chats' })),
+      ...tickets.map(ticket => ({ address: 'ticket/' + ticket.id, title: ticket.title, hint: ticket.id, group: 'Tickets' })),
+    ],
+  };
+  return { company, stop: () => { for (const stop of stops.splice(0)) stop(); } };
+}

@@ -1,12 +1,13 @@
 // The entry of the client when it is hosted on its own: connect to a Serve, sign in, choose a company.
 // It uses only the core, loaded by relative path, so any file server can host this folder.
-// What it shows after sign-in is a plain proof that live data arrives; the workspace replaces it.
+// After sign-in it starts the workspace on the chosen company.
 import { browser } from '../core/browser.js';
 import { createCompanyClient } from '../core/client.js';
 import { loadCompanyRegistry } from '../core/company.js';
 import { loadServeUser, SignInRequired, userHeaders } from '../core/identity.js';
 import { createSession, SignInFailed } from '../core/session.js';
-import { STATE_LABEL } from '../core/staff.js';
+import { createLiveCompany } from './live/company.js';
+import { startShell } from './shell/shell.js';
 
 const app = document.getElementById('app');
 const SERVE_KEY = 'headcount:serve', COMPANY_KEY = 'headcount:company';
@@ -105,36 +106,39 @@ async function enter(session, user) {
 
 const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } }, 'Sign out'));
 
+/** Opens a company in the workspace. The pages before it have their own plain styles; the workspace brings its own. */
 async function open(session, companies, company) {
   stopWatching();
   if (company) remembered.set(COMPANY_KEY, company.id);
   const client = await createCompanyClient({ session, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
     onSignedOut: () => { stopWatching(); connect(session.origin); } });
-  const title = el('h1', {}, company?.name ?? 'Headcount'), who = el('span', { class: 'quiet' });
-  const counts = el('ul', { class: 'counts' }), people = el('ul', { class: 'people' }), freshness = el('p', { class: 'quiet' });
-  const picker = companies.length > 1 ? el('select', { 'aria-label': 'Company', onchange: event => open(session, companies, companies.find(c => c.id === event.target.value)) },
-    companies.map(c => el('option', { value: c.id, selected: c.id === company?.id }, c.name))) : null;
-  show(el('div', { class: 'bar' }, title, picker), el('div', { class: 'bar' }, who, signOutLine(session)),
-    counts, el('h2', {}, 'Team'), people, freshness);
-
-  const state = client.watch.state();
-  const draw = () => {
-    const s = state.value;
-    freshness.textContent = state.error ? 'Not up to date: ' + state.error.message : '';
-    freshness.className = state.error ? 'stale' : 'quiet';
-    if (!s) return;
-    who.textContent = `Signed in as @${s.me} · ${session.origin || location.origin}`;
-    const count = (label, n) => el('li', {}, el('b', {}, String(n)), label);
-    counts.replaceChildren(count('waiting on you', (s.decisions ?? []).length), count('unread notices', s.unread ?? 0),
-      count('working now', s.staff.filter(p => p.state === 'working').length));
-    people.replaceChildren(...s.staff.filter(p => p.status !== 'retired').map(p => el('li', {},
-      el('span', { class: 'name' }, p.display || p.name || p.handle), el('span', { class: 'quiet' }, '@' + p.handle),
-      el('span', { class: 'state ' + p.state }, STATE_LABEL[p.state] ?? p.state))));
+  const live = createLiveCompany({ client, name: company?.name ?? 'Headcount' });
+  // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
+  const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');
+  const memory = {
+    read(key) { try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
+    write(key, value) { client.memory.set(kept(key), JSON.stringify(value)); },
   };
-  const unsubscribe = state.subscribe(draw);
+  styles(true);
+  const shell = startShell(app, { company: live.company, memory, account: () => [
+    { label: `Signed in as @${live.company.company.me.handle}`, hint: session.origin || location.origin, disabled: true },
+    ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
+    'divider',
+    { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } },
+  ] });
   const visibility = () => document.hidden ? client.live.pause() : client.live.resume();
   document.addEventListener('visibilitychange', visibility);
-  stopWatching = () => { unsubscribe(); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+  stopWatching = () => { shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+}
+
+/** Switches between the plain styles of the pages before sign-in and the styles of the workspace. */
+function styles(workspace) {
+  let sheet = document.getElementById('workspace-styles');
+  if (!sheet) { sheet = el('link', { rel: 'stylesheet', href: 'styles/index.css', id: 'workspace-styles' }); document.head.append(sheet); }
+  sheet.disabled = !workspace;
+  document.getElementById('plain-styles').disabled = workspace;
+  app.setAttribute('aria-live', workspace ? 'off' : 'polite');
+  if (!workspace) document.documentElement.removeAttribute('data-theme');
 }
 
 // When Serve itself hosts this page, use it without asking. Anywhere else, ask for the Serve's address once.

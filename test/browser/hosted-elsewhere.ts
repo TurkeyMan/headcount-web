@@ -1,5 +1,5 @@
 // The client served by a plain file server at one address, working with a Serve at another:
-// connect, sign in, live data, a kept session, remember me and sign-out, in a real browser.
+// connect, sign in, live data in the workspace, a kept session, remember me and sign-out, in a real browser.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,6 +45,17 @@ try {
   };
   const page = await context.newPage();
   watch(page);
+  /** Signed in and in the workspace of the company: the account menu says who. */
+  const signedIn = async (target: import('playwright').Page) => {
+    await target.locator('.company-mark[title="Fixture Company"]').waitFor();
+    await target.getByRole('button', { name: 'Account' }).click();
+    await target.getByRole('menuitem', { name: /Signed in as @operator/ }).waitFor();
+    await target.keyboard.press('Escape');
+  };
+  const signOut = async (target: import('playwright').Page) => {
+    await target.getByRole('button', { name: 'Account' }).click();
+    await target.getByRole('menuitem', { name: 'Sign out' }).click();
+  };
   const stored = (target: import('playwright').Page) => target.evaluate(() => ({
     window: Object.entries(sessionStorage).map(([key, value]) => key + '=' + value).join('\n'),
     device: Object.entries(localStorage).map(([key, value]) => key + '=' + value).join('\n') }));
@@ -65,24 +76,23 @@ try {
   await page.getByText('That name and password do not match.').waitFor();
   await page.getByLabel('Password').fill(account.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('heading', { name: 'Fixture Company' }).waitFor();
-  await page.getByText('Signed in as @operator').waitFor();
-  await page.getByText('Olive Operator').waitFor();
+  await signedIn(page);
   let kept = await stored(page);
   assert.match(kept.window, /hc_sess_/, 'an ordinary sign-in is kept for the window');
   assert.doesNotMatch(kept.device, /hc_(sess|ref)_/, 'and not on the device');
   pass('sign-in shows the company from a page hosted elsewhere');
 
   // Live data: someone joins and the page shows them without being asked.
+  await page.getByRole('button', { name: 'Team', exact: true }).click();
   h.hire({ handle: 'newcomer', name: 'Nia Newcomer', kind: 'human', position: 'manager' });
   await page.getByText('Nia Newcomer').waitFor({ timeout: 10_000 });
   pass('a change on Serve appears without a reload');
 
   await page.reload();
-  await page.getByText('Signed in as @operator').waitFor();
+  await signedIn(page);
   pass('the session survives a reload of the window');
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   kept = await stored(page);
   assert.doesNotMatch(kept.window + kept.device, /hc_(sess|ref)_/, 'sign-out leaves no credential');
@@ -91,14 +101,14 @@ try {
   await page.getByLabel('Password').fill(account.password);
   await page.getByLabel('Remember me on this device').check();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByText('Signed in as @operator').waitFor();
+  await signedIn(page);
   kept = await stored(page);
   assert.match(kept.device, /hc_ref_/, 'a remembered sign-in is kept on the device');
   const second = await context.newPage();
   watch(second);
   await second.goto(clientOrigin + '/app/');
-  await second.getByText('Signed in as @operator').waitFor();
-  await second.getByRole('button', { name: 'Sign out' }).click();
+  await signedIn(second);
+  await signOut(second);
   await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   assert.doesNotMatch((await stored(second)).device, /hc_(sess|ref)_/);
   // The first window finds out on its next read: Serve ended the device.

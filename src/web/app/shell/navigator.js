@@ -140,7 +140,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       el('div', { class: 'navigator-body scroll' }, lists[mode]()),
       // So is how much of each account is used.
       el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
-      el('div', { class: 'sample-flag' }, 'Sample company. Nothing here is real or saved.'));
+      sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null);
     root.querySelector('.navigator-body').scrollTop = scrolled;
   }
   return { draw };
