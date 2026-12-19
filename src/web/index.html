@@ -1614,6 +1614,16 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
     }
     update();
   }
+  function showDefaultSessions() {
+    const titles = new Set();
+    showSessions(initial.filter(row => {
+      const title = row.title.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!title) return true;
+      if (titles.has(title)) return false;
+      titles.add(title);
+      return true;
+    }));
+  }
   async function load() {
     const version = ++generation, requested = account.value;
     clearTimeout(searchTimer);
@@ -1624,11 +1634,12 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
     notice.textContent = requested ? 'Loading sessions…' : '';
     if (!requested) return;
     try {
-      const rows = await api('session-import/list?account='+encodeURIComponent(requested));
+      const params = new URLSearchParams({ account:requested, group_titles:'1' });
+      const rows = await api('session-import/list?'+params);
       if (!active() || generation !== version) return;
       initial = rows;
       search.disabled = !rows.length;
-      showSessions(rows);
+      showDefaultSessions();
       notice.textContent = rows.length ? '' : 'No external sessions were found for this account.';
     } catch (error) {
       if (active() && generation === version) notice.textContent = error.message;
@@ -1638,13 +1649,17 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
   search.addEventListener('input',()=>{
     const version = ++generation, requested = account.value, query = search.value.trim();
     clearTimeout(searchTimer);
+    if (!query) {
+      showDefaultSessions();
+      notice.textContent = '';
+      return;
+    }
     const needle = query.toLowerCase();
     const matches = initial.filter(row => [row.title,row.cwd,row.id].some(value=>value.toLowerCase().includes(needle)));
     showSessions(matches);
     const empty = 'No sessions match this search.';
     notice.textContent = matches.length ? '' : empty;
-    // Search beyond the initial results when the response reached the picker limit.
-    if (!query || initial.length < 160) return;
+    // Search the account directly because the default results contain only one row per title.
     notice.textContent = matches.length ? '' : 'Searching sessions…';
     searchTimer = setTimeout(async ()=>{
       if (!active() || saving || generation !== version) return;

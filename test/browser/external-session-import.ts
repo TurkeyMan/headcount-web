@@ -48,13 +48,15 @@ try {
     assert.ok(selected === h || selected === secondary);
     assert.equal(account.name,'codex');
     return [
+      ...(selected === h ? [{ id:'existing-recent', title:'Existing external session', cwd, updated:Date.now() + 1000 }] : []),
       { id:'external-two', title:'Second external session', cwd, model:'gpt-fixture' },
       { id:'external-one', title:'Existing external session', cwd, model:'gpt-fixture', updated:Date.now() },
       { id:'internal-one', title:'Headcount session', cwd:join(h.context.homesDir,'S-10-worker') },
       { id:'protected-one', title:'Protected original folder', cwd:h.context.home },
       ...(offerLead ? [{ id:'lead-one', title:'Lead session', cwd:h.context.home }] : []),
       ...(selected === h ? [
-        ...Array.from({length:157}, (_, i) => ({ id:`recent-${i}`, title:'Recent session', cwd })),
+        ...Array.from({length:156}, (_, i) => ({ id:`recent-${i}`,
+          title: i < 120 ? (i % 2 ? 'Energy Pi Watch' : 'energy  pi watch') : 'Side Chat', cwd })),
         { id:'last-by-date', title:'Older external session', cwd },
       ] : []),
     ];
@@ -81,11 +83,22 @@ try {
     await dialog.getByRole('combobox',{name:'Import account'}).selectOption('codex');
     const sessions=dialog.getByRole('combobox',{name:'External session'});
     const search=dialog.getByRole('searchbox',{name:'Search sessions'});
+    await sessions.getByRole('option',{name:'Side Chat'}).waitFor({ state:'attached' });
+    assert.equal(await sessions.getByRole('option',{name:'Older external session'}).count(),1);
+    assert.equal(await sessions.getByRole('option',{name:/energy\s+pi watch/i}).count(),1);
+    assert.equal(await sessions.getByRole('option',{name:'Side Chat'}).count(),1);
+    assert.equal(await sessions.locator('option[value="external-one"]').count(),0);
+    await search.fill('Side Chat');
+    await sessions.locator('option[value="recent-155"]').waitFor({ state:'attached' });
+    assert.ok(await sessions.getByRole('option',{name:'Side Chat'}).count() > 1);
+    await search.fill('recent-155');
+    await sessions.selectOption('recent-155');
+    await dialog.getByText(cwd,{exact:true}).waitFor();
     await search.fill('SECOND EXTERNAL');
     await sessions.getByRole('option',{name:'Second external session'}).waitFor({ state:'attached' });
     assert.equal(await sessions.getByRole('option',{name:'Existing external session'}).count(),0);
     await search.fill('checkout');
-    await sessions.getByRole('option',{name:'Existing external session'}).waitFor({ state:'attached' });
+    await sessions.locator('option[value="external-one"]').waitFor({ state:'attached' });
     assert.equal(await sessions.getByRole('option',{name:'Protected original folder'}).count(),0);
     await search.fill('last-by-date');
     await sessions.getByRole('option',{name:'Older external session'}).waitFor({ state:'attached' });
@@ -93,6 +106,7 @@ try {
     await sessions.selectOption('protected-one');
     await dialog.getByText(/worker will start in its Headcount home/).waitFor();
     assert.equal(await sessions.getByRole('option',{name:'Headcount session'}).count(),0);
+    await search.fill('external-one');
     await sessions.selectOption('external-one');
     await dialog.getByText(/overlaps the live Serve checkout/).waitFor();
     await dialog.getByText(cwd,{exact:true}).waitFor();
