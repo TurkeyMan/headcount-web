@@ -41,7 +41,7 @@ export function createLiveCompany({ client, name }) {
   const revision = createStore(0);
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   let people = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], me = '';
-  const pulls = new Map(), seenTickets = new Map();
+  const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
     priority: t.priority, kind: t.kind });
@@ -81,7 +81,9 @@ export function createLiveCompany({ client, name }) {
         model, runtime: p.model?.runtime ?? null, account: null, effort: null, warmth: p.kind !== 'agent' ? null : WARMTH[p.warmth?.state] ?? 'none',
         doing: doing(p), tickets: p.ticket && p.live !== false ? [p.ticket] : [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     });
-    decisions = s.decisions.map(d => ({ id: d.id, from: bare(d.from), ticket: d.ticket, question: d.question, choices: d.options, blocked: ago(d.asked_at).replace(' ago', '') }));
+    decisions = s.decisions.map(d => ({ id: d.id, kind: d.kind === 'assistance' ? 'help' : 'decision', from: bare(d.from), ticket: d.ticket, chat: d.side_chat, question: d.question, choices: d.options,
+      blocked: ago(d.asked_at).replace(' ago', ''), workingOn: d.working_on, context: d.context, whyYours: d.why_yours, card: d.card }));
+    for (const decision of decisions) seenDecisions.set(decision.id, decision);
     attention = [
       ...s.decisions.map(d => ({ kind: d.kind === 'assistance' ? 'help' : 'decision', address: 'decision/' + d.id, who: bare(d.from), title: d.question,
         detail: [`Asked ${ago(d.asked_at)}`, d.ticket].filter(Boolean).join(' · ') })),
@@ -181,6 +183,12 @@ export function createLiveCompany({ client, name }) {
       return known ? client.api.conversations.post({ conversation: known, message: text }) : client.api.conversations.open({ members: [id.slice(1)], message: text });
     },
 
+    /** Answers a decision or a request for help: the choice by its place in the list, and a note. Serve refuses it if the request changed since it was read. */
+    answer(id, { choice, note }) {
+      const decision = decisions.find(one => one.id === id);
+      return client.api.attention.answer({ request: id, ...(choice === null ? {} : { choice: String.fromCharCode(97 + choice) }), ...(note ? { answer: note } : {}), expected_card: decision.card });
+    },
+
     /** What an address stands for; see the sample company. Something not read yet is described by its address alone. */
     describe(address) {
       const kind = address.slice(0, address.indexOf('/')), id = address.slice(address.indexOf('/') + 1);
@@ -191,7 +199,7 @@ export function createLiveCompany({ client, name }) {
       if (kind === 'chat') { const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] }; return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: `${chat.members.length} people`, unread: 0, chat }; }
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
-      if (kind === 'decision') { const decision = decisions.find(one => one.id === id); if (decision) return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
+      if (kind === 'decision') { const decision = seenDecisions.get(id); if (decision) return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
     },
 
