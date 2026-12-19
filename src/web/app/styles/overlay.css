@@ -20,6 +20,14 @@
 .setting .source { color: var(--ink-3); font-size: var(--text-small); }
 
 /* A small panel for a choice made in place. */
+.picture-viewer { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); outline: 0; }
+.picture-viewer header { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--raised); border-bottom: 1px solid var(--line-strong); }
+.picture-viewer header b { flex: 1; min-width: 0; }
+.picture-area { position: relative; min-width: 0; min-height: 0; }
+/* A picture smaller than the stage sits in its middle; a larger one can be scrolled to every edge. */
+.picture-stage { display: flex; height: 100%; overflow: auto; padding: 12px; }
+.picture-stage img { flex: none; margin: auto; max-width: none; cursor: zoom-in; box-shadow: var(--shadow-overlay); background: var(--surface); }
+.picture-stage.whole img { cursor: zoom-out; }
 .popover { position: fixed; z-index: 70; border: 1px solid var(--line-strong); border-radius: var(--radius-large); background: var(--raised); box-shadow: var(--shadow-overlay); }
 .model-picker { display: grid; gap: 8px; width: 310px; padding: 8px; }
 .model-picker header { display: grid; }
@@ -60,3 +68,7 @@
 .palette .row[aria-selected="true"] .trailing { color: inherit; }
 .palette .foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--text-small); }
 .palette .none { padding: 18px 14px; color: var(--ink-3); }
+.picture-step { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 72px; border-radius: var(--radius-large); background: color-mix(in srgb, var(--raised) 85%, transparent); color: var(--ink); font-size: 30px; line-height: 1; box-shadow: var(--shadow-overlay); }
+.picture-step:hover { background: var(--raised); }
+.picture-step.before { left: 14px; }
+.picture-step.after { right: 24px; }

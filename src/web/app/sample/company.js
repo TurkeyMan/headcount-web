@@ -135,6 +135,8 @@ const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance'
  *   ticket(id)        { ticket, detail }; see ticket-detail.js for the detail
  *   chat(id)          { messages: [{ from, when, text }] }; id is a chat's id or "@handle"; text may name references
  *   activity(handle)  what an agent has just done, newest first: [{ at, text }]
+ *   session(handle)   the agent's current or last session: { id, status, turns, cost, ticket, total, entries }, entries being
+ *                     [{ n, kind: 'text'|'call'|'result', role, name, text }] oldest first; null where it has never run
  *   article(slug)     { title, tags, updated, by, body }; the body is plain written text with headings and lists
  *   context(handle)   what shapes an agent: { prompt: [{ title, note, text? }], memories: [{ scope, key, summary }] or null }
  */
@@ -149,7 +151,20 @@ export const watch = {
   },
   activity: handle => still([
     { at: '10:14', text: person(handle).doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
-    { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' }]),
+    { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' },
+    ...Array.from({ length: 40 }, (_, index) => ({ at: '09:' + String(59 - index).padStart(2, '0'), text: 'Ran a command' }))]),
+  session(handle) {
+    const who = person(handle);
+    return still({ id: 'S-' + (400 + people.indexOf(who)), status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212, entries: [
+      { n: 201, kind: 'text', role: 'user', text: 'T-431 is yours. Read it, then say what you will do first.' },
+      { n: 202, kind: 'call', name: 'ticket_get', text: '{ "ticket": "T-431" }' }, { n: 203, kind: 'result', name: 'ticket_get', text: 'T-431 [task] Remember the workspace layout…' },
+      { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },
+      { n: 206, kind: 'text', role: 'assistant', text: 'The layout is already a plain value, so remembering it is a matter of saving it when it changes and checking it when it is read back.\n\n- save on every change, per company\n- reject a saved layout that names the same place twice\n\nStarting with the check, since T-431 asks for it first.' },
+      { n: 207, kind: 'call', name: 'Edit', text: 'src/web/core/workspace-layout.js' }, { n: 208, kind: 'result', name: 'Edit', text: 'Edited.' },
+      { n: 209, kind: 'call', name: 'Bash', text: 'npm test -- test/core/workspace-layout.mjs' }, { n: 210, kind: 'result', name: 'Bash', text: 'PASS restores a saved layout\nPASS rejects a layout that shows one place twice\n2 passed' },
+      { n: 211, kind: 'call', name: 'Bash', text: 'git commit -m "Check a saved layout before restoring it"' },
+      { n: 212, kind: 'text', role: 'assistant', text: 'The check is in and tested. Next: saving on change.' }] });
+  },
   article(slug) {
     const article = articles.find(one => one.slug === slug);
     return still({ ...article, by: 'riley', body: `This is where the article reads as a page: a comfortable measure, plain headings, and references such as T-428 or kb:review-criteria that open like anything else.

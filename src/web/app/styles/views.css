@@ -21,7 +21,10 @@
 .activity[open] summary .faint { visibility: hidden; }
 .activity-line { display: flex; gap: 8px; padding: 2px var(--pad) 2px calc(var(--pad) + 16px); color: var(--ink-2); }
 .activity-line time { flex: none; color: var(--ink-3); font: var(--text-tiny)/1.6 var(--font-mono); }
-.activity[open] { padding-bottom: 4px; }
+/* Unfolded, it takes no more than two fifths of the view and scrolls within that, its first line staying put. */
+.activity-place { display: contents; }
+.activity[open] { max-height: 40%; overflow-y: auto; padding-bottom: 4px; }
+.activity[open] summary { position: sticky; top: 0; background: var(--panel); }
 .prompt-part { border-top: 1px solid var(--line); padding: 5px 0; }
 .prompt-part summary { cursor: pointer; font-weight: 600; }
 .prompt-part[open] summary { margin-bottom: 8px; }
@@ -33,14 +36,32 @@
 .memories dd { margin: 0 0 6px; color: var(--ink-2); font-size: var(--text-small); }
 
 /* Chat. */
+.session { display: flex; flex-direction: column; gap: 10px; max-width: 860px; }
+.session-line { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: var(--text-small); }
+.session .told { padding: 6px 10px; border-left: 2px solid var(--line-strong, var(--line)); background: var(--panel); }
+.session .told .label { display: block; color: var(--ink-3); font-size: var(--text-small); }
+.session pre { margin: 4px 0 0; overflow: auto; max-height: 320px; white-space: pre-wrap; font: var(--text-small)/1.5 var(--font-mono); }
+.session details > summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; color: var(--ink-2); font-size: var(--text-small); }
+.session details.steps { padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
+.session .step-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.session details.step > div { margin: 2px 0 6px 14px; }
+.session pre.result { color: var(--ink-2); }
+.session summary code { font: var(--text-small) var(--font-mono); }
 .messages { display: flex; flex-direction: column; gap: 14px; }
 .message { display: flex; gap: 10px; }
 .message .who { display: flex; align-items: baseline; gap: 8px; }
 .message .who b { font-weight: 650; }
 .message .who time { color: var(--ink-3); font-size: var(--text-small); }
-.message p { margin-top: 2px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message .prose { margin-top: 2px; overflow-wrap: anywhere; }
 .composer { padding: 6px var(--pad); border-top: 1px solid var(--line-strong); background: var(--raised); flex: none; }
 .composer textarea { display: block; width: 100%; min-height: 40px; border: 0; outline: 0; resize: none; background: none; }
+.composer .tray { display: flex; gap: 6px; margin-bottom: 6px; }
+.waiting-picture { position: relative; }
+.waiting-picture img { display: block; height: 56px; max-width: 120px; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
+.waiting-picture button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--raised); line-height: 1; cursor: pointer; }
+/* Pictures in a message are small, each kept within one box whatever its shape, and stand in a row; looking closer is the viewer's work. */
+.message .picture { display: inline-block; width: auto; height: auto; max-width: 180px; max-height: 140px; margin: 4px 6px 2px 0; vertical-align: top; border: 1px solid var(--line); border-radius: var(--radius, 4px); background: var(--panel); cursor: zoom-in; }
+.message .picture:hover { border-color: var(--accent); }
 .composer .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; color: var(--ink-3); font-size: var(--text-small); }
 
 /* Ticket and decision. */
@@ -128,7 +149,19 @@
 /* Article. */
 .article { max-width: 68ch; }
 .article h3 { margin-top: 20px; font-size: var(--text-title); }
-.article p { margin-top: 10px; line-height: 1.6; }
-.article h4, .article h5, .article h6 { margin-top: 16px; font-size: var(--text); }
-.article ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; }
-.article pre { margin-top: 10px; padding: 8px; overflow: auto; background: var(--panel); font: var(--text-small)/1.5 var(--font-mono); }
+/* Written text, wherever it is read: an article, a message, what an agent said. */
+.prose { line-height: 1.55; }
+.prose > :first-child { margin-top: 0; }
+.prose p { margin: 8px 0 0; }
+.prose h3 { margin: 18px 0 0; font-size: var(--text-title); }
+.prose h4, .prose h5, .prose h6 { margin: 14px 0 0; font-size: var(--text); }
+.prose ul, .prose ol { margin: 6px 0 0; padding-left: 22px; }
+.prose code { padding: 0 3px; border-radius: 3px; background: var(--panel); font: 0.92em var(--font-mono); }
+.prose pre { margin: 8px 0 0; padding: 8px; overflow: auto; background: var(--panel); font: var(--text-small)/1.5 var(--font-mono); }
+.prose blockquote { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
+.prose hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
+.prose a { color: var(--accent); }
+.prose .table-wrap { margin-top: 8px; overflow-x: auto; }
+.prose table { border-collapse: collapse; font-size: var(--text-small); }
+.prose th, .prose td { padding: 3px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.prose th { background: var(--panel); font-weight: 650; }

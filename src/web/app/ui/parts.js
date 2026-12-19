@@ -53,7 +53,7 @@ export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed
 export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
   style: `--model: var(--maker-${model.maker})`, 'aria-label': model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ', working' : ''),
   // Effort, account and its limits are said where they are known.
-  title: [model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ' · working now' : ''), model.account ? 'Account: ' + model.account : null,
+  title: [model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ' · working now' : ''), model.account ? 'Account: ' + model.account + (model.planned ? ' (for its next session; may change at launch)' : '') : null,
     model.used == null ? null : model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`].filter(Boolean).join('\n') }, icon(model.key));
 
 /** An agent's model and effort as text. */
