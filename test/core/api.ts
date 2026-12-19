@@ -175,6 +175,18 @@ try {
   await assert.rejects(client.api.knowledge.read('no-such-article'), Error);
   assert.deepEqual(client.journal.unresolved(), []);
 
+  // Live values: shared between views, and read again at once after a change made through the client.
+  const watched = client.watch.ticket(ticketId);
+  assert.equal(client.watch.ticket(ticketId), watched);
+  const seen: string[] = [];
+  const stop = watched.subscribe(v => { if (v.value) seen.push(v.value.now); });
+  await watched.refresh();
+  assert.deepEqual(seen, ['Checked through the named API']);
+  await client.api.tickets.update({ ticket: ticketId, now: 'Changed while watched' });
+  await watched.refresh();
+  assert.deepEqual(seen, ['Checked through the named API', 'Changed while watched']);
+  stop();
+
   client.memory.set('draft:conv:' + conversationId, 'unsent');
   assert.equal(client.memory.get('draft:conv:' + conversationId), 'unsent');
   await session.signOut();

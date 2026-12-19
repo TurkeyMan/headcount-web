@@ -13,7 +13,7 @@ const ALLOWED = new Set([
   'Array', 'Boolean', 'Date', 'Error', 'JSON', 'Map', 'Math', 'Number', 'Object', 'Promise', 'RegExp', 'Set', 'String', 'Symbol',
   'TypeError', 'Uint8Array', 'WeakMap', 'WeakRef', 'WeakSet', 'Infinity', 'NaN', 'undefined',
   'decodeURIComponent', 'encodeURIComponent', 'isNaN', 'parseFloat', 'parseInt',
-  'TextEncoder', 'URLSearchParams', 'structuredClone', 'clearTimeout', 'setTimeout',
+  'AbortController', 'TextEncoder', 'URLSearchParams', 'structuredClone', 'clearTimeout', 'setTimeout',
 ]);
 
 function problemsIn(name: string, source: string): string[] {
