@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {tokens,usd} from '../src/web/core/format.js';
 class Node {
   constructor(tag,text=''){this.tag=tag;this.text=text;this.children=[];this.parent=null;this.listeners={};this.open=false;}
   get isConnected(){return this.tag==='body'||!!this.parent?.isConnected;}
@@ -24,14 +25,14 @@ const el=(tag,attrs={},...children)=>{const n=new Node(tag);for(const[k,v]of Obj
 const html=readFileSync(new URL('../src/web/index.html',import.meta.url),'utf8');
 const editors=html.slice(html.indexOf('function ticketForm('),html.indexOf('const ticketUi ='));
 assert.equal(createHash('sha256').update(editors.replaceAll('\r\n','\n')).digest('hex'),'bb881f405ecb7272efa925571fbbb73c11456c1b920d11eb76c76e8aee16d2c0','canonical ticket/item/signoff/code-reference editor block changed');
-const cost=html.slice(html.indexOf('const tok ='),html.indexOf('/** T-78:',html.indexOf('const tok =')));
+const cost=html.slice(html.indexOf('const expandedEstimates ='),html.indexOf('/** T-78:',html.indexOf('const expandedEstimates =')));
 const renderer=html.slice(html.indexOf('const ticketUi ='),html.indexOf('async function viewTickets('));
 const calls=[],API='/api/company/alpha/';
 const refChip=(ref,kids=ref)=>el('a',{href:'#/'+ref},kids),tChip=(t,cap='')=>refChip(t.ref,cap+' '+t.ref+' '+t.status),metaChip=(cap,ref)=>refChip(ref,cap+' '+ref);
-const render=new Function('el','ITEM_KINDS','linkify','statusChip','prioChip','metaChip','refChip','tChip','ticketRef','codeReferenceRow','ticketActions','editTicket','editTicketItem','signOffTicket','when','hrefFor','API','document','md',cost+renderer+'return renderTicket;')(
+const render=new Function('el','ITEM_KINDS','linkify','statusChip','prioChip','metaChip','refChip','tChip','ticketRef','codeReferenceRow','ticketActions','editTicket','editTicketItem','signOffTicket','when','hrefFor','API','document','md','tok','usd',cost+renderer+'return renderTicket;')(
   el,[['scope','Scope'],['risk','Risks'],['consideration','Considerations'],['check','Checklist']],text=>new Node('#text',String(text)),s=>el('span',{class:'st '+s},s),p=>['urgent','high'].includes(p)?el('span',{class:'st '+p},p):null,
   metaChip,refChip,tChip,ref=>refChip(ref),t=>{calls.push(['refs',t.ref]);return el('div',{class:'code-refs'},'Declared branch/main PR#11');},(...nodes)=>el('div',{class:'ticket-actions'},...nodes),
-  t=>calls.push(['edit',t.ref]),(t,i)=>calls.push(['item',t.ref,i?.id]),t=>calls.push(['signoff',t.ref]),()=> 'time',ref=>'#/'+ref,API,doc,text=>new Node('#text',String(text)));
+  t=>calls.push(['edit',t.ref]),(t,i)=>calls.push(['item',t.ref,i?.id]),t=>calls.push(['signoff',t.ref]),()=> 'time',ref=>'#/'+ref,API,doc,text=>new Node('#text',String(text)),tokens,usd);
 const make=(ref,kind,status)=>({ref,kind,status,title:'Specific current ticket',label:'Secondary label',priority:'normal',assignee:'@worker',assignee_paused:false,owner:'@owner',project:'P:test',milestone:'M-1',due_at:'2030-01-01',parent:null,origin:null,tags:['tag'],
   brief:'Brief remains available',now:'Current step visible',result:status==='done'?'Completed result saved':'',review:{round:2,outcome:'Required review finding',result:{verdict:'changes_requested'},report_link:'/api/tickets/1/reviews/2/report'},
   items:[{id:1,kind:'scope',state:'open',text:'Required action must stay visible',outcome:'Open outcome'}, {id:2,kind:'scope',state:'done',text:'Completed proof',outcome:'Retained done outcome'}, {id:3,kind:'scope',state:'struck',text:'Abandoned work',outcome:'Retained struck reason'}, {id:4,kind:'risk',state:'open',text:'BLOCKER MUST STAY VISIBLE',outcome:'Blocking reason'}, {id:5,kind:'check',state:'pending',text:'Unknown nonterminal remains visible'}],

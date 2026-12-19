@@ -10,7 +10,7 @@
 <script type="module">
 import {createMessagePanes} from '/src/web/message-panes.js';
 import {createMessageRenderer} from '/src/web/message-renderer.js';
-import {createDestinationStore} from '/src/web/message-state.js';
+import {createDestinationStore} from '/src/web/core/message-state.js';
 import {installMessageWorkspace,mountMessageOutcomes} from '/src/web/message-workspace.js';
 const companies=[{id:'alpha',name:'Alpha'},{id:'beta',name:'Beta'}],host=document.querySelector('#host'),log=document.querySelector('#outcomes');
 let company=companies[0],controller,workspace,failed=false,heldRead=null,heldWrite=null,serial=2,reads=0;

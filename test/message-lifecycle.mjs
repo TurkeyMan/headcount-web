@@ -1,7 +1,7 @@
 // Component lifecycle tests using a small DOM model. No layout, browser or trusted-input claims.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDestinationStore} from '../src/web/message-state.js';
+import {createDestinationStore} from '../src/web/core/message-state.js';
 import {installMessageWorkspace,mountMessageOutcomes} from '../src/web/message-workspace.js';
 
 class Node {

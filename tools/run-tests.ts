@@ -15,8 +15,8 @@ const files = requested.length ? requested : [...priority, ...browserFiles].map(
   .concat([
     'activity-preview.mjs', 'attention-binding-http.mjs', 'attention-binding.mjs', 'attention.ts', 'browser-ui.mjs',
     'burn.ts', 'chat-ticket-regressions.ts', 'chat-ticket-titles.ts', 'chats-normal-entry.ts', 'chats-normal-http.ts',
-    'company-binding.mjs', 'company-context.test.mjs', 'company-draft-storage.ts', 'company-guidance-view.mjs',
-    'conversation-selection.ts', 'draft-files.mjs', 'image-viewer-http.ts', 'knowledge-controller.mjs',
+    'company-binding.mjs', 'company-context.test.mjs', 'company-guidance-view.mjs',
+    'conversation-selection.ts', 'core/boundary.ts', 'core/drafts.mjs', 'core/local-memory.ts', 'core/write-journal.mjs', 'draft-files.mjs', 'image-viewer-http.ts', 'knowledge-controller.mjs',
     'knowledge-find-adapter.mjs', 'management-recovery.mjs', 'markup-links.ts', 'member-activity.ts',
     'message-lifecycle.mjs', 'message-reconciliation.mjs', 'message-state-shared-drafts.ts', 'message-state.mjs',
     'message-workspace.mjs', 'model-commit.ts', 'panel-resizer.ts', 'personal-conversations-api.mjs',

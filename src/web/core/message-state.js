@@ -1,3 +1,4 @@
+import { browser } from './browser.js';
 // Destination state is independent of mounted views. No network or company discovery here.
 export function destinationKey(company, d) {
   if (!company?.id || !d?.id || !['worker', 'conversation'].includes(d.kind)) throw new Error('Explicit company and destination required');
@@ -15,11 +16,11 @@ export function draftIdentity(d) {
 }
 // Retain an exact-command digest without duplicating encoded attachment payloads.
 // A runtime without WebCrypto retains a private literal fingerprint instead.
-async function commandFingerprint(command, hash = true) {
+async function commandFingerprint(sha256, command, hash = true) {
   const json = JSON.stringify(command);
   if (hash) {
     try {
-      const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(json));
+      const bytes = await sha256(new TextEncoder().encode(json));
       return 'sha256:' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
     } catch {}
   }
@@ -30,7 +31,7 @@ async function commandFingerprint(command, hash = true) {
  * page that uses the same key shares the stored text. Stored text is then authoritative: a view re-reads it when it
  * mounts, and a completed send clears it only while it still holds exactly the submitted text.
  */
-export function createDestinationStore({storage, legacyCompanyId, storageKey: mapKey} = {}) {
+export function createDestinationStore({storage, legacyCompanyId, storageKey: mapKey, sha256 = browser.sha256, releaseUrl = browser.releaseUrl} = {}) {
   const drafts = new Map(), outcomes = [], listeners = new Set(), recoveries = new Map(), stateListeners = new Set();
   const notify = () => { for (const fn of stateListeners) { try { fn(); } catch {} } };
   const recoveryKey = origin => JSON.stringify([origin.companyId, origin.key]);
@@ -74,7 +75,7 @@ export function createDestinationStore({storage, legacyCompanyId, storageKey: ma
             if (result) state.conversation = result;
             for (const file of files) {
               const index = state.files.indexOf(file);
-              if (index >= 0) { state.files.splice(index,1); if (file.url) globalThis.URL?.revokeObjectURL(file.url); }
+              if (index >= 0) { state.files.splice(index,1); if (file.url) releaseUrl(file.url); }
             }
             if (state.revision !== revision) return;
             // A shared key may have been rewritten by another composer during the send: keep that newer text.
@@ -103,7 +104,7 @@ export function createDestinationStore({storage, legacyCompanyId, storageKey: ma
               // A caller-journalled write (no transport observation) is released only through release(journal.id).
               const journal = !observation && typeof error.journal?.id === 'string' ? Object.freeze({id: error.journal.id, href: String(error.journal.href || '')}) : null;
               if (journal) summary.journal = journal;
-              const fingerprint = await commandFingerprint(observation?.command);
+              const fingerprint = await commandFingerprint(sha256, observation?.command);
               state.uncertain = summary;
               if (summary.origin && !journal) recoveries.set(recoveryKey(summary.origin), {summary, originFingerprint: JSON.stringify(observation?.origin), commandFingerprint: fingerprint, state, changed, complete, promise: null});
               notify();
@@ -130,7 +131,7 @@ export function createDestinationStore({storage, legacyCompanyId, storageKey: ma
     recovery.promise = Promise.resolve().then(async () => {
       try {
         let observation = transport.observations().find(matches);
-        if (!observation || await commandFingerprint(observation.command, recovery.commandFingerprint.startsWith('sha256:')) !== recovery.commandFingerprint) throw new Error('Matching operation unavailable; do not resend');
+        if (!observation || await commandFingerprint(sha256, observation.command, recovery.commandFingerprint.startsWith('sha256:')) !== recovery.commandFingerprint) throw new Error('Matching operation unavailable; do not resend');
         summary.reconcilable = Boolean(observation.serverOrigin);
         if (observation.state === 'pending') throw new Error('Write still pending; do not resend');
         if (observation.state === 'unknown') {
@@ -138,7 +139,7 @@ export function createDestinationStore({storage, legacyCompanyId, storageKey: ma
           try { await transport.reconcile(summary.origin); }
           catch (error) { if (error.code !== 'TOOL_REJECTED') throw error; }
           observation = transport.observations().find(matches);
-          if (observation && await commandFingerprint(observation.command, recovery.commandFingerprint.startsWith('sha256:')) !== recovery.commandFingerprint) throw new Error('Matching operation unavailable; do not resend');
+          if (observation && await commandFingerprint(sha256, observation.command, recovery.commandFingerprint.startsWith('sha256:')) !== recovery.commandFingerprint) throw new Error('Matching operation unavailable; do not resend');
         }
         if (!observation || !['succeeded','failed'].includes(observation.state)) throw new Error('Outcome still unknown; do not resend');
         if (observation.state === 'succeeded' && summary.owned) {

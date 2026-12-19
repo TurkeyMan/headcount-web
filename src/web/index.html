@@ -340,11 +340,27 @@ import { mountPanelResizer } from "/assets/panel-resizer.js";
 import { createAttentionBinding } from "/assets/attention-binding.js";
 import { installPersonalConversations } from "/assets/personal-conversations.js";
 import { installMessageWorkspace, createHomeMessageTransport } from "/assets/message-workspace.js";
-import { createDestinationStore, draftIdentity } from "/assets/message-state.js";
+import { createDestinationStore, draftIdentity } from "/assets/core/message-state.js";
+import { browser } from "/assets/core/browser.js";
+import { userHeaders as headersForUser, userStorageKey } from "/assets/core/identity.js";
+import { companyApiBase, companyFromPath, companyPageHref, landingCompany, loadCompanyRegistry } from "/assets/core/company.js";
+import { createLocalMemory, localMemoryKey } from "/assets/core/local-memory.js";
+import { createReader, expectOk } from "/assets/core/http.js";
+import { acceptRoute, acceptTool, createWriteJournal, writeRefs } from "/assets/core/write-journal.js";
+import { createDrafts } from "/assets/core/drafts.js";
+import { ago, commaList as list, tokens as tok, until, usd, when } from "/assets/core/format.js";
 import { mountMemberActivity } from "/assets/member-activity.js";
 'use strict';
-const userStorage = key => SERVE_USER ? `serve-user:${SERVE_USER}:${key}` : key;
-const userHeaders = { 'X-Headcount-User': SERVE_USER };
+const userStorage = userStorageKey(SERVE_USER);
+const userHeaders = headersForUser(SERVE_USER);
+// T-219: one company per page. /c/<id>/ binds every request, link and image this page makes to that company's database;
+// switching company loads the other company's page. The plain / page (no registered company record) is the legacy app.
+const COMPANY = companyFromPath(globalThis.location?.pathname);
+const API = companyApiBase(COMPANY);
+const reader = createReader({ fetch: browser.fetch, base: API, headers: userHeaders, onUnauthorized: () => { if (SERVE_USER) signInAgain(); } });
+/** Browser-local UI memory (drafts, last member tab), kept per signed-in user; drafts are also kept per company. */
+const draftStorageKey = localMemoryKey(userStorage, COMPANY);
+const local = createLocalMemory({ storage: browser.storage, keyFor: draftStorageKey });
 // ── helpers ──
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -355,98 +371,41 @@ function el(tag, attrs, ...kids) {
   for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
   return e;
 }
-// T-219: one company per page. /c/<id>/ binds every request, link and image this page makes to that company's database;
-// switching company loads the other company's page. The plain / page (no registered company record) is the legacy app.
-const COMPANY = (m => m ? decodeURIComponent(m[1]) : null)(/^\/c\/([^/]+)\//.exec(globalThis.location?.pathname ?? ''));
-const API = COMPANY ? `/api/company/${encodeURIComponent(COMPANY)}/` : '/api/';
 async function api(path, body, signal) {
   if(companyBinding){if(body)throw Error('Scoped projections are read-only');return companyBinding.scope({kind:'management',id:parts()[0]||'team'}).read(path,signal ? AbortSignal.any([contextReadAbort.signal,signal]) : contextReadAbort.signal);}
   const epoch=contextEpoch;
   if(injectedContext===null)throw new Error('Company context unavailable');
   if (body) return sendWrite(API + path, body, path, acceptRoute);
-  const r = await fetch(API + path, {headers:userHeaders,signal:signal ? AbortSignal.any([contextReadAbort.signal,signal]) : contextReadAbort.signal}); const j = await r.json();
-  if (r.status === 401 && SERVE_USER) signInAgain();
-  if (r.status === 404 && SERVE_USER && COMPANY && path === 'state') location.replace('/');
+  const result = await reader.request(path, {signal:signal ? AbortSignal.any([contextReadAbort.signal,signal]) : contextReadAbort.signal});
+  if (result.response.status === 404 && SERVE_USER && COMPANY && path === 'state') location.replace('/');
   if(epoch!==contextEpoch)throw new Error('Obsolete company read');
-  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+  return expectOk(result);
 }
 /** A read that must be a same-origin POST (host-file previews refuse GET and access tokens). Not journaled: nothing changes. */
 async function readPost(path, body) {
   const epoch=contextEpoch;
   if(companyBinding||injectedContext===null)throw new Error('Company context unavailable');
-  const r = await fetch(API + path, {method:'POST',headers:{...userHeaders,'content-type':'application/json'},body:JSON.stringify(body),signal:contextReadAbort.signal});
-  const j = await r.json();
-  if (r.status === 401 && SERVE_USER) signInAgain();
+  const result = await reader.request(path, {body,signal:contextReadAbort.signal});
   if(epoch!==contextEpoch)throw new Error('Obsolete company read');
-  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+  return expectOk(result);
 }
 async function tool(name, args, recoveryRoute, draftOwner) {
   if(companyBinding)return companyBinding.scope({kind:'management',id:parts()[0]||'team'}).tool(name,args);
   return (await sendWrite(API + 'tool/' + name, args || {}, `${name} ${writeRefs(args)}`.trim(), acceptTool, recoveryRoute, draftOwner)).result;
 }
-// Write journal (localStorage, shared by every company page on this origin).
-// - A write is sent only after its pending entry is stored and read back; if the journal cannot be written, or the stored
-//   journal is unreadable, the write is refused before sending (nothing changes) and unreadable history is left as is.
-// - The entry is removed only after the complete acknowledgement is read, parsed and validated as a definite outcome.
-// - Anything else (network error, cut-off or malformed body, server fault, or the page left by switch, Back or Reload)
-//   leaves a genuine unknown bound to its origin company: shown with a Check link to that company, never retried,
-//   completed or released by this page. If even marking it unknown fails, the pending entry still shows as unknown.
-const WRITE_JOURNAL = userStorage('headcount.writes'), PAGE_ID = crypto.randomUUID(), STALE_PENDING_MS = 120_000;
-const inFlightWrites = new Map();
-const journal = {
-  /** Throws when storage is unavailable or the stored journal is damaged; never treats either as an empty history. */
-  read() {
-    let raw;
-    try { raw = localStorage.getItem(WRITE_JOURNAL); } catch { throw new Error('browser storage is unavailable'); }
-    if (raw == null) return [];
-    let rows; try { rows = JSON.parse(raw); } catch { rows = null; }
-    if (!Array.isArray(rows)) throw new Error('the stored change log is damaged (left untouched)');
-    return rows;
-  },
-  write(fn) { localStorage.setItem(WRITE_JOURNAL, JSON.stringify(fn(journal.read()))); },
-  tryWrite(fn) { try { journal.write(fn); return true; } catch { return false; } finally { renderUnknownWrites(); } },
-};
-const writeRefs = args => ['ticket', 'session', 'conversation', 'slug', 'handle', 'project', 'position'].map(k => args?.[k]).filter(v => typeof v === 'string' || typeof v === 'number').slice(0, 2).join(' ');
-// Definite outcomes only. A tool replies {ok:true,result} or, refused by the server, {ok:false,error} with a 4xx status.
-const acceptTool = (r, j) => j && typeof j === 'object' && typeof j.ok === 'boolean' && (j.ok ? r.ok : r.status >= 400 && r.status < 500) ? (j.ok ? 'ok' : 'refused') : 'unknown';
-const acceptRoute = (r, j) => r.ok && j !== undefined ? 'ok' : r.status >= 400 && r.status < 500 && j?.ok === false ? 'refused' : 'unknown';
+// The write journal (core/write-journal.js) records each change before it is sent, so an outcome that was never
+// learned is shown here with a Check link instead of being lost or repeated.
+const PAGE_ID = browser.newId();
+const journal = createWriteJournal({ storage: browser.storage, key: userStorage('headcount.writes'), pageId: PAGE_ID, newId: browser.newId,
+  fetch: browser.fetch, headers: userHeaders, company: COMPANY, hrefFor: companyPageHref,
+  onChange: () => renderUnknownWrites(), onUnauthorized: () => { if (SERVE_USER) signInAgain(); } });
+const WRITE_JOURNAL = journal.key;
 // draftOwner (T-302): the draft identity (dm:<h>, conv:C-n) whose composers stay locked while this entry is unresolved.
-async function sendWrite(url, body, what, accept, recoveryRoute = location.hash, draftOwner) {
-  const id = crypto.randomUUID();
-  try {
-    journal.write(rows => [...rows, { id, page: PAGE_ID, state: 'pending', company: COMPANY, what, route: recoveryRoute, at: new Date().toISOString(), ...(draftOwner ? { draft: draftOwner } : {}) }]);
-    if (!journal.read().some(row => row.id === id)) throw new Error('the entry did not persist');
-  } catch (error) {
-    renderUnknownWrites();
-    throw new Error(`Not sent: this change could not be recorded first (${error.message}). Nothing was changed.`);
-  }
-  let settled; inFlightWrites.set(id, new Promise(ok => { settled = ok; }));
-  const unknown = () => {
-    journal.tryWrite(rows => rows.map(row => row.id === id ? { ...row, state: 'unknown' } : row));
-    return Object.assign(new Error(`Outcome unknown: ${what}. It was not resent; check before trying again.`),{code:'OUTCOME_UNKNOWN',journal:{id,href:(COMPANY ? `/c/${encodeURIComponent(COMPANY)}/` : '/') + (recoveryRoute || '')}});
-  };
-  try {
-    let r, j;
-    try { r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...userHeaders }, body: JSON.stringify(body) }); j = JSON.parse(await r.text()); }
-    catch { throw unknown(); }
-    const outcome = accept(r, j);
-    if (outcome === 'unknown') throw unknown();
-    journal.tryWrite(rows => rows.filter(row => row.id !== id));   // if this fails the entry stays and shows as unknown
-    if (r.status === 401 && SERVE_USER) signInAgain();
-    if (outcome === 'refused') throw new Error(j.error || r.statusText);
-    return j;
-  } finally { inFlightWrites.delete(id); settled(); renderUnknownWrites(); }
-}
-// Leaving the page cannot learn an outcome: whatever is still in flight becomes unknown at its origin.
-window.addEventListener('pagehide', () => {
-  if (inFlightWrites.size) journal.tryWrite(rows => rows.map(row => row.page === PAGE_ID && row.state === 'pending' ? { ...row, state: 'unknown' } : row));
-});
-window.addEventListener('beforeunload', event => { if (inFlightWrites.size) event.preventDefault(); });let companyNames = new Map(), unknownHost = null;
-/** Removes exactly this journal entry; true only when a readable journal no longer holds it. Never resends. */
-function dismissJournalEntry(id) {
-  journal.tryWrite(rows => rows.filter(other => other.id !== id));
-  try { return !journal.read().some(row => row.id === id); } catch { return false; }
-}
+const sendWrite = (url, body, what, accept, recoveryRoute = location.hash, draftOwner) => journal.send(url, body, what, accept, recoveryRoute, draftOwner);
+window.addEventListener('pagehide', () => journal.abandonInFlight());
+window.addEventListener('beforeunload', event => { if (journal.hasInFlight()) event.preventDefault(); });
+let companyNames = new Map(), unknownHost = null;
+const dismissJournalEntry = id => journal.dismiss(id);
 function renderUnknownWrites() {
   if (!unknownHost) return;
   const now = Date.now();
@@ -462,33 +421,24 @@ function renderUnknownWrites() {
     const present = new Set(all.map(row => row.id));
     for (const id of panes.store.journalled()) if (!present.has(id)) panes.store.release(id);
     // Durable: a pane write still unresolved in the journal (also after reload or a lost acknowledgement) keeps its composer locked.
-    for (const row of all) if (row.company === COMPANY && typeof row.draft === 'string' && !(row.page === PAGE_ID && inFlightWrites.has(row.id)))
-      panes.store.lock(panes.company, row.draft, { id: row.id, href: (row.company ? `/c/${encodeURIComponent(row.company)}/` : '/') + (row.route || '') },
+    for (const row of all) if (row.company === COMPANY && typeof row.draft === 'string' && !(row.page === PAGE_ID && journal.isInFlight(row.id)))
+      panes.store.lock(panes.company, row.draft, { id: row.id, href: journal.entryHref(row) },
         `Outcome unknown: ${row.what}. It was not resent; check before trying again.`);
   }
-  const rows = all.filter(row => row.state === 'unknown' || (row.page === PAGE_ID ? !inFlightWrites.has(row.id) : now - Date.parse(row.at) > STALE_PENDING_MS));
+  const rows = journal.unresolved(all, now);
   unknownHost.replaceChildren(...rows.map(row => {
     const name = row.company ? companyNames.get(row.company) || row.company : 'Headcount';
-    const href = (row.company ? `/c/${encodeURIComponent(row.company)}/` : '/') + (row.route || '');   // same href as a pane's journalled Check
+    const href = journal.entryHref(row);   // same href as a pane's journalled Check
     return el('div', { class: 'card err', role: 'status' },
       `Outcome unknown in ${name}: ${row.what} (${when(row.at)}). It was not resent. `,
       el('a', { href }, `Check in ${name}`), ' ',
-      el('button', { type: 'button', onclick: () => journal.tryWrite(rows => rows.filter(other => other.id !== row.id)) }, 'Dismiss'));
+      el('button', { type: 'button', onclick: () => journal.dismiss(row.id) }, 'Dismiss'));
   }));
 }
 window.addEventListener('storage', event => { if (event.key === WRITE_JOURNAL) renderUnknownWrites(); });
-/** Wait a bounded time for in-flight writes before leaving; anything still pending is left as unknown, never as failed. */
-async function settleWrites(ms = 10_000) {
-  if (!inFlightWrites.size) return;
-  await Promise.race([Promise.allSettled([...inFlightWrites.values()]), new Promise(ok => setTimeout(ok, ms))]);
-}
+const settleWrites = ms => journal.settle(ms);
 
-const when = iso => { const d = new Date(iso), today = new Date().toDateString() === d.toDateString();
-  return (today ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ') + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); };
-const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
 /** T-41: spend (sum of ledger turns) as a compact chip: cost, then tokens. The tooltip says what is counted and what is missing. */
-const tok = n => n == null ? '?' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
-const usd = n => '$' + n.toFixed(n < 1 ? 4 : 2);
 const expandedEstimates = new Set();
 function estimateLine(e) {
   if (!e || !e.turns) return null;
@@ -708,12 +658,10 @@ function openChatImage(context, selectedKey, opener) {
   activeImageViewer = close; document.body.append(dialog); dialog.showModal(); show(); closeButton.focus();
   return close;
 }
-/** Pending files live only for this page, under the same destination key as text drafts. */
-const chatDrafts = new Map(), draftViews = new Set();
-function chatDraft(key) {
-  if (!chatDrafts.has(key)) chatDrafts.set(key, { text: local.get('draft:' + key) || '', revision: 0, items: [], error: '', sending: false });
-  return chatDrafts.get(key);
-}
+/** Pending files and draft text per destination live in the core; the views that draw them are tracked here. */
+const draftViews = new Set();
+const drafts = createDrafts({ memory: local, onChange: () => drawDrafts(), isBlocked: key => unresolvedDraftWrite(key), releaseItem: item => URL.revokeObjectURL(item.url) });
+const chatDraft = drafts.draft;
 function drawDrafts() {
   for (const view of draftViews) { if (view.box.isConnected) view.draw(); else draftViews.delete(view); }
 }
@@ -721,32 +669,7 @@ function watchDraft(box, draw) {
   draftViews.add({ box, draw }); draw();
   queueMicrotask(drawDrafts);
 }
-/** Snapshot before reading files; a pending send owns only that snapshot, even after navigation. */
-async function postDraft(key, tray, post) {
-  const draft = chatDraft(key), raw = draft.text, text = raw.trim(), revision = draft.revision, items = draft.items.slice();
-  if (draft.sending || (!text && !items.length)) return;
-  // T-302: an unresolved pane write to this destination blocks a resend from here too, until it is checked and dismissed.
-  if (typeof unresolvedDraftWrite === 'function' && unresolvedDraftWrite(key)) {
-    draft.error = 'An earlier send to this chat has an unknown outcome. It was not resent; check it, then dismiss it before sending again.';
-    drawDrafts(); return;
-  }
-  draft.sending = true; draft.error = ''; drawDrafts();
-  try {
-    const result = await post(text, await tray.take(items));
-    if (draft.revision === revision) {
-      // T-302: a message pane shares this stored key; keep text it wrote during the send.
-      const stored = local.read('draft:' + key);
-      if (stored === undefined || (stored ?? '') === raw) { draft.text = ''; local.set('draft:' + key, ''); }
-      else { draft.text = stored ?? ''; draft.revision++; }
-    }
-    for (const it of items) {
-      const i = draft.items.indexOf(it);
-      if (i >= 0) { draft.items.splice(i, 1); URL.revokeObjectURL(it.url); }
-    }
-    return { result };
-  } catch (e) { draft.error = e.message; }
-  finally { draft.sending = false; drawDrafts(); }
-}
+const postDraft = (key, tray, post) => drafts.post(key, items => tray.take(items), post);
 /** Images pasted into, or dropped on, a message box, shown in a strip until sent. Same limits as the server: png/jpeg/gif/webp, 5 MB, 4 per message. */
 const IMG_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 function imageTray(box, key, dropOn) {
@@ -1097,7 +1020,7 @@ function ensureOrdinaryPanes() {
   // The existing composers' company-scoped keys (localKey): a pane, the Activity composer and a side-chat share one draft.
   const store=createDestinationStore({storage,storageKey:(owner,identity)=>{
     if(owner.id!==companyId)throw Error('Draft belongs to another company');
-    return localKey('draft:'+identity);
+    return draftStorageKey('draft:'+identity);
   }});
   const transport=createHomeMessageTransport({homeCompanyId:companyId,
     readApi(path,signal){if(!current())throw Error('Message pane company unavailable');return api(path,undefined,signal);},
@@ -1144,7 +1067,7 @@ function canonicalRoute(destination){
 /** True while the journal holds an unresolved pane write owned by this draft identity on this page's company. */
 function unresolvedDraftWrite(key){
   let rows;try{rows=journal.read();}catch{return false;} // an unreadable journal already refuses every send
-  return rows.some(row=>row.company===COMPANY&&row.draft===key&&!(row.page===PAGE_ID&&inFlightWrites.has(row.id)));
+  return rows.some(row=>row.company===COMPANY&&row.draft===key&&!(row.page===PAGE_ID&&journal.isInFlight(row.id)));
 }
 function disposeOrdinaryPanes(){const panes=typeof ordinaryPanes==='undefined'?null:ordinaryPanes;panes?.dispose();}
 /** The "Open beside" route for a pane destination. */
@@ -1197,8 +1120,6 @@ function filterPeople() {
 
 const STATE_LABEL = { retired: 'finished', held: 'waiting for limit', working: 'working', queued: 'starting', needs_input: 'needs input', stopped: 'stopped', sleeping: 'asleep', failed: 'failed', human: 'human', paused: 'paused', pausing: 'pausing' };
 const STATE_HELP = { retired: 'Retired worker: a direct message, human or manager mention, or follow-up assignment starts a fresh session', retired_admin: 'Retired by a person from the menu: messages, mentions and assignments no longer start a session', paused: 'Paused by a person: nothing of theirs runs and notices wait until they are resumed', pausing: 'Paused: finishing the turn in progress, then waits until resumed', held: 'Paused: its account reached a usage limit. Resumes by itself when the limit resets', working: 'Working now', queued: 'About to start a turn', needs_input: 'Waiting on a decision it asked for', stopped: 'Stopped after its last turn; wakes on the next message or notice', sleeping: 'Asleep: nothing for a long while, or no session yet', failed: 'Last session failed', human: 'Human' };
-function ago(at) { if (!at) return ''; const m = Math.round((Date.now() - Date.parse(at)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
-function until(at) { if (!at) return ''; const m = Math.round((Date.parse(at) - Date.now()) / 60000); return m <= 0 ? 'resetting' : m < 60 ? `resets in ${m} min` : m < 1440 ? `resets in ${Math.round(m / 60)} h` : `resets in ${Math.round(m / 1440)} d`; }
 function meter(w) {
   const pct = w.used_pct == null ? null : Math.max(0, Math.min(100, w.used_pct));
   return el('div', { class: 'meter', title: `${w.label}: ${pct == null ? 'unknown' : Math.round(pct) + '% used'}${w.resets_at ? ', ' + until(w.resets_at) : ''}` },
@@ -1282,16 +1203,6 @@ function decisionCard(r, canAnswer, { prior = null, onConflict = () => {} } = {}
 }
 function every(fn, ms = 2500) { clearInterval(viewTimer); viewTimer = setInterval(() => { fn().catch(() => {}); }, ms); }
 function parts() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
-/** Browser-local UI memory (drafts, last member tab). Never sent to the server; failures (private mode, quota) are ignored. */
-// COMPANY is captured once for this page. Unattributed old draft bytes remain
-// available only to the genuine legacy page; registered pages never import/delete them.
-const localKey = k => userStorage('harness:' + (COMPANY && k.startsWith('draft:') ? 'company:' + encodeURIComponent(COMPANY) + ':' : '') + k);
-const local = {
-  get: k => { try { return localStorage.getItem(localKey(k)); } catch { return null; } },
-  /** Like get, but undefined when storage cannot be read (null: nothing stored). */
-  read: k => { try { return localStorage.getItem(localKey(k)); } catch { return undefined; } },
-  set: (k, v) => { try { if (v) localStorage.setItem(localKey(k), v); else localStorage.removeItem(localKey(k)); } catch {} },
-};
 /** Text retains its existing localStorage convention; files and in-flight state stay page-local. */
 function keepDraft(box, key) {
   const draft = chatDraft(key);
@@ -4170,32 +4081,27 @@ async function viewInbox() {
 
 window.addEventListener('hashchange', route);
 // T-219: the registry lists every company this user may open whose database has a verified company record.
-const LAST_COMPANY = userStorage('headcount.company');
+const lastCompany = createLocalMemory({ storage: browser.storage, keyFor: () => userStorage('headcount.company') });
 async function startCompanies() {
-  let registry = [];
-  try {
-    const r = await fetch('/api/company-registry', {headers:userHeaders});
-    if (r.status === 401 && SERVE_USER) { signInAgain(); return false; }
-    if (r.ok) registry = (await r.json()).companies;
-  } catch {}
+  const { unauthorized, companies: registry } = await loadCompanyRegistry({ fetch: browser.fetch, headers: userHeaders });
+  if (unauthorized && SERVE_USER) { signInAgain(); return false; }
   if (!registry.length) return true;   // No registered company yet: the legacy single-database app, unchanged.
   companyNames = new Map(registry.map(c => [c.id, c.name]));
   renderUnknownWrites(); // Resolve retained origin labels after the registry read; never settle or replay them.
   if (!COMPANY) {
     // A bare / resumes the last company this user opened, else their first granted one. An unqualified deep link from before
     // company paths opens in the first listed company, where those links were written.
-    let last = null; try { last = localStorage.getItem(LAST_COMPANY); } catch {}
-    const target = location.hash ? registry[0] : registry.find(c => c.id === last) || registry[0];
-    location.replace(`/c/${encodeURIComponent(target.id)}/${location.hash}`);
+    const target = landingCompany(registry, lastCompany.get('last'), !!location.hash);
+    location.replace(companyPageHref(target.id, location.hash));
     return false;
   }
-  try { localStorage.setItem(LAST_COMPANY, COMPANY); } catch {}
+  lastCompany.set('last', COMPANY);
   const select = el('select', { 'aria-label': 'Company', onchange: async () => {
     const next = select.value;
     if (next === COMPANY) return;
     select.disabled = true;
     await settleWrites();   // bounded; anything unsettled stays journalled as unknown at its origin
-    location.assign(`/c/${encodeURIComponent(next)}/`);
+    location.assign(companyPageHref(next));
   } }, registry.map(c => el('option', { value: c.id, selected: c.id === COMPANY }, c.name)));
   shell.companyHost.replaceChildren(el('label', {}, 'Company ', select));
   document.title = `${companyNames.get(COMPANY) || COMPANY} · Headcount`;

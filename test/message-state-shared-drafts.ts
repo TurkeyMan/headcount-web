@@ -1,7 +1,7 @@
 // T-302: destination store with a caller-owned shared draft key and journalled unknown outcomes. No browser.
 import assert from 'node:assert/strict';
 // @ts-ignore browser module without types
-import { createDestinationStore } from '../src/web/message-state.js';
+import { createDestinationStore } from '../src/web/core/message-state.js';
 
 const memory = () => { const m = new Map<string, string>(); return { m, getItem: (k: string) => m.has(k) ? m.get(k)! : null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
 const company = { id: 'alpha', name: 'Alpha' }, dm = { kind: 'worker', id: 'alex', view: 'chat' };

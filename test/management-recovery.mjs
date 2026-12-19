@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createCompanyMessageState,createCompanyToolTransport,createCompanyMessageTransport} from '../src/web/company-message-transport.js';
 import {createManagementRecoverySource} from '../src/web/management-recovery.js';
-import {createDestinationStore} from '../src/web/message-state.js';
+import {createDestinationStore} from '../src/web/core/message-state.js';
 import {mountMessageOutcomes} from '../src/web/message-workspace.js';
 import {createCompanyBinding} from '../src/web/company-binding.js';
 import {documentModel} from './message-dom-model.js';

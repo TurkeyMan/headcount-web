@@ -1,4 +1,4 @@
-import {createDestinationStore, destinationKey} from './message-state.js';
+import {createDestinationStore, destinationKey} from './core/message-state.js';
 
 export function createMessagePanes({host, context, mountDestination, store = createDestinationStore(), onChange = () => {}, onOutcome = () => {}}) {
   // Startup is deferred until a trusted company is bound. Later invalidation uses setContext(null).

@@ -19,7 +19,7 @@ class Node {
 const doc={createElement:t=>new Node(doc,t),createTextNode:t=>new Node(doc,'#text',t),querySelector:()=>null, createDocumentFragment:()=>new Node(doc)};
 globalThis.document=doc;   // the real markdown renderer builds nodes on the global document
 let captured;
-const context=vm.createContext({codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,document:doc,installMessageWorkspace:options=>{captured=options;return {dispose(){}};}});
+const context=vm.createContext({codeRefFor,createRefLabels,linkPaths,renderMarkdown,retitleTicket,linkPrRefs,API:'/api/',document:doc,installMessageWorkspace:options=>{captured=options;return {dispose(){}};}});
 const extract=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));
 vm.runInContext('let messageWorkspace;const shell={};'+extract('function el(','async function api(')+extract('const hrefFor','/** Pending files')+extract('function renderTranscriptMessage(','let personalConversationIndex;'),context);
 context.configureMessageWorkspace({company:{id:'alpha'}});
