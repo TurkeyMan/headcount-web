@@ -1,5 +1,6 @@
 // Choosing what an agent runs on: the account, the model and the effort. There is one picker, opened from wherever the model is shown.
 // Accounts fold, so many fit; each shows how much of its limits is used. Models that are not the usual choice are behind a button.
+// The default effort of a model is not a choice of its own: it is a mark on the level that happens to be the default.
 import { el, fill } from '../ui/dom.js';
 import { modelBadge } from '../ui/parts.js';
 import { showPopover } from '../ui/popover.js';
@@ -60,11 +61,12 @@ export async function showModelPicker(x, y, { person, company }) {
     // The default effort of the chosen model is marked, so it is plain whether a choice is a step up or down from it.
     const model = modelNow(), levels = model?.efforts ?? [], usual = model?.usual ?? null, name = model?.title ?? chosen.model;
     effortPart.hidden = levels.length === 0;
-    fill(efforts, usual ? null : el('button', { 'aria-pressed': String(chosen.effort === null), title: 'Whatever the model, the role or the person is set to', onclick: () => { chosen.effort = null; draw(); } }, 'default'),
-      levels.map(level => el('button', { class: level === usual ? 'usual' : '', 'aria-pressed': String(level === (chosen.effort ?? usual)), title: level === usual ? `The default for ${name}` : null,
-        onclick: () => { chosen.effort = level; draw(); } }, level)));
+    // Choosing the chosen level again leaves the effort to the model.
+    fill(efforts, levels.map(level => el('button', { class: level === usual ? 'usual' : '', 'aria-pressed': String(level === (chosen.effort ?? usual)), title: level === usual ? `The default for ${name}` : null,
+      onclick: () => { chosen.effort = level === chosen.effort ? null : level; draw(); } }, level, level === usual ? el('span', { class: 'mark' }, 'default') : null)));
     const step = usual ? levels.indexOf(chosen.effort ?? usual) - levels.indexOf(usual) : null;
-    effortNote.textContent = step === null ? '' : step === 0 ? `The default for ${name}` : `${Math.abs(step)} ${step > 0 ? 'above' : 'below'} the default for ${name} (${usual})`;
+    effortNote.textContent = step === null ? (chosen.effort === null ? `Left to ${name}, whose default is not known here` : 'Choose it again to leave the effort to the model')
+      : step === 0 ? `The default for ${name}` : `${Math.abs(step)} ${step > 0 ? 'above' : 'below'} the default for ${name} (${usual})`;
     const path = choices.path(chosen);
     fill(how, path.kind === 'none' ? null : path.kind === 'kept' ? el('p', {}, path.says) : [
       el('div', { class: 'segments', role: 'group', 'aria-label': 'How to change' }, Object.entries(HOW).map(([id, [title]]) =>

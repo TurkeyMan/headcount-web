@@ -35,6 +35,20 @@ function promptParts(prompt) {
     .map(part => ({ ...part, note: part.text ? `${part.text.split(/\s+/).length} words` : 'a heading only' }));
 }
 
+/** How strong a model is among its maker's, by its name: the strongest first in a list, then the newest of each kind. */
+const STRENGTH = [/mythos|fable/, /opus|ultra|\bpro\b|-pro/, /sonnet|codex|gpt-[\d.]+$|gemini-[\d.]+$/, /haiku|flash|\bmini\b/, /\blite\b|\bnano\b/];   // whole words: "gemini" is not "mini"
+const VARIANT = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal'];
+function strength(id) {
+  const name = id.toLowerCase(), last = STRENGTH.findLastIndex(kind => kind.test(name));
+  return last < 0 ? 2.5 : STRENGTH.length - last;
+}
+/** Orders two models strongest first: by kind, then the newer version, then the variant that thinks harder ("-high" before "-low"). */
+export function byStrength(a, b) {
+  const version = id => Number(/\d+(\.\d+)?/.exec(id)?.[0] ?? 0);
+  const variant = id => { const at = VARIANT.findIndex(word => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(id.toLowerCase())); return at < 0 ? VARIANT.indexOf('medium') : at; };
+  return strength(b.id) - strength(a.id) || version(b.id) - version(a.id) || variant(a.id) - variant(b.id) || a.id.localeCompare(b.id);
+}
+
 /** How far the badge fills for an effort, on its scale of four. */
 const EFFORT_FILL = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
 
@@ -198,7 +212,8 @@ export function createLiveCompany({ client, name }) {
       if (!person.model) return null;
       const lower = person.model.toLowerCase();
       return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false,
-        effort: EFFORT_FILL[person.effort] ?? 0, effortName: person.effort, account: person.account, planned: person.planned,
+        // Left to the model, the effort is the model's default where that is known, so the badge shows it all the same.
+        effort: EFFORT_FILL[person.effort ?? person.usualEffort] ?? 0, effortName: person.effort ?? person.usualEffort, account: person.account, planned: person.planned,
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
@@ -227,7 +242,9 @@ export function createLiveCompany({ client, name }) {
      * running session is queued by Serve for its next turn; without a session the choice is saved for the next one.
      */
     async modelChoices(person) {
-      const [detail, options] = await Promise.all([client.api.staff.get(person.handle), client.api.accounts.modelOptions()]);
+      // What each account's maker says of its models, for the default effort of each; only a manager may read it.
+      const [detail, options, makers] = await Promise.all([client.api.staff.get(person.handle), client.api.accounts.modelOptions(), client.api.accounts.list().then(given => given.accounts ?? given, () => [])]);
+      const usualOf = (account, model) => makers.find(one => one.name === account)?.usage?.models?.find(one => one.id === model)?.default_effort ?? null;
       const active = detail.active, queue = active ? detail.sessions.find(one => one.id === active.session)?.switching : null;
       const current = active ? { account: active.account, model: active.model, effort: active.effort?.value ?? null } : { account: detail.resolved.account, model: detail.resolved.model, effort: detail.effort ?? null };
       const usual = active?.effort?.default_effort ?? person.usualEffort ?? null;
@@ -243,10 +260,10 @@ export function createLiveCompany({ client, name }) {
         current, restLabel: 'More models', path,
         queued: queue?.pending ? `A swap to ${target(queue.pending)} is queued for its next turn.` : queue?.handover ? `A handover to ${target(queue.handover)} is waiting for the agent's brief.` : null,
         accounts: names.map(name => ({ name, fullest: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === name)?.windows),
-          models: options.models.filter(model => model.accounts.includes(name)).map(model => ({ name: model.id, title: model.name || model.id,
+          models: options.models.filter(model => model.accounts.includes(name)).sort(byStrength).map(model => ({ name: model.id, title: model.name || model.id,
             note: model.uses ? `${model.uses} ${model.uses === 1 ? 'turn' : 'turns'} this week` : '', rest: !model.uses && !(name === current.account && model.id === current.model),
-            efforts: model.effort_by_account?.[name] ?? [], usual: name === current.account && model.id === current.model ? usual : null })) })),
-        badge: (account, model, effort) => company.modelOf({ model, runtime: providerOf(model), account, effort }),
+            efforts: model.effort_by_account?.[name] ?? [], usual: usualOf(name, model.id) ?? (name === current.account && model.id === current.model ? usual : null) })) })),
+        badge: (account, model, effort) => company.modelOf({ model, runtime: providerOf(model), account, effort, usualEffort: usualOf(account, model) ?? (account === current.account && model === current.model ? usual : null) }),
         async cancel() { await client.api.sessions.cancelSwitch(active.session); state.refresh?.(); },
         async apply(chosen) {
           if (!active) await client.api.staff.update({ handle: person.handle, model: chosen.model, account: chosen.account, effort: chosen.effort });

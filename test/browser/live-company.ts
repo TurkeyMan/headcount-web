@@ -1,6 +1,7 @@
 // The new interface on a company read from Serve, in a real browser: the team, a ticket and a chat show what Serve
 // holds, follow it as it changes, and a message can be sent.
 import assert from 'node:assert/strict';
+import { byStrength } from '../../src/web/app/live/company.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -367,6 +368,12 @@ try {
   await row('Hal Nine').waitFor({ timeout: 15_000 });
   assert.equal(h.staff('hal-nine').kind, 'agent');
   pass('an agent is added to a pool by name');
+
+  // Models are ordered strongest first: by kind, then version, then the variant that thinks harder.
+  assert.deepEqual(['gemini-3-flash-lite', 'gemini-3-pro-low', 'gemini-2.5-pro', 'gemini-3-flash', 'gemini-3-pro-high', 'claude-haiku-4-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5-mini']
+    .map(id => ({ id })).sort(byStrength).map(model => model.id),
+    ['claude-fable-5-2', 'claude-opus-5-5', 'gemini-3-pro-high', 'gemini-3-pro-low', 'gemini-2.5-pro', 'claude-sonnet-5-5', 'gpt-5-mini', 'claude-haiku-4-5', 'gemini-3-flash', 'gemini-3-flash-lite']);
+  pass('models are ordered by strength');
 
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
   await mode('Team');
