@@ -22,11 +22,11 @@ export const people = [
     account: 'Claude Max · work', model: 'Fable 5.2', effort: 'max', doing: 'Needs a decision: replay depth', tickets: ['T-425'], prs: [] },
   { handle: 'steve', name: 'Steve', role: 'Epic lead', kind: 'agent', state: 'working', reportsTo: 'morgan', unread: 0,
     account: 'Claude Max · spare', model: 'Fable 5.2', effort: 'high', doing: 'Building the workspace frame', tickets: ['T-428', 'T-437'], prs: ['9'] },
-  { handle: 'ada', name: 'Ada', role: 'Coder', kind: 'agent', state: 'needs_input', reportsTo: 'steve', unread: 1,
+  { handle: 'ada', name: 'Ada', role: 'Coder', pool: 'coder', kind: 'agent', state: 'needs_input', reportsTo: 'steve', unread: 1,
     account: 'Claude Max · work', model: 'Sonnet 5.5', effort: 'medium', doing: 'Asked for help: a staging test account', tickets: ['T-431'], prs: ['186'] },
   { handle: 'quinn', name: 'Quinn', role: 'Reviewer', kind: 'agent', state: 'paused', reportsTo: 'morgan', unread: 0,
     account: 'ChatGPT Pro', model: 'Sol', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold' },
-  { handle: 'jules', name: 'Jules', role: 'Coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
+  { handle: 'jules', name: 'Jules', role: 'Coder', pool: 'coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
     account: 'Claude Max · spare', model: 'Haiku 4.5', effort: 'low', doing: 'Could not start: no account available', tickets: ['T-433'], prs: [] },
   { handle: 'sasha', name: 'Sasha', role: 'Designer', kind: 'human', state: 'human', reportsTo: 'manu' },
   ...crowd(),
@@ -206,6 +206,15 @@ Sample text. On a company read from Serve this is the article itself.` });
 };
 /** The whole of one memory from an agent's context: { text, updated, by }. */
 export const memory = one => ({ text: `${one.summary}.\n\nThis is where the memory reads in full: what was learned, **why** it matters and when to apply it.\n\n- written by the agent or its manager\n- read on demand, so only its one line costs anything until then`, updated: '2 days ago', by: 'riley' });
+/** The roles agents are added to as they are needed: [{ id, title, under }], under being who its agents report to. */
+export const pools = [{ id: 'coder', title: 'Coder', under: 'steve' }, { id: 'tester', title: 'Tester', under: 'morgan' }];
+/** Adds a named agent to a pool. */
+export function join(pool, name) {
+  const handle = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  if (people.some(p => p.handle === handle)) throw new Error(`@${handle} is already taken. Choose a different name.`);
+  const into = pools.find(one => one.id === pool);
+  people.push({ handle, name, role: into.title, pool, kind: 'agent', state: 'idle', reportsTo: into.under, unread: 0, doing: 'Just added', tickets: [], prs: [] });
+}
 /** Said in the navigator, so nobody takes the sample for their company. */
 export const notice = 'Sample company. Nothing here is real or saved.';
 export const ticketOf = id => tickets.find(one => one.id === id);

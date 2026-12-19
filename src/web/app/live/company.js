@@ -2,7 +2,7 @@
 // It follows the company's shared state, its tickets and its chats, and turns what Serve gives into that shape;
 // `revision` counts the changes, so what shows the company can draw again.
 import { ago, until, when } from '../../core/format.js';
-import { restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
+import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
 
 const bare = handle => handle ? handle.replace(/^@/, '') : null;
@@ -58,7 +58,7 @@ export function createLiveCompany({ client, name }) {
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
-  let people = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
+  let people = [], pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -91,11 +91,12 @@ export function createLiveCompany({ client, name }) {
       }
       return p.handle === me ? null : me;   // nobody is left out of the team: without a manager, they stand under the reader
     };
+    pools = s.org.filter(role => role.kind === 'worker').map(role => ({ id: role.slug, title: role.title, under: (role.reports_to && holder(role.reports_to)) || me }));
     people = active.map(p => {
       const model = p.model?.name ?? null;
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
-        rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)),
+        rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)), pool: p.positions.find(position => position.kind === 'worker')?.slug ?? null,
         state: p.kind === 'human' ? 'human' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
@@ -184,7 +185,7 @@ export function createLiveCompany({ client, name }) {
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
-    get people() { return people; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
+    get people() { return people; }, get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
     revision, addressOfRef, ticketOf, pullOf,
@@ -200,6 +201,14 @@ export function createLiveCompany({ client, name }) {
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
+
+    /** Adds a named agent to a pool. Its handle is made from the name; Serve refuses one that is taken. */
+    async join(pool, name) {
+      const handle = handleFromName(name);
+      if (!handle) throw new Error('The name needs a letter or a digit to make a handle from.');
+      await client.api.staff.hire({ handle, name, kind: 'agent', position: pool });
+      await client.watch.state().refresh?.();
+    },
 
     /** The whole of one memory from an agent's context: { text, updated, by }. */
     async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, updated: ago(read.updated_at), by: bare(read.updated_by) }; },
