@@ -6,22 +6,20 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { webDir } from '../../tools/server-checkout.ts';
-import { freeNames } from './free-names.ts';
+import { freeNames, importedModules } from './free-names.ts';
 
 /** The language itself, plus the few utilities every JavaScript host provides that hold no page or network state. */
 const ALLOWED = new Set([
   'Array', 'Boolean', 'Date', 'Error', 'JSON', 'Map', 'Math', 'Number', 'Object', 'Promise', 'RegExp', 'Set', 'String', 'Symbol',
   'TypeError', 'Uint8Array', 'WeakMap', 'WeakRef', 'WeakSet', 'Infinity', 'NaN', 'undefined',
   'decodeURIComponent', 'encodeURIComponent', 'isNaN', 'parseFloat', 'parseInt',
-  'TextEncoder', 'URLSearchParams', 'structuredClone', 'clearTimeout', 'setTimeout',
+  'AbortController', 'TextEncoder', 'URLSearchParams', 'structuredClone', 'clearTimeout', 'setTimeout',
 ]);
 
 function problemsIn(name: string, source: string): string[] {
   const problems: string[] = [];
-  for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g)) {
-    const target = match[1];
+  for (const target of importedModules(source))
     if (!target.startsWith('./') || target.includes('..')) problems.push(`${name}: imports ${target} from outside the core`);
-  }
   if (name === 'browser.js') return problems;
   for (const used of freeNames(source)) if (!ALLOWED.has(used))
     problems.push(`${name}: uses the global "${used}"; take it as an argument instead`);
@@ -44,6 +42,9 @@ accepted('export const help = "Reload the window if the document is stale"; // f
 accepted('export const label = ref => `${ref} opens in this window`;');
 accepted('export const route = { location: "#/team", history: [] }; export const at = route.location;');
 assert.deepEqual(problemsIn('sample.js', 'import { el } from "../shell.js"; export const x = el;'), ['sample.js: imports ../shell.js from outside the core']);
+assert.deepEqual(problemsIn('sample.js', 'export * from "/assets/shell.js";'), ['sample.js: imports /assets/shell.js from outside the core']);
+assert.deepEqual(problemsIn('sample.js', 'export const load = name => import(name);'), ['sample.js: imports (computed) from outside the core']);
+accepted('export const route = "session-import"; export const text = [route, "from \'../shell.js\'"];');
 assert.deepEqual(problemsIn('browser.js', 'export const browser = { fetch: (...args) => globalThis.fetch(...args) };'), []);
 
 const core = join(webDir, 'core');

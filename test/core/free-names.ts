@@ -6,6 +6,22 @@ import { parse } from 'acorn';
 type Node = { type: string; [key: string]: any };
 type Scope = { names: Set<string>; parent: Scope | null; hoist: boolean };
 
+/** Every module a source imports or re-exports from. A dynamic import of anything but a literal is reported as "(computed)". */
+export function importedModules(source: string): string[] {
+  const found: string[] = [];
+  const walk = (node: any) => {
+    if (!node || typeof node.type !== 'string') return;
+    if ((node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ExportNamedDeclaration') && node.source) found.push(node.source.value);
+    if (node.type === 'ImportExpression') found.push(node.source.type === 'Literal' ? String(node.source.value) : '(computed)');
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'type') continue;
+      if (Array.isArray(value)) value.forEach(walk); else if (value && typeof value === 'object') walk(value);
+    }
+  };
+  walk(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  return found;
+}
+
 export function freeNames(source: string): string[] {
   const program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) as Node;
   const scopes = new Map<Node, Scope>();

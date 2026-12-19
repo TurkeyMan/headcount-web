@@ -1,0 +1,265 @@
+// Everything the client asks of one company on Serve, by name. A user interface calls these functions and
+// never writes a route or a tool name itself.
+//
+// Reads return the server's JSON. Changes go through the write journal, so an outcome that was never learned is
+// recorded for the person to check and is never sent twice. Every change takes a last `options` argument:
+// { recovery: the client route where the result can be checked, draft: the draft that stays locked meanwhile }.
+// Reads take an AbortSignal where a view may want to give up on them.
+import { acceptRoute, acceptTool, writeRefs } from './write-journal.js';
+
+/**
+ * The four ways a request reaches a company, built from a reader and a write journal.
+ * base: the company's API prefix, as given to the reader.
+ */
+export function createTransport({ reader, journal, base }) {
+  return {
+    /** A GET. */
+    read: (path, signal) => reader.get(path, signal),
+    /** A read the server takes as a POST. Nothing changes, so it is not journalled. */
+    ask: (path, body, signal) => reader.post(path, body, signal),
+    /** A read offered only as a tool. Not journalled. */
+    query: async (name, args = {}, signal) => {
+      const { response, json } = await reader.request('tool/' + name, { body: args, signal });
+      if (!response.ok || json?.ok !== true) throw new Error(json?.error || response.statusText);
+      return json.result;
+    },
+    /** A change made through a plain route. */
+    change: (path, body, { recovery, draft } = {}) => journal.send(base + path, body, path, acceptRoute, recovery, draft),
+    /** A change made through a tool; gives the tool's result. */
+    run: async (name, args = {}, { recovery, draft } = {}) =>
+      (await journal.send(base + 'tool/' + name, args, `${name} ${writeRefs(args)}`.trim(), acceptTool, recovery, draft)).result,
+  };
+}
+
+const enc = encodeURIComponent;
+/** A path with its query; empty, null and undefined values are left out, arrays repeat the name. */
+function withQuery(path, params) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params ?? {})) {
+    for (const one of Array.isArray(value) ? value : [value]) if (one !== undefined && one !== null && one !== '') query.append(name, String(one));
+  }
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+/** The folder owners the server keeps working folders for. */
+const FOLDER_OWNERS = { project: 'project', session: 'session', staff: 'staff', position: 'positions' };
+function folderPath(owner, id) {
+  if (!Object.hasOwn(FOLDER_OWNERS, owner)) throw new Error('Unknown folder owner: ' + owner);
+  return `${FOLDER_OWNERS[owner]}/${enc(id)}/workdirs`;
+}
+
+/** The named API over a transport (see createTransport). */
+export function createApi({ read, ask, query, change, run }) {
+  return {
+    /** The shared picture of the company: who is here, what they are doing, what waits on the person. */
+    state: signal => read('state', signal),
+    /** Display labels for references such as T-1 or kb:slug; at most 256 at a time. */
+    refLabels: (refs, signal) => read(withQuery('ref-labels', { refs: refs.join(',') }), signal),
+    settings: signal => read('settings', signal),
+
+    staff: {
+      get: (handle, signal) => read('staff/' + enc(handle), signal),
+      progress: (handle, signal) => read(`staff/${enc(handle)}/progress`, signal),
+      /** Recent activity, newest first; `before` is the `older` cursor of the page before. */
+      activity: (handle, { before } = {}, signal) => read(withQuery(`staff/${enc(handle)}/activity`, { before }), signal),
+      /** { handle, name, kind, position, account?, model?, effort?, persona? } */
+      hire: (person, options) => run('staff_hire', person, options),
+      /** { handle, name?, model?, account?, effort?, persona?, expertise? } */
+      update: (changes, options) => run('staff_set', changes, options),
+      pause: (handle, paused, { now } = {}, options) => run('staff_pause', { handle, paused, ...(now === undefined ? {} : { now }) }, options),
+      handOver: (handle, to, note, options) => run('staff_handover', { handle, to, ...(note ? { note } : {}) }, options),
+      retire: (handle, options) => run('staff_retire', { handle }, options),
+      /** Gives { files_failed, native_unresolved, tombstone }. */
+      delete: (handle, options) => run('staff_delete', { handle }, options),
+      /** { handle, position, until? } */
+      assignSeat: (seat, options) => run('seat_assign', seat, options),
+      removeSeat: (handle, position, options) => run('seat_assign', { handle, position, remove: true }, options),
+      /** { position, ticket?, brief?, model?, account?, effort? }; gives { worker }. */
+      spawnWorker: (request, options) => run('worker_spawn', request, options),
+    },
+
+    host: {
+      pause: (paused, options) => run('host_pause', { paused }, options),
+      stoppages: signal => read('stoppages', signal),
+    },
+
+    sessions: {
+      get: (id, signal) => read('session/' + enc(id), signal),
+      /** The session's own log, newest `tail` lines. */
+      log: (id, { tail = 400 } = {}, signal) => read(withQuery(`session/${enc(id)}/log`, { tail }), signal),
+      /** The provider's record of the session, newest `tail` entries. */
+      record: (id, { tail = 400 } = {}, signal) => read(withQuery(`session/${enc(id)}/record`, { tail }), signal),
+      input: (session, text, options) => run('session_input', { session, text }, options),
+      /** Stops the turn in progress; refused when the session has moved past `expectedTurns`. */
+      interrupt: (session, expectedTurns, options) => run('session_interrupt', { session, expected_turns: expectedTurns }, options),
+      /** { session, model?, account?, effort? } */
+      switchModel: (request, options) => run('session_switch', request, options),
+      cancelSwitch: (session, options) => run('session_switch', { session, cancel: true }, options),
+      /** As switchModel, but a fresh session continues from a handover note. */
+      handOver: (request, options) => run('session_handover', request, options),
+      /** effort null clears the override; `expected` is the { model, account } the choice was made for. */
+      setEffort: (session, effort, expected, options) => run('session_effort', { session, effort, expected }, options),
+    },
+
+    conversations: {
+      /**
+       * One conversation with its messages. `window` picks which: { aroundId, before, after } for the messages
+       * around one, { beforeId } for the page older than one, nothing for the latest.
+       */
+      get: (id, { aroundId, before, after, beforeId } = {}, signal) => read(withQuery('conversation/' + enc(id),
+        aroundId === undefined ? { before_id: beforeId } : { around_id: aroundId, before, after }), signal),
+      /** The person's conversations, a page at a time: { mode, query, status, cursor, limit }. */
+      page: (filter, signal) => read(withQuery('conversation-page', filter), signal),
+      /** Every conversation, for a company that has no paged index. */
+      all: signal => read('conversations', signal),
+      /** { conversation, message, images? } */
+      post: (message, options) => run('conv_post', message, options),
+      /** { members, message?, images?, title?, agenda?, tags? }; gives "Opened C-n". */
+      open: (conversation, options) => run('conv_open', conversation, options),
+      invite: (conversation, members, options) => run('conv_invite', { conversation, members }, options),
+      setTags: (conversation, tags, options) => run('conv_edit', { conversation, tags }, options),
+      conclude: (conversation, summary, options) => run('conv_conclude', { conversation, summary }, options),
+    },
+
+    attention: {
+      /** Requests waiting on the person and requests they made: { asked_of_you, asked_by_you }. */
+      decisions: signal => query('decision_list', {}, signal),
+      decision: (request, signal) => query('decision_get', { request }, signal),
+      /** { request, choice, answer?, expected_card }; refused when the card changed since it was shown. */
+      answer: (answer, options) => run('decision_answer', answer, options),
+      inbox: ({ collaborationsOnly = false } = {}, signal) => read(withQuery('inbox', { collaborations_only: collaborationsOnly ? 1 : undefined }), signal),
+      markInboxRead: options => change('inbox/read', {}, options),
+      markCollaborationsRead: (fromId, throughId, options) => change('inbox/read', { collaborations_only: true, from_id: fromId, through_id: throughId }, options),
+      /** { recipients, message, delivery, ticket? }; gives { recipients }. */
+      broadcast: (notice, options) => run('broadcast_notice', notice, options),
+    },
+
+    tickets: {
+      /** A page of tickets: { state: [...], tag: [...], project, cursor }. */
+      list: ({ state, tag, project, cursor } = {}, signal) => read(withQuery('tickets', { filters: 1, state, tag, project, cursor }), signal),
+      get: (id, signal) => read('ticket/' + enc(id), signal),
+      /** Gives text that starts with the new ticket's id. */
+      create: (ticket, options) => run('ticket_create', ticket, options),
+      /** { ticket, ...changed fields } */
+      update: (changes, options) => run('ticket_update', changes, options),
+      /** { on, kind, text, reason? } */
+      addItem: (item, options) => run('item_add', item, options),
+      /** { item, text?, state?, outcome?, reason? } */
+      setItem: (item, options) => run('item_set', item, options),
+      addCodeRef: (reference, options) => run('code_ref_add', reference, options),
+      updateCodeRef: (reference, options) => run('code_ref_update', reference, options),
+      removeCodeRef: (ticket, reference, version, options) => run('code_ref_remove', { ticket, reference, version }, options),
+    },
+
+    projects: {
+      list: signal => read('projects', signal),
+      /** Creates or changes a project: { slug, name?, lead?, status?, health?, now? }. */
+      define: (project, options) => run('project_define', project, options),
+    },
+
+    knowledge: {
+      /** One batch of a search: { query?, tags, types, continuation? }. Repeat with the continuation it gives until `complete`. */
+      search: (request, signal) => query('knowledge_query', request, signal),
+      read: (slug, signal) => query('kb_read', { slug }, signal),
+      history: (slug, signal) => query('kb_history', { slug }, signal),
+      /** { slug?, title, body, tags, note? }; gives { slug } as "kb:<slug>". */
+      write: (article, options) => run('kb_write', article, options),
+      archive: (slug, options) => run('kb_archive', { slug }, options),
+    },
+
+    memory: {
+      list: (scope, signal) => read(withQuery('memory', { scope }), signal),
+      get: (scope, key, signal) => read(withQuery('memory', { scope, key }), signal),
+      /** { scope, key, value, summary } */
+      set: (entry, options) => run('context_set', entry, options),
+      delete: (scope, key, options) => run('context_delete', { scope, key }, options),
+    },
+
+    roles: {
+      list: signal => read('positions', signal),
+      /** Creates or changes a role; the fields are the server's position fields. */
+      define: (position, options) => run('position_define', position, options),
+      clone: (source, slug, title, options) => run('position_clone', { source, slug, title }, options),
+      delete: (slug, expectedPositionId, options) => run('position_delete', { slug, expected_position_id: expectedPositionId }, options),
+    },
+
+    /** Working folders of a project, session, staff member or position. */
+    folders: {
+      get: (owner, id, signal) => read(folderPath(owner, id), signal),
+      /** `version` is the one read; the server refuses a stale one. */
+      set: (owner, id, folders, version, options) => change(folderPath(owner, id), { folders, version }, options),
+    },
+
+    accounts: {
+      list: signal => read('accounts', signal),
+      history: (name, signal) => read(`accounts/${enc(name)}/history`, signal),
+      usageHistory: signal => read('usage-history', signal),
+      modelOptions: signal => read('model-options', signal),
+      /** Asks the providers again; one account by name, or all of them. */
+      refresh: (name, options) => change('accounts/refresh', name === undefined ? {} : { name }, options),
+      /** { name, provider?, kind?, value?, default_model, note, plan?, plan_usd_month? } */
+      define: (account, options) => run('account_define', account, options),
+      delete: (name, options) => run('account_delete', { name }, options),
+    },
+
+    cost: {
+      /** scope: company, project, staff, ticket or session; window: 1h, 24h, 7d, 30d or all. */
+      burn: ({ scope, window, id }, signal) => read(withQuery('burn', { scope, window, id }), signal),
+    },
+
+    guidance: {
+      company: signal => read('company-guidance', signal),
+      setCompany: (name, text, options) => run('startup_guidance_set', { company: { name, text } }, options),
+      reviewCriteria: signal => read('review-criteria', signal),
+      setCompanyReviewCriteria: (criteria, options) => run('startup_guidance_set', { review_criteria: { company: criteria } }, options),
+      setProjectReviewCriteria: (slug, criteria, options) => run('startup_guidance_set', { review_criteria: { projects: [{ slug, criteria }] } }, options),
+    },
+
+    forge: {
+      accounts: signal => read('forge/accounts', signal),
+      project: (slug, signal) => read(`project/${enc(slug)}/forge`, signal),
+      prPolicy: (project, signal) => read(withQuery('pr-policy', { project }), signal),
+      /** { project?, behind_limit } */
+      setPrPolicy: (policy, options) => run('pr_policy_set', policy, options),
+      /** Starts a GitHub App connection; gives { url, attempt } for the person's browser. */
+      beginConnect: (request, options) => change('forge/connect/begin', request, options),
+      finishConnect: (attempt, options) => change('forge/connect/finish', { attempt }, options),
+      /** { token, label, account_id?, expected_generation? } */
+      connectToken: (request, options) => change('forge/token/connect', request, options),
+      setTokenAccess: (accountId, expectedGeneration, access, options) =>
+        change('forge/token/access', { account_id: accountId, expected_generation: expectedGeneration, access }, options),
+      refreshToken: (accountId, expectedGeneration, options) =>
+        change('forge/token/refresh', { account_id: accountId, expected_generation: expectedGeneration }, options),
+      disconnectToken: (accountId, expectedGeneration, options) =>
+        change('forge/token/disconnect', { account_id: accountId, expected_generation: expectedGeneration }, options),
+      clearConnection: (accountId, expectedGeneration, options) =>
+        run('forge_connection_clear', { account_id: accountId, expected_generation: expectedGeneration }, options),
+      /** Links a repository to a project, or unlinks it with base null: { project, account_id, repository_id, base, access? }. */
+      setProjectRepository: (link, options) => run('forge_project_repository_set', link, options),
+      /** { project, gate } or { account_id, repository, checks } */
+      setCiPolicy: (policy, options) => run('forge_ci_policy_set', policy, options),
+    },
+
+    sessionImport: {
+      accounts: signal => read('session-import/accounts', signal),
+      list: (account, { q } = {}, signal) => read(withQuery('session-import/list', { account, q }), signal),
+      /** { account, cwd, position, scope? } */
+      memories: (request, signal) => ask('session-import/memories', request, signal),
+      /** Imports a provider session as a new worker; gives { worker, memories }. */
+      run: (request, options) => change('session-import', { ...request, confirmed: true }, options),
+    },
+
+    claudeMemories: {
+      folders: (account, project, signal) => ask('claude-memories/folders', { account, project }, signal),
+      preview: (account, folder, scope, signal) => ask('claude-memories/preview', { account, folder, scope }, signal),
+      import: (account, folder, scope, keys, options) => change('claude-memories/import', { account, folder, scope, keys }, options),
+    },
+
+    /** Paths of binary content, relative to the company's API prefix. Fetch them with the session; never put a credential in a URL. */
+    files: {
+      attachment: id => 'attachment/' + enc(id),
+      commandLog: id => `command-result/${enc(id)}/log`,
+      commandScreenshot: id => `command-result/${enc(id)}/screenshot`,
+    },
+  };
+}

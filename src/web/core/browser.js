@@ -8,6 +8,14 @@ export const browser = {
     setItem: (key, value) => globalThis.localStorage.setItem(key, value),
     removeItem: key => globalThis.localStorage.removeItem(key),
   },
+  // Kept for this window only; used for a sign-in the person did not ask to be remembered.
+  windowStorage: {
+    getItem: key => globalThis.sessionStorage.getItem(key),
+    setItem: (key, value) => globalThis.sessionStorage.setItem(key, value),
+    removeItem: key => globalThis.sessionStorage.removeItem(key),
+  },
+  // Runs one holder of a name at a time across every window of this client. Absent where the browser cannot arrange it.
+  lock: globalThis.navigator?.locks ? (name, run) => globalThis.navigator.locks.request(name, run) : undefined,
   newId: () => globalThis.crypto.randomUUID(),
   sha256: bytes => globalThis.crypto.subtle.digest('SHA-256', bytes),
   releaseUrl: url => globalThis.URL?.revokeObjectURL(url),

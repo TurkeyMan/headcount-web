@@ -1,15 +1,55 @@
 # Headcount Web Client
 
-Headcount Web Client is the browser interface for [Headcount Serve](https://github.com/TurkeyMan/headcount). Serve hosts the static client and provides the API on the same origin.
+Headcount Web Client is the browser interface for [Headcount Serve](https://github.com/TurkeyMan/headcount). It is a folder of static files with no build step, and it talks to Serve only through Serve's API.
 
-Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL in your browser. The client needs no build step.
+## Hosting
+
+**Serve hosts the client.** Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL in your browser. This serves the current interface.
+
+**Any file server hosts the client.** Serve `src/web` with any static file server and open `/app/`, for example:
+
+```sh
+python -m http.server 8080 --bind 127.0.0.1 --directory src/web
+```
+
+Then open `http://127.0.0.1:8080/app/` and enter the Serve's address. The Serve must list the page's exact origin in `HARNESS_ALLOWED_ORIGINS` (here `http://127.0.0.1:8080`). `app/` is the start of the next interface: today it connects, signs in, chooses a company and shows the team live, using only the core.
 
 ## Layout
 
 The client has two halves under `src/web`.
 
 - `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, drafts, local memory, formatting, routes, the words for member states, and the models behind views such as ticket filters, knowledge search, references and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
-- Everything else under `src/web` is the user interface. It imports the core; the core never imports it.
+- `app/` is the entry of the client when it is hosted on its own. It loads the core by relative path.
+- Everything else under `src/web` is the current user interface, hosted by Serve. It imports the core; the core never imports it.
+
+## Using the core from a user interface
+
+A user interface needs three things from the core and nothing else from the server.
+
+```js
+import { browser } from '../core/browser.js';
+import { createSession } from '../core/session.js';
+import { createCompanyClient } from '../core/client.js';
+
+// 1. A session with one Serve. origin is '' when Serve hosts the page.
+const session = createSession({ fetch: browser.fetch, origin: 'https://serve.example', lock: browser.lock, newId: browser.newId,
+  stores: { session: browser.windowStorage, remembered: browser.storage } });
+await session.status();                                  // { bootstrapped, remember_allowed }
+await session.signIn({ login, password, remember });     // throws SignInFailed
+
+// 2. A client for one company.
+const client = await createCompanyClient({ session, company: 'acme', storage: browser.storage, newId: browser.newId });
+
+// 3. Ask by name, change by name, and subscribe to what is shown.
+const ticket = await client.api.tickets.get('T-12');
+await client.api.conversations.post({ conversation: 'C-5', message: 'On it' }, { recovery: '#/conversations/C-5' });
+const stop = client.watch.state().subscribe(state => draw(state.value, state.error));
+```
+
+- `core/session.js` signs in by cookie when Serve hosts the page and by token otherwise, renews a remembered sign-in, and never puts a credential in a URL. A session object belongs to one sign-in: when another person signs in on the same device it is signed out, and never continues as them. Where the browser cannot coordinate windows (`session.canRemember` is false) nothing is remembered.
+- `core/api.js` names every request. Reads return the server's JSON. Changes go through the write journal (`client.journal`), which records each change before it is sent and never sends one twice; `client.journal.unresolved()` lists the changes whose outcome was never learned, for the person to check.
+- `core/live.js` keeps shown values current. Views of the same thing share one value and one read; nothing is read while nobody watches or after `client.live.pause()`; a change made through the client refreshes what is watched at once.
+- Binary content such as attachments is fetched with `client.fetchFile(client.api.files.attachment(id))` and shown from the response, because a credential must not appear in a URL.
 
 ## Local tests
 
