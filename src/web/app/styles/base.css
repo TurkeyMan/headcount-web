@@ -1,0 +1,93 @@
+/* The page itself and the small parts every screen shares. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: var(--text)/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-small); }
+::selection { background: var(--accent-soft); }
+
+/* Scrolling areas keep a thin, quiet bar. */
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A square button that holds one icon. */
+.icon-button { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-small); color: var(--ink-2); }
+.icon-button:hover { background: var(--hover); color: var(--ink); }
+.icon-button:active { background: var(--pressed); }
+.icon-button:disabled { opacity: .35; cursor: default; background: none; }
+
+.button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.button:hover { background: var(--hover); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.button.primary:hover { filter: brightness(1.06); }
+
+.field { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.field::placeholder { color: var(--ink-3); }
+
+/* A reference to a thing, such as T-425 or @riley. A click goes there; a middle-click opens it beside. */
+.ref { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 20px; border-radius: var(--radius-small); background: var(--hover); color: var(--ink); font-size: var(--text-small); font-weight: 500; white-space: nowrap; vertical-align: baseline; cursor: pointer; }
+.ref:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* A person's mark: their initial on a quiet disc, with their state as a dot. */
+.avatar { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--pressed); color: var(--ink-2); font-size: var(--text-tiny); font-weight: 600; }
+.avatar.large { width: 32px; height: 32px; font-size: var(--text); }
+/* Cache warmth: green warm, red cold, amber unsure, hollow when not known. */
+.avatar .warmth-dot { position: absolute; right: -2px; bottom: -2px; box-shadow: 0 0 0 2px var(--panel); }
+.warmth-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; }
+.warmth-dot.warm { background: var(--working); }
+.warmth-dot.unsure { background: var(--waiting); }
+.warmth-dot.cold { background: var(--failed); }
+.warmth-dot.unknown { background: var(--panel); border: 1.5px solid var(--idle); }
+
+/* A count of things not yet seen. */
+.count { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; background: var(--accent); color: var(--accent-ink); font-size: var(--text-tiny); font-weight: 700; }
+.count.quiet { background: var(--pressed); color: var(--ink-2); }
+
+.pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--radius); background: var(--hover); color: var(--ink-2); font-size: var(--text-small); white-space: nowrap; }
+.pill.working { background: color-mix(in srgb, var(--working) 14%, transparent); color: var(--working); }
+.pill.waiting { background: var(--waiting-soft); color: var(--waiting); }
+.pill.failed { background: var(--failed-soft); color: var(--failed); }
+
+/* What an agent runs on, read at a glance: the colour is the maker, the sign is the model, the fill from the bottom is the effort. */
+.model-badge { --model: var(--ink-3); position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1px solid var(--model); color: var(--model); vertical-align: middle;
+  background: linear-gradient(to top, color-mix(in srgb, var(--model) 30%, transparent) var(--effort), transparent 0); }
+.model-badge.effort-1 { --effort: 25%; } .model-badge.effort-2 { --effort: 50%; } .model-badge.effort-3 { --effort: 75%; } .model-badge.effort-4 { --effort: 100%; }
+.model-badge .icon { width: 14px; height: 14px; stroke-width: 1.5; }
+.model-badge.old { border-style: dashed; }
+/* In the middle of a turn the badge pulses: a ring leaves it and its colour deepens. Without motion it keeps a steady ring. */
+.model-badge.working { animation: badge-working 1.6s ease-out infinite; }
+@keyframes badge-working {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--model) 70%, transparent); background-color: color-mix(in srgb, var(--model) 30%, transparent); }
+  70% { box-shadow: 0 0 0 5px transparent; background-color: transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .model-badge.working { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--model) 45%, transparent); } }
+button.count { border: 0; cursor: pointer; font-family: inherit; }
+button.count:hover, button.count:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.model-badge.near-limit::after, .model-badge.at-limit::after { content: ""; position: absolute; top: -3px; right: -3px; width: 6px; height: 6px; background: var(--waiting); outline: 1px solid var(--panel); }
+.model-badge.at-limit::after { background: var(--failed); }
+
+button.pill.choice { gap: 6px; padding-right: 4px; cursor: pointer; color: var(--ink); font-weight: 600; }
+button.pill.choice { border: 1px solid var(--line-strong); background: var(--raised); }
+button.pill.choice:hover { background: var(--selected); color: var(--selected-ink); }
+button.pill.choice .icon { width: 14px; height: 14px; }
+button.pill.choice .account { color: var(--ink-3); font-weight: 400; }
+button.pill.choice:hover .account { color: inherit; }
+
+kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--radius-small); background: var(--surface); color: var(--ink-2); font: var(--text-tiny)/16px var(--font); text-align: center; }
+
+.quiet { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* A grey bar standing in for detail that is not built yet. */
+.skeleton { display: block; height: 8px; background: var(--pressed); }
+.skeleton + .skeleton { margin-top: 8px; }
+.placeholder-note { color: var(--ink-3); font-size: var(--text-small); font-style: italic; }
+#app { height: 100%; }

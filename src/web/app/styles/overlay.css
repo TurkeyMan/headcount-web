@@ -1,0 +1,62 @@
+/* Things shown over the workspace: settings and the command palette. Closing one returns to the exact workspace. */
+.overlay { position: fixed; inset: 0; z-index: 100; display: grid; background: var(--scrim); animation: overlay-in var(--quick) ease-out; }
+@keyframes overlay-in { from { opacity: 0; } }
+.overlay > .window { border: 1px solid var(--line-strong); border-radius: var(--radius-large); background: var(--surface); box-shadow: var(--shadow-overlay); overflow: hidden; }
+
+/* Settings: a window of its own with its categories on the left. */
+.settings { place-self: center; display: grid; grid-template-columns: 230px minmax(0, 1fr); width: min(1040px, 94vw); height: min(720px, 88vh); }
+.settings nav { padding: 12px 8px; background: var(--panel); border-right: 1px solid var(--line); }
+.settings nav h2 { padding: 4px 8px 10px; font-size: var(--text-title); font-weight: 650; }
+.settings nav .row[aria-current="true"] { background: var(--selected); color: var(--selected-ink); }
+.settings .pane { display: flex; flex-direction: column; min-height: 0; }
+.settings .pane-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); flex: none; }
+.settings .pane-head h3 { flex: 1; font-size: var(--text-title); font-weight: 650; }
+.settings .pane-body { flex: 1; padding: 20px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 24px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.setting:first-child { padding-top: 0; }
+.setting .label { font-weight: 600; }
+.setting .help { grid-column: 1; color: var(--ink-2); font-size: var(--text-small); }
+.setting .control { grid-column: 2; grid-row: 1 / span 2; }
+.setting .source { color: var(--ink-3); font-size: var(--text-small); }
+
+/* A small panel for a choice made in place. */
+.popover { position: fixed; z-index: 70; border: 1px solid var(--line-strong); border-radius: var(--radius-large); background: var(--raised); box-shadow: var(--shadow-overlay); }
+.model-picker { display: grid; gap: 8px; width: 310px; padding: 8px; }
+.model-picker header { display: grid; }
+.model-picker header span { font-size: var(--text-small); }
+.model-picker .accounts { display: grid; max-height: 52vh; border: 1px solid var(--line); }
+.model-picker .account + .account { border-top: 1px solid var(--line); }
+.model-picker summary { display: flex; align-items: baseline; gap: 8px; height: 26px; padding: 0 8px; background: var(--panel); cursor: pointer; }
+.model-picker summary .name { flex: 1; font-weight: 700; }
+.model-picker .limit { color: var(--ink-3); font-size: var(--text-small); }
+.model-picker .limit.waiting { color: var(--waiting); }
+.model-picker .limit.failed { color: var(--failed); font-weight: 700; }
+.model-picker .option { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; text-align: left; }
+.model-picker .option:hover { background: var(--hover); }
+.model-picker .option .name { flex: 1; font-weight: 600; }
+.model-picker .option .faint { font-size: var(--text-small); }
+.model-picker .option[aria-checked="true"] { background: var(--selected); color: var(--selected-ink); }
+.model-picker .option[aria-checked="true"] .faint { color: inherit; opacity: .7; }
+.model-picker .option[aria-checked="true"] .model-badge { background-color: var(--surface); }
+.model-picker .older { width: 100%; height: 24px; padding: 0 8px; color: var(--ink-3); font-size: var(--text-small); text-align: left; }
+.model-picker .older:hover { color: var(--ink); text-decoration: underline; }
+.model-picker .group-title { color: var(--ink-3); font-size: var(--text-tiny); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.model-picker .effort { display: grid; gap: 3px; }
+.model-picker .effort .segments { display: grid; grid-template-columns: repeat(4, 1fr); }
+.model-picker .effort .segments button { text-transform: capitalize; }
+/* The default effort carries a mark under its name. */
+.model-picker .effort .segments button.usual { box-shadow: inset 0 -3px 0 var(--accent); }
+.model-picker .effort-note { color: var(--ink-3); font-size: var(--text-small); }
+.model-picker .how { display: grid; gap: 4px; min-height: 18px; color: var(--ink-2); font-size: var(--text-small); }
+.model-picker .how .segments { display: grid; grid-template-columns: 1fr 1fr; }
+.model-picker footer { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Command palette: search and jump. */
+.palette { place-self: start center; width: min(620px, 92vw); margin-top: 12vh; }
+.palette .input { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+.palette input { flex: 1; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: var(--text-title); }
+.palette .results { max-height: 46vh; padding: 6px; }
+.palette .row[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); }
+.palette .row[aria-selected="true"] .trailing { color: inherit; }
+.palette .foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--text-small); }
+.palette .none { padding: 18px 14px; color: var(--ink-3); }

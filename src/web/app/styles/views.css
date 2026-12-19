@@ -1,0 +1,56 @@
+/* What a view looks like inside: a header that says what is true now, then the body. These are placeholders shaped like the real thing. */
+.view { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+.view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px var(--pad); border-bottom: 1px solid var(--line); flex: none; }
+.view-head .main { flex: 1 1 220px; min-width: 0; }
+.view-head h2 { font-size: var(--text-large); font-weight: 800; line-height: 1.2; }
+.view-head .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; color: var(--ink-2); font-size: var(--text-small); }
+.view-body { flex: 1; padding: var(--pad); }
+.view-body > * + * { margin-top: 10px; }
+
+/* Switching between the faces of one thing, in place. */
+.segments { display: inline-flex; border: 1px solid var(--line-strong); flex: none; }
+.segments button { height: 22px; padding: 0 10px; color: var(--ink-2); font-size: var(--text-small); }
+.segments button + button { border-left: 1px solid var(--line-strong); }
+.segments button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
+
+/* What an agent has just done: one line above the chat, unfolding to the last few. */
+.activity { flex: none; border-bottom: 1px solid var(--line); background: var(--panel); font-size: var(--text-small); }
+.activity summary { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 var(--pad); cursor: pointer; list-style: none; }
+.activity summary::-webkit-details-marker { display: none; }
+.activity summary .activity-line { flex: 1; min-width: 0; padding: 0; }
+.activity[open] summary .faint { visibility: hidden; }
+.activity-line { display: flex; gap: 8px; padding: 2px var(--pad) 2px calc(var(--pad) + 16px); color: var(--ink-2); }
+.activity-line time { flex: none; color: var(--ink-3); font: var(--text-tiny)/1.6 var(--font-mono); }
+.activity[open] { padding-bottom: 4px; }
+.prompt-part { border-top: 1px solid var(--line); padding: 5px 0; }
+.prompt-part summary { cursor: pointer; font-weight: 600; }
+.prompt-part[open] summary { margin-bottom: 8px; }
+.fact-grid dd { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Chat. */
+.messages { display: flex; flex-direction: column; gap: 14px; }
+.message { display: flex; gap: 10px; }
+.message .who { display: flex; align-items: baseline; gap: 8px; }
+.message .who b { font-weight: 650; }
+.message .who time { color: var(--ink-3); font-size: var(--text-small); }
+.message p { margin-top: 2px; line-height: 1.5; }
+.composer { padding: 6px var(--pad); border-top: 1px solid var(--line-strong); background: var(--raised); flex: none; }
+.composer textarea { display: block; width: 100%; min-height: 40px; border: 0; outline: 0; resize: none; background: none; }
+.composer .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; color: var(--ink-3); font-size: var(--text-small); }
+
+/* Ticket and decision. */
+.now-line { padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--hover); }
+.now-line b { display: block; margin-bottom: 2px; color: var(--ink-3); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }
+.fact-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; }
+.fact-grid dt { color: var(--ink-3); }
+.fact-grid dd { margin: 0; }
+.fold { border-top: 1px solid var(--line); padding-top: 8px; }
+.fold summary { cursor: pointer; font-weight: 650; }
+.fold[open] summary { margin-bottom: 12px; }
+.choices { display: grid; gap: 8px; }
+.choices .button { height: auto; min-height: 34px; padding: 7px 12px; text-align: left; }
+
+/* Article. */
+.article { max-width: 68ch; }
+.article h3 { margin-top: 20px; font-size: var(--text-title); }
+.article p { margin-top: 10px; line-height: 1.6; }

@@ -51,6 +51,17 @@ const stop = client.watch.state().subscribe(state => draw(state.value, state.err
 - `core/live.js` keeps shown values current. Views of the same thing share one value and one read; nothing is read while nobody watches or after `client.live.pause()`; a change made through the client refreshes what is watched at once.
 - Binary content such as attachments is fetched with `client.fetchFile(client.api.files.attachment(id))` and shown from the response, because a credential must not appear in a URL.
 
+## The new interface
+
+The interface that replaces the current page is growing under `src/web/app`. For now it is a frame on a made-up company, to judge how it feels: open `app/sample.html` from any file server, for example `python -m http.server 8080 -d src/web` and then `http://localhost:8080/app/sample.html`. Nothing in it reaches a server.
+
+- `core/workspace-layout.js` is the workspace without drawing: columns, each one stack of tabs or two, and every way a view can be opened, moved and closed. The interface only draws a layout and asks for the next one.
+- `app/shell` is the frame: the rail of modes, the navigator, search and settings.
+- `app/workspace` draws the layout and handles dragging, resizing and the shared behaviour of anything that names an address (a click goes there, a middle-click or Ctrl+click opens it beside).
+- `app/views` holds one file per kind of thing shown.
+- `app/ui` holds the small parts everything else is made of, and `app/styles/tokens.css` names every colour and size once.
+- `app/sample` is the made-up company and the entry that starts the frame on it.
+
 ## Local tests
 
 Use Node.js 24. Install dependencies in both the web checkout and a separate Headcount server checkout. CI pins the server revision in `.github/workflows/ci.yml`.

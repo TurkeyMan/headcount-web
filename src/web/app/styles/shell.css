@@ -1,0 +1,93 @@
+/* The frame: rail, navigator, workspace. */
+.shell { display: grid; grid-template-columns: var(--rail) var(--navigator) minmax(0, 1fr); height: 100%; }
+
+/* Rail: the modes of the navigator, and the way to settings. */
+.rail { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; background: var(--rail-ground); color: var(--rail-ink); }
+/* The company's mark, over the stripes of the palette. */
+.rail .company-mark { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 6px; padding-bottom: 6px; color: var(--rail-ink-strong); font-weight: 800; font-size: var(--text-title);
+  background: linear-gradient(var(--stripe-1) 0 25%, var(--stripe-2) 0 50%, var(--stripe-3) 0 75%, var(--stripe-4) 0) bottom / 100% 8px no-repeat; }
+.rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 38px; color: var(--rail-ink); }
+.rail-button .icon { width: 18px; height: 18px; stroke-width: 1.5; }
+.rail-button:hover { background: var(--rail-hover); color: var(--rail-ink-strong); }
+.rail-button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+.rail-button .count { position: absolute; top: 2px; right: 3px; }
+.rail .spacer { flex: 1; }
+
+/* Navigator: what can be opened. */
+.navigator { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line-strong); }
+.navigator-head { display: flex; align-items: center; gap: var(--gap); height: var(--bar); padding: 0 8px; border-bottom: 1px solid var(--line-strong); flex: none; }
+.navigator-head h1 { flex: 1; font-size: var(--text); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.navigator-body { flex: 1; padding: 0 0 6px; }
+
+.section-title { display: flex; align-items: center; gap: 6px; height: 22px; margin-top: 4px; padding: 0 8px; color: var(--ink-3); font-size: var(--text-tiny); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.section-title .count { margin-left: auto; }
+
+/* One row for one thing. The same shape everywhere in the navigator. */
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--row); padding: 2px 8px; text-align: left; cursor: pointer; user-select: none; }
+.row:hover { background: var(--hover); }
+.row.open { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+.row .title { font-weight: 550; }
+/* The menu button takes no room until the row is pointed at. */
+.row .more { display: none; width: 18px; height: 18px; }
+.row:hover .more, .row:focus-within .more { display: inline-grid; }
+
+/* A person, in two lines: name, model and work in hand; then what they are doing. */
+.row.person { gap: 6px; }
+.row.person .title-line { display: flex; align-items: center; gap: 5px; }
+.row.person .title { font-weight: 700; }
+.row.person .in-hand { display: flex; gap: 3px; margin-left: auto; flex: none; }
+.row.person .in-hand .ref { height: 16px; padding: 0 4px; font-size: var(--text-tiny); }
+.row.person .more-in-hand, .row.person .folded-count { color: var(--ink-3); font-size: var(--text-tiny); }
+.row.person .doing { display: block; color: var(--ink-3); font-size: var(--text-small); }
+.row.person .doing.working { color: var(--working); }
+.row.person .doing.waiting { color: var(--waiting); font-weight: 600; }
+.row.person .doing.failed { color: var(--failed); font-weight: 600; }
+.fold-toggle { display: grid; place-items: center; width: 12px; height: 18px; flex: none; margin: 0 -2px 0 -4px; color: var(--ink-3); }
+.fold-toggle .icon { width: 12px; height: 12px; }
+button.fold-toggle:hover { color: var(--ink); }
+.row.role-row { width: 100%; height: 22px; color: var(--ink-2); font-size: var(--text-small); font-weight: 650; text-align: left; }
+.row.role-row .count { margin-left: auto; background: none; color: var(--ink-2); font-weight: 400; }
+.row .id { flex: none; color: var(--ink-3); font: var(--text-tiny) var(--font-mono); }
+.row .status { font-size: var(--text-tiny); }
+.row .status.in-progress { color: var(--working); }
+.row .status.blocked { color: var(--failed); font-weight: 700; }
+.row .status.review { color: var(--waiting); }
+.row .main { flex: 1; min-width: 0; }
+.row .title { display: block; }
+.row .detail { display: block; color: var(--ink-3); font-size: var(--text-small); }
+.row .trailing { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--text-small); flex: none; }
+.row.tall { align-items: flex-start; padding: 3px 8px; }
+.row.tall .avatar { margin-top: 1px; }
+.row .kind { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--ink-2); }
+.row .kind.decision, .row .kind.help { background: var(--waiting-soft); color: var(--waiting); }
+.row .kind.failure { background: var(--failed-soft); color: var(--failed); }
+.row .kind.chat { background: var(--accent-soft); color: var(--accent); }
+.tree-indent { width: 10px; flex: none; }
+
+/* Attention is always present: a strip above every mode. */
+.attention-strip { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--waiting-soft); color: var(--ink); text-align: left; flex: none; }
+.attention-strip:hover { filter: brightness(.97); }
+.attention-strip .icon { color: var(--waiting); }
+.attention-strip .main { flex: 1; min-width: 0; font-size: var(--text-small); }
+
+.filters { display: flex; padding: 4px 8px; }
+.filter { flex: 1; height: 20px; padding: 0 4px; border: 1px solid var(--line-strong); margin-right: -1px; color: var(--ink-2); font-size: var(--text-tiny); white-space: nowrap; }
+.filter .n { opacity: .65; }
+.filter[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
+
+/* Usage limits: always at the foot of the navigator. */
+.limits { display: grid; gap: 0; max-height: 36vh; overflow: auto; padding: 4px 8px; border-top: 1px solid var(--line-strong); background: var(--surface); text-align: left; flex: none; }
+.limits:hover { background: var(--raised); }
+.limits .account { display: grid; gap: 2px; padding: 2px 0 3px; }
+.limits .account-name { font-size: var(--text-tiny); font-weight: 800; }
+/* One limit: its name, an unbroken bar, its figure. The marker on the bar is how far through the period it is. */
+.meter { display: grid; grid-template-columns: 46px 1fr 30px; align-items: center; gap: 6px; color: var(--ink-3); font-size: 10px; }
+.meter .track { position: relative; height: 8px; background: var(--pressed); }
+.meter .fill { display: block; height: 100%; background: var(--working); }
+.meter.waiting .fill { background: var(--waiting); }
+.meter.failed .fill { background: var(--failed); }
+.meter .cursor { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.meter .value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink-2); }
+.meter.failed .value { color: var(--failed); }
+
+.sample-flag { padding: 3px 8px; border-top: 1px dashed var(--line); color: var(--ink-3); font-size: var(--text-tiny); flex: none; }
