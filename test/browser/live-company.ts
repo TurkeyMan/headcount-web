@@ -350,6 +350,24 @@ try {
   await nav('Model accounts').click();
   await settings.locator('.item-list .row', { hasText: 'anthropic' }).click();
   await settings.getByText('Signs in with').waitFor();
+  // What belongs to the person and to the server: a token is shown once when made and revoked after; the browser in use is listed.
+  await nav('Access tokens').click();
+  await settings.getByRole('button', { name: 'New token' }).click();
+  await settings.locator('.add-form').getByLabel('Name').fill('Fixture script');
+  await settings.locator('.add-form').getByRole('button', { name: 'New token' }).click();
+  assert.match(await settings.locator('.setting[data-key="made"] .value').innerText(), /^hc_pat_/);
+  await settings.getByRole('button', { name: 'I have copied it' }).click();
+  await settings.locator('.setting[data-key="made"]').waitFor({ state: 'detached' });
+  assert.match(await settings.locator('.things tbody tr').innerText(), /Fixture script[\s\S]*read[\s\S]*hc_pat_/);
+  await settings.getByRole('button', { name: 'Revoke' }).click();
+  await settings.getByRole('button', { name: 'Revoke' }).click();
+  await settings.locator('.things').getByText('None.').waitFor();
+  await nav('Signed-in browsers').click();
+  await settings.locator('.things tbody tr', { hasText: '(this one)' }).waitFor();
+  await nav('Users').click();
+  await settings.locator('.things tbody tr', { hasText: account.login }).waitFor();
+  await nav('Company access').click();
+  await settings.locator('.things tbody tr', { hasText: 'Fixture Company' }).waitFor();
   await nav('How it was started').click();
   await settings.locator('.setting').first().waitFor();
   await shot('l5-live-settings');
