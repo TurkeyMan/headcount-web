@@ -10,6 +10,7 @@ import { registerCompany } from '#headcount/company-registration.ts';
 import { DB } from '#headcount/db.ts';
 import { Harness } from '#headcount/harness.ts';
 import { openWebCompanies } from '#headcount/web-companies.ts';
+import { recordsFor } from '#headcount/records.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
@@ -32,8 +33,10 @@ const ticket = h.createTicket({ by: operator.id, owner: 'operator', assignee: 'a
   items: [{ kind: 'scope', text: 'The form' }, { kind: 'scope', text: 'The errors' }, { kind: 'check', text: 'A browser test signs in' }] });
 h.updateTicket(ticket, operator.id, { status: 'in_progress', now: 'Building the form' });
 h.hire({ handle: 'bo', name: 'Bo', kind: 'human', position: 'builder' });
+h.definePosition({ slug: 'checker', title: 'Checker', reports_to: 'manager' });
+h.hire({ handle: 'cy', name: 'Cy', kind: 'human', position: 'checker' });
 // Three people, so it is a group and not the chat between two of them.
-h.kbWrite({ by: operator.id, title: 'How we sign in', tags: ['auth'], body: `# How we sign in\n\nOne page, two steps.\n\n## Steps\n\n- where is Serve\n- who are you, see T-${ticket}\n` });
+h.kbWrite({ by: operator.id, title: 'How we sign in', tags: ['auth'], body: `# How we sign in\n\nOne page, **two** steps, via \`auth/status\`.\n\n## Steps\n\n- where is Serve\n- who are you, see T-${ticket}\n\n| Step | Asks |\n|---|---|\n| one | the address |\n` });
 const talk = h.openConversation({ by: ada.id, title: 'Planning', members: ['operator', 'bo'], message: `The plan is on T-${ticket}.` });
 
 const allowedBefore = process.env.HARNESS_ALLOWED_ORIGINS;
@@ -65,6 +68,13 @@ try {
   await mode('Team');
   await row('Ada').waitFor();
   assert.match(await row('Ada').innerText(), /asleep/);
+  // Those who share a role stand together under its name; a role held by one has no heading.
+  assert.deepEqual(await page.locator('.navigator .role-row').allInnerTexts().then(all => all.map(one => one.replace(/\s+/g, ' ').trim())), ['Builder 2']);
+  await page.locator('.navigator .role-row').click();
+  assert.equal(await row('Ada').count(), 0);
+  await row('Cy').waitFor();
+  await page.locator('.navigator .role-row').click();
+  await row('Ada').waitFor();
   pass('the team shows the people of the company and what they are doing');
 
   // A ticket shows what Serve holds, and follows it.
@@ -101,9 +111,61 @@ try {
   const direct = page.locator('.view', { has: page.locator('.composer') });
   await direct.getByText('Nothing has been said here yet.').waitFor();
   await direct.getByLabel('Message').fill('How is it going?');
-  await direct.getByRole('button', { name: 'Send' }).click();
+  await direct.getByLabel('Message').press('Enter');
   await direct.locator('.message', { hasText: 'How is it going?' }).waitFor({ timeout: 15_000 });
-  pass('a first message to a person opens their chat');
+  pass('a first message to a person opens their chat, sent with Enter');
+
+  // A pasted picture waits in the tray, goes with the message and shows in it.
+  await direct.getByLabel('Message').evaluate(field => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'dot.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await direct.locator('.tray img').waitFor();
+  await direct.getByLabel('Message').fill('Line one');
+  await direct.getByLabel('Message').press('Shift+Enter');
+  await direct.getByLabel('Message').pressSequentially('line two');
+  await direct.getByLabel('Message').press('Enter');
+  const shown = direct.locator('.message .picture');
+  await shown.waitFor({ timeout: 15_000 });
+  await page.waitForFunction(() => (document.querySelector('.message .picture') as HTMLImageElement)?.naturalWidth === 1);
+  assert.match(await direct.locator('.message', { hasText: 'Line one' }).innerText(), /Line one\nline two/);
+  assert.equal(await direct.locator('.tray img').count(), 0);
+  // A picture opens on its own over the workspace, and Escape returns.
+  await shown.click();
+  await page.getByRole('dialog', { name: 'dot.png' }).getByText('1 × 1 · 100%').waitFor();
+  assert.equal(await page.getByRole('button', { name: '1:1' }).isDisabled(), true, 'a picture that fits is already at its true size');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'dot.png' }).waitFor({ state: 'detached' });
+  // One larger than the window is fitted, and goes to its true size and back.
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 3000, height: 2000 });
+    const dot = Object.assign(document.createElement('canvas'), { width: 2, height: 2 });
+    (await import(new URL('ui/picture-viewer.js', location.href).href)).showPicture([{ src: dot.toDataURL(), name: 'dot.png' }, { src: canvas.toDataURL(), name: 'wide.png' }], 1);
+  });
+  const viewer = page.getByRole('dialog', { name: 'wide.png' }), width = () => viewer.locator('img').evaluate(image => image.getBoundingClientRect().width);
+  await viewer.getByText(/3000 × 2000 · \d\d%/).waitFor();
+  assert.ok(await width() < 1400);
+  await viewer.getByRole('button', { name: '1:1' }).click();
+  await viewer.getByText('3000 × 2000 · 100%').waitFor();
+  assert.equal(await width(), 3000);
+  // At its true size the middle of the picture stays in the middle of the window.
+  const middle = await viewer.locator('.picture-stage').evaluate(stage => [stage.scrollLeft + stage.clientWidth / 2, stage.scrollTop + stage.clientHeight / 2]);
+  assert.ok(Math.abs(middle[0] - 1512) < 30 && Math.abs(middle[1] - 1012) < 30, String(middle));
+  await viewer.getByRole('button', { name: 'Fit' }).click();
+  assert.ok(await width() < 1400);
+  // The others of the same place are a step away, by button or arrow key.
+  await page.getByText('2 of 2').waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await page.getByRole('dialog', { name: 'dot.png' }).getByText('2 × 2 · 100%').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'The picture before' }).isVisible(), false);
+  await page.getByRole('button', { name: 'The picture after' }).click();
+  await viewer.getByText(/3000 × 2000/).waitFor();
+  await viewer.getByRole('button', { name: 'Close' }).click();
+  await viewer.waitFor({ state: 'detached' });
+  pass('a picture is looked at on its own, fitted or at its true size');
+  pass('a pasted picture is sent and shown; Shift+Enter breaks the line');
   await shot('l2-live-chat');
 
   // An article reads as a page, with its lists and references.
@@ -112,6 +174,9 @@ try {
   const article = page.locator('.article');
   await article.locator('li', { hasText: 'where is Serve' }).waitFor();
   assert.equal(await article.locator('.ref', { hasText: 'T-' + ticket }).count(), 1);
+  assert.equal(await article.locator('strong').innerText(), 'two');
+  assert.equal(await article.locator('p code').innerText(), 'auth/status');
+  assert.equal(await article.locator('td').first().innerText(), 'one');
   pass('an article reads as a page');
 
   // A decision asked of the reader shows in Attention with its choices, and answering it reaches Serve.
@@ -130,6 +195,31 @@ try {
   assert.match(JSON.stringify(h.db.all('SELECT * FROM requests')), /Banners get missed less\./, 'Serve has the answer');
   pass('a decision is answered from its view');
   await shot('l3-live-decision');
+
+  // An agent's session reads as what it was told and said, with the steps between folded.
+  const at = new Date().toISOString();
+  h.db.run(`INSERT INTO sessions (staff_id,status,runtime,sdk_session_id,created_at,updated_at) VALUES (?,?,?,?,?,?)`, ada.id, 'idle', 'gemini', 'fixture-record', at, at);
+  const sid = h.db.get<{ id: number }>('SELECT max(id) AS id FROM sessions')!.id;
+  recordsFor(h.context).appendGemini(sid, 'fixture-record', [
+    { role: 'user', kind: 'text', text: 'Build the form.' },
+    { role: 'assistant', kind: 'call', id: 'c1', name: 'read_file', input: 'src/form.js' }, { role: 'tool', kind: 'result', id: 'c1', name: 'read_file', output: 'the form source' },
+    { role: 'assistant', kind: 'call', id: 'c2', name: 'read_file', input: 'src/errors.js' }, { role: 'tool', kind: 'result', id: 'c2', name: 'read_file', output: 'the errors source' },
+    { role: 'assistant', kind: 'text', text: 'The form is built.\n\n- one field\n- one button' }]);
+  await mode('Team');
+  await row('Ada').click();
+  const agent = page.locator('.view', { has: page.locator('.composer') });
+  await agent.getByRole('button', { name: 'Session', exact: true }).click();
+  const session = agent.locator('.session');
+  await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
+  await session.locator('.told', { hasText: 'Build the form.' }).waitFor();
+  const steps = session.locator('details.steps');
+  assert.match(await steps.locator('> summary').innerText(), /2 steps\s*read_file ×2/);
+  assert.equal(await session.getByText('the errors source').count(), 0, 'steps stay folded until asked for');
+  await steps.locator('> summary').click();
+  await steps.locator('details.step > summary', { hasText: 'src/errors.js' }).click();
+  await session.getByText('the errors source').waitFor();
+  pass('a session reads as words, with its steps folded');
+  await shot('l4-live-session');
 
   // Someone joins and shows without a reload; signing out returns to the plain sign-in page.
   await mode('Team');

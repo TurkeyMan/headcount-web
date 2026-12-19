@@ -87,6 +87,9 @@ try {
   assert.match(await activity.locator('summary').innerText(), /Needs a decision: replay depth/);
   await activity.locator('summary').click();
   assert.equal(await activity.getByText('Ran the tests: 102 passed').isVisible(), true);
+  // However much there is, it takes no more than two fifths of the view and scrolls within that.
+  const tall = await activity.evaluate(node => [node.getBoundingClientRect().height / node.closest('.view')!.getBoundingClientRect().height, node.scrollHeight > node.clientHeight]);
+  assert.ok(tall[0] <= 0.41 && tall[1] === true, 'the activity is held to part of the view: ' + tall);
   await activity.locator('summary').click();
   await page.getByRole('button', { name: 'Context', exact: true }).click();
   assert.equal(await page.getByText('How it is prompted').isVisible(), true);

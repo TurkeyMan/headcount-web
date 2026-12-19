@@ -5,6 +5,10 @@ import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showModelPicker } from '../shell/model-picker.js';
 import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill } from '../ui/parts.js';
+import { showPicture } from '../ui/picture-viewer.js';
+import { keepPlace } from '../ui/scroll.js';
+import { prose } from '../ui/prose.js';
+import { sessionFace } from './session.js';
 
 /** What the agent has just done, newest first. One line shows; the rest unfold. */
 function activityStrip(source, life) {
@@ -47,43 +51,118 @@ function contextFace(person, sample, context) {
 export function chatView({ what, sample, life }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
   const personNow = () => what.person ? sample.people.find(p => p.handle === what.person.handle) ?? what.person : null;
-  const agent = what.person?.kind === 'agent', id = what.person ? '@' + what.person.handle : what.chat.id;
-  const talk = sample.watch.chat(id), context = agent ? sample.watch.context(what.person.handle) : null;
+  // Whether this is an agent is asked each time too: a view restored before the company has been read does not know yet.
+  const isAgent = () => personNow()?.kind === 'agent', id = what.person ? '@' + what.person.handle : what.chat.id;
+  const talk = sample.watch.chat(id);
+  let context = null;
+  const contextNow = () => {
+    if (!context) { context = sample.watch.context(what.person.handle); life.follow(context, () => { if (face === 'Context') show('Context'); }); }
+    return context;
+  };
   const speaker = handle => sample.people.find(p => p.handle === handle) ?? { name: handle, handle, kind: 'human' };
   const labelOf = reference => reference.startsWith('kb:') ? sample.describe(sample.addressOfRef(reference)).title : reference;
 
+  // A message's text, with each picture posted in it shown where its mark stands.
+  // Looking at one picture offers the others of the chat, in the order they were said.
+  const look = image => {
+    const all = [...messages.querySelectorAll('img.picture')].filter(one => one.src);
+    if (image.src) showPicture(all.map(one => ({ src: one.src, name: one.alt })), all.indexOf(image));
+  };
+  const picture = (id, name) => {
+    const image = el('img', { class: 'picture', alt: name, title: name + ' (click to look closer)', role: 'button', tabindex: '0', 
+      onclick: () => look(image), onkeydown: event => { if (event.key === 'Enter') look(image); } });
+    Promise.resolve(sample.picture(id)).then(url => { image.src = url; }, () => image.replaceWith(el('span', { class: 'faint' }, `[${name} could not be read]`)));
+    return image;
+  };
+  const worded = text => String(text).split(/\[image A-(\d+): ([^\]\n]*)\]\n?/).flatMap((part, index, parts) =>
+    index % 3 === 0 ? (part.trim() ? prose(part, sample.addressOfRef, labelOf) : []) : index % 3 === 1 ? [sample.picture ? picture(part, parts[index + 1]) : el('span', { class: 'faint' }, `[${parts[index + 1]}]`)] : []);
+
   const messages = el('div', { class: 'messages' });
   const body = el('div', { class: 'view-body scroll' }, messages);
-  let face = 'Chat';
-  const drawTalk = () => {
-    const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-    fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : null,
-      !talk.value ? (talk.error ? null : skeleton(60, 85, 45)) : talk.value.messages.length === 0 ? el('p', { class: 'quiet' }, 'Nothing has been said here yet.')
-        : talk.value.messages.map(message => { const from = speaker(message.from); return el('div', { class: 'message' }, avatar(from),
-          el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('p', {}, linked(message.text, sample.addressOfRef, labelOf)))); }));
-    // New messages keep the end in sight for someone reading the end.
-    if (atEnd && face === 'Chat') body.scrollTop = body.scrollHeight;
+  let face = 'Chat', session = null;
+  // The session is read only once its face is asked for.
+  const sessionNow = () => {
+    if (!session) { place.watch((session = sessionFace(sample.watch.session(what.person.handle), { addressOf: sample.addressOfRef, labelOf })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
+    return session;
   };
-  const faces = { Chat: () => messages, Session: () => skeleton(70, 92, 55, 84, 40), Context: () => contextFace(personNow(), sample, context.value) };
-  const show = name => { face = name; fill(body, faces[name]()); composer.hidden = name === 'Context'; if (name === 'Chat') drawTalk(); };
+  const drawSession = () => place.change(() => session.draw());
+  // The reader keeps their place (see ui/scroll.js). A message already drawn is kept as it is, so a picture in it is
+  // not read again; new ones are added and ones no longer in what Serve gives are dropped.
+  const place = keepPlace(body), drawn = new Map();
+  place.watch(messages);
+  life.until(place.stop);
+  const drawTalk = () => place.change(() => {
+    const list = talk.value?.messages ?? [];
+    if (!list.length) {
+      drawn.clear();
+      return fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : !talk.value ? skeleton(60, 85, 45) : el('p', { class: 'quiet' }, 'Nothing has been said here yet.'));
+    }
+    if (!drawn.size) fill(messages);
+    const keys = list.map((message, index) => String(message.id ?? index));
+    for (const [key, made] of drawn) if (!keys.includes(key)) { made.node.remove(); drawn.delete(key); }
+    list.forEach((message, index) => {
+      const key = keys[index], had = drawn.get(key);
+      if (had?.text === message.text) return void messages.append(had.node);   // in order, where it already stands
+      const from = speaker(message.from), node = el('div', { class: 'message', dataset: { key } }, avatar(from),
+        el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('div', { class: 'prose' }, worded(message.text))));
+      had?.node.remove();
+      messages.append(node);
+      drawn.set(key, { text: message.text, node });
+    });
+  });
+  const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value) };
+  const show = name => { face = name; fill(body, faces[name]()); composer.hidden = name === 'Context';
+    field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
+    note.textContent = name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line';
+    tray.hidden = name !== 'Chat' || !pictures.length;
+    if (name === 'Chat') drawTalk();
+    if (name === 'Session') session.draw();
+    if (name === 'Context') body.scrollTop = 0; else place.toEnd();
+  };
 
   // Writing. Where the company can send, the text goes and the field clears; a failure is said beside the button.
-  const field = el('textarea', { rows: '2', placeholder: 'Write to ' + what.title, 'aria-label': 'Message' });
-  const note = el('span', {}, 'Drafts stay with this chat');
+  // Enter sends and Shift+Enter breaks the line. Pictures pasted or dropped wait in a tray until sent.
+  const pictures = [], tray = el('div', { class: 'tray', hidden: '' });
+  const drawTray = () => { tray.hidden = !pictures.length; fill(tray, pictures.map(one => el('span', { class: 'waiting-picture' }, el('img', { src: one.data, alt: one.name }),
+    el('button', { 'aria-label': 'Remove ' + one.name, title: 'Remove', onclick: () => { pictures.splice(pictures.indexOf(one), 1); drawTray(); } }, '×')))); };
+  const take = files => {
+    const found = [...files].filter(file => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
+    for (const file of found) {
+      if (pictures.length >= 4) { note.textContent = 'A message takes four pictures at most'; break; }
+      if (file.size > 5 * 1024 * 1024) { note.textContent = `${file.name} is over 5 MB`; continue; }
+      const reader = new FileReader();
+      reader.onload = () => { if (pictures.length < 4) { pictures.push({ name: file.name || 'pasted.' + file.type.slice(6), data: reader.result }); drawTray(); } };
+      reader.readAsDataURL(file);
+    }
+    return found.length > 0;
+  };
+  const field = el('textarea', { rows: '2', placeholder: 'Write to ' + what.title, 'aria-label': 'Message',
+    onkeydown: event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } },
+    onpaste: event => { if (sample.picture && face === 'Chat' && take(event.clipboardData?.files ?? [])) event.preventDefault(); },
+    ondragover: event => { if (sample.picture && face === 'Chat' && event.dataTransfer?.types.includes('Files')) event.preventDefault(); },
+    ondrop: event => { if (sample.picture && face === 'Chat' && take(event.dataTransfer?.files ?? [])) event.preventDefault(); } });
+  const note = el('span', {}, 'Enter sends, Shift+Enter breaks the line');
   const send = el('button', { class: 'button primary', onclick: async () => {
     const text = field.value.trim();
-    if (!text || !sample.send) return;
+    const sending = face === 'Chat' ? pictures.map(({ name, data }) => ({ name, data })) : [];
+    const say = face === 'Session' ? sample.tell && (() => sample.tell(what.person.handle, text)) : sample.send && (() => sample.send(id, text, sending));
+    if (!text && !sending.length || !say || send.disabled) return;
     send.disabled = true;
-    try { await sample.send(id, text); field.value = ''; note.textContent = 'Sent'; }
+    try { await say(); field.value = ''; note.textContent = 'Sent'; if (sending.length) { pictures.length = 0; drawTray(); } }
     catch (error) { note.textContent = 'Not sent: ' + error.message; }
     send.disabled = false;
   } }, 'Send');
-  const composer = el('div', { class: 'composer' }, field, el('div', { class: 'foot' }, note, send));
+  const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, send));
 
   // The header: who, their state, and what they run on, with model and effort changed in place where the company offers it.
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
+  const heading = el('h2', { class: 'truncate' }, what.title);
+  const faceChoice = what.person ? segments(Object.keys(faces), show) : null, strip = el('div', { class: 'activity-place' });
   const drawHead = () => {
     const person = personNow();
+    if (person) heading.textContent = person.name;
+    if (faceChoice) faceChoice.hidden = !isAgent();
+    if (isAgent() && !strip.firstChild) strip.append(activityStrip(sample.watch.activity(what.person.handle), life));
     if (!person) return fill(facts, what.subtitle);
     fill(mark, avatar(person, { large: true, warmth: sample.warmthOf(person) }));
     const model = person.model ? sample.modelOf(person) : null;
@@ -100,13 +179,12 @@ export function chatView({ what, sample, life }) {
 
   life.follow(talk, drawTalk);
   life.follow(sample.revision, drawHead);
-  if (context) life.follow(context, () => { if (face === 'Context') show('Context'); });
   drawHead();
   drawTalk();
   return el('article', { class: 'view' },
     el('header', { class: 'view-head' }, what.person ? mark : null,
-      el('div', { class: 'main' }, el('h2', { class: 'truncate' }, what.title), facts),
-      agent ? segments(Object.keys(faces), show) : null),
-    agent ? activityStrip(sample.watch.activity(what.person.handle), life) : null,
+      el('div', { class: 'main' }, heading, facts),
+      faceChoice),
+    strip,
     body, composer);
 }

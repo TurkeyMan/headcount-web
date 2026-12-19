@@ -22,6 +22,9 @@ const WARMTH = { warm: 'warm', cold: 'cold', likely_warm: 'unsure', unknown: 'un
 const WINDOW_SHORT = { '5-hour': '5h', Weekly: 'wk', 'Weekly, Opus': 'wk Opus', 'Weekly, Sonnet': 'wk Sonnet' };
 const VERDICT = { pass: 'approved', changes_requested: 'changes' };
 
+/** How far the badge fills for an effort, on its scale of four. */
+const EFFORT_FILL = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
+
 /** A live value seen through `shape`: the same notices, the value turned into what a view draws. */
 function shaped(source, shape) {
   let from, made;
@@ -79,8 +82,10 @@ export function createLiveCompany({ client, name }) {
       const model = p.model?.name ?? null;
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
+        rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)),
         state: p.kind === 'human' ? 'human' : p.state, reportsTo: managerOf(p), unread: 0,
-        model, runtime: p.model?.runtime ?? null, account: null, effort: null, warmth: p.kind !== 'agent' ? null : WARMTH[p.warmth?.state] ?? 'none',
+        model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
+        warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
         doing: doing(p), tickets: p.ticket && p.live !== false ? [p.ticket] : [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     });
     decisions = s.decisions.map(d => ({ id: d.id, kind: d.kind === 'assistance' ? 'help' : 'decision', from: bare(d.from), ticket: d.ticket, chat: d.side_chat, question: d.question, choices: d.options,
@@ -148,7 +153,8 @@ export function createLiveCompany({ client, name }) {
     const person = await client.api.staff.get(handle, signal);
     return person.dm ? { ...await client.api.conversations.get(person.dm, {}, signal), id: person.dm } : { id: null, messages: [] };
   }, 2500);
-  const messagesOf = conversation => ({ messages: conversation.messages.map(message => ({ from: bare(message.author), when: when(message.at), text: message.body })) });
+  const pictureUrls = new Map();
+  const messagesOf = conversation => ({ messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body })) });
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
@@ -159,11 +165,13 @@ export function createLiveCompany({ client, name }) {
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },
 
-    /** What there is to draw of what a person runs on. Effort, account and limits are not known from the shared state. */
+    /** What there is to draw of what a person runs on. Effort and account are said where Serve gives them; `planned` is what a next session would use. */
     modelOf(person) {
       if (!person.model) return null;
       const lower = person.model.toLowerCase();
-      return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false, effort: 0, effortName: null, account: null, used: null };
+      return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false,
+        effort: EFFORT_FILL[person.effort] ?? 0, effortName: person.effort, account: person.account, planned: person.planned,
+        used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
     waitingFrom: handle => attention.filter(item => item.who === handle),
@@ -173,6 +181,11 @@ export function createLiveCompany({ client, name }) {
       chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
       article: slug => shaped(client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000),
         article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body })),
+      session: handle => shaped(client.watch.custom('session-of:' + handle, async signal => {
+        const person = await client.api.staff.get(handle, signal), row = person.sessions.find(one => one.id === person.active?.session) ?? person.sessions[0];
+        return row ? { row, record: await client.api.sessions.record(row.id, { tail: 300 }, signal) } : { row: null };
+      }, 2500), ({ row, record }) => row ? { id: row.id, status: row.status === 'running' ? 'working' : row.status, turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+        ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })) } : null),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       context: handle => shaped(client.watch.staff(handle), person => ({
         prompt: person.system_prompt ? [{ title: 'The whole prompt', note: 'as it was given for the current or last session', text: person.system_prompt }] : [],
@@ -181,11 +194,29 @@ export function createLiveCompany({ client, name }) {
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: project.name, key: memory.key, summary: memory.summary })))] })),
     },
 
-    /** Says `text` in a chat; `id` is a chat's id or "@handle". A first message to a person opens their chat. */
-    async send(id, text) {
-      if (!id.startsWith('@')) return client.api.conversations.post({ conversation: id, message: text });
+    /** Types `text` straight into an agent's live session. */
+    async tell(handle, text) {
+      const session = (await client.api.staff.get(handle)).active?.session;
+      if (!session) throw new Error('there is no live session to type into');
+      return client.api.sessions.input(session, text);
+    },
+
+    /** A picture posted in a message, by the number in its mark: a promise of an address an image can show. Read once and kept. */
+    picture(id) {
+      if (!pictureUrls.has(id)) pictureUrls.set(id, client.fetchFile(client.api.files.attachment('A-' + id)).then(async response => {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return URL.createObjectURL(await response.blob());
+      }));
+      pictureUrls.get(id).catch(() => pictureUrls.delete(id));
+      return pictureUrls.get(id);
+    },
+
+    /** Says `text` in a chat, with any pictures [{ name, data }]; `id` is a chat's id or "@handle". A first message to a person opens their chat. */
+    async send(id, text, images = []) {
+      const message = { message: text, ...(images.length ? { images } : {}) };
+      if (!id.startsWith('@')) return client.api.conversations.post({ conversation: id, ...message });
       const direct = directChat(id.slice(1)), known = direct.value?.id ?? (await client.api.staff.get(id.slice(1))).dm;
-      return known ? client.api.conversations.post({ conversation: known, message: text }) : client.api.conversations.open({ members: [id.slice(1)], message: text });
+      return known ? client.api.conversations.post({ conversation: known, ...message }) : client.api.conversations.open({ members: [id.slice(1)], ...message });
     },
 
     /** Answers a decision or a request for help: the choice by its place in the list, and a note. Serve refuses it if the request changed since it was read. */
@@ -217,5 +248,9 @@ export function createLiveCompany({ client, name }) {
       ...articles.map(article => ({ address: 'kb/' + article.slug, title: article.title, hint: article.tags.join(', '), group: 'Knowledge' })),
     ],
   };
-  return { company, stop: () => { for (const stop of stops.splice(0)) stop(); } };
+  return { company, stop: () => {
+    for (const stop of stops.splice(0)) stop();
+    for (const url of pictureUrls.values()) url.then(made => URL.revokeObjectURL(made), () => {});
+    pictureUrls.clear();
+  } };
 }
