@@ -144,6 +144,8 @@ export const accounts = [
   { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: '5 d' }] },
 ];
 
+export { ticketDetail } from './ticket-detail.js';
+
 export const tickets = [
   ...Array.from({ length: 30 }, (unused, i) => ({ id: 'T-' + (441 + i), title: ['Tighten', 'Document', 'Test', 'Rework', 'Speed up', 'Fix'][i % 6] + ' ' + ['the session picker', 'account rotation', 'the cost report', 'ticket filters', 'the review packet', 'forge sync', 'the inbox'][i % 7],
     status: ['in progress', 'open', 'review', 'open', 'blocked', 'done'][i % 6], assignee: i < 18 ? ['nora', 'felix', 'iris', 'otto', 'lena', 'hugo', 'mira', 'theo', 'zoe', 'ravi', 'elsa', 'jonas', 'kira', 'milo', 'tess', 'abel', 'vera', 'luca'][i] : null,

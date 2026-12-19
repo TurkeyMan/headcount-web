@@ -47,6 +47,69 @@
 .fold { border-top: 1px solid var(--line); padding-top: 8px; }
 .fold summary { cursor: pointer; font-weight: 650; }
 .fold[open] summary { margin-bottom: 12px; }
+
+/* Ticket: what is true now, tiles that sum up the rest, then sections that fold. A wide pane puts what it is tied to at the side. */
+.ticket .view-body { container-type: inline-size; }
+.ticket-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 20px; }
+.ticket-main > * + *, .ticket-side > * + * { margin-top: 10px; }
+@container (min-width: 760px) {
+  .ticket-columns { grid-template-columns: minmax(0, 1fr) 280px; }
+  .ticket-side { position: sticky; top: 0; align-self: start; padding-left: 20px; border-left: 1px solid var(--line); }
+  .ticket-side .fold:first-child { border-top: 0; padding-top: 0; }
+}
+.ticket .under { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: var(--text-small); }
+.priority { font-size: var(--text-tiny); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.priority.high { color: var(--waiting); } .priority.urgent { color: var(--failed); }
+.held-line { padding: 6px 8px; border-left: 3px solid var(--failed); background: var(--failed-soft); cursor: pointer; }
+.held-line b { display: block; margin-bottom: 2px; color: var(--failed); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.tile { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-top: 3px solid var(--line-strong); background: var(--panel); text-align: left; min-width: 0; }
+.tile:hover { background: var(--hover); }
+.tile.working { border-top-color: var(--working); } .tile.waiting { border-top-color: var(--waiting); } .tile.failed { border-top-color: var(--failed); }
+.tile-name { color: var(--ink-3); font-size: var(--text-tiny); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.tile-value { font-size: var(--text-title); font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-note { color: var(--ink-2); font-size: var(--text-tiny); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.waiting .tile-note { color: var(--waiting); } .tile.failed .tile-note { color: var(--failed); }
+.progress { display: block; height: 4px; background: var(--pressed); }
+.progress .fill { display: block; height: 100%; background: var(--ink-2); }
+.progress.complete .fill { background: var(--working); }
+.ticket .fold summary { display: flex; align-items: baseline; gap: 10px; }
+.ticket .fold summary::before { content: "+"; width: 8px; flex: none; color: var(--ink-3); font-family: var(--font-mono); }
+.ticket .fold[open] > summary::before { content: "−"; }
+.ticket .fold summary::-webkit-details-marker { display: none; }
+.ticket .fold summary { list-style: none; }
+.ticket .fold[open] > summary { margin-bottom: 8px; }
+.ticket .fold[open] > summary .digest { visibility: hidden; }
+.digest { flex: 1; color: var(--ink-3); font-size: var(--text-small); font-weight: 400; }
+.fold-body { padding-left: 18px; }
+.fold-body > * + * { margin-top: 8px; }
+.fold-body h3 { margin-top: 12px; color: var(--ink-3); font-size: var(--text-tiny); letter-spacing: .08em; text-transform: uppercase; }
+.fold-body p { max-width: 76ch; line-height: 1.5; }
+.ticket-side .fold-body { padding-left: 0; }
+.group-head { display: grid; grid-template-columns: max-content max-content 60px; align-items: center; gap: 8px; }
+.ticket .group-title { color: var(--ink-3); font-size: var(--text-tiny); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.item-group + .item-group { margin-top: 12px; }
+.items { list-style: none; margin: 4px 0 0; padding: 0; }
+.item { display: flex; gap: 8px; padding: 3px 0; }
+.item .mark { display: grid; place-items: center; width: 14px; height: 14px; flex: none; margin-top: 2px; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 800; line-height: 1; }
+.item.done .mark { border-color: var(--working); background: var(--working); color: var(--surface); }
+.item.struck .mark { color: var(--ink-3); }
+.item.struck .says { color: var(--ink-3); text-decoration: line-through; }
+.item-text { min-width: 0; }
+.item .says { display: block; }
+.item .outcome { display: block; color: var(--ink-2); font-size: var(--text-small); }
+.settled { margin-top: 4px; }
+.settled > summary { color: var(--ink-3); font-size: var(--text-small); font-weight: 400; cursor: pointer; }
+.round + .round { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.round-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.round p { margin-top: 4px; }
+.criteria { margin: 6px 0 0; }
+.criteria dt { font: var(--text-small) var(--font-mono); }
+.criteria dd { margin: 0 0 6px; color: var(--ink-2); font-size: var(--text-small); }
+.tied { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px; min-height: 24px; font-size: var(--text-small); }
+.ticket-side .group-title { margin-top: 8px; }
+.log-line { display: grid; grid-template-columns: 76px max-content minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 2px 0; font-size: var(--text-small); }
+.log-line time { color: var(--ink-3); }
 .choices { display: grid; gap: 8px; }
 .choices .button { height: auto; min-height: 34px; padding: 7px 12px; text-align: left; }
 
