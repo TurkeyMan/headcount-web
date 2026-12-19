@@ -2,6 +2,7 @@
 // shape). Each page reads what it shows when it is opened and saves through the same calls the rest of the app uses, so
 // what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
 import { stack } from '../shell/settings.js';
+import { byStrength } from './company.js';
 
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
 const sameAs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -9,6 +10,7 @@ const words = text => String(text ?? '').split(',').map(one => one.trim()).filte
 const criteriaField = (label, help) => ({ key: 'criteria', label, help, kind: 'list', max: 30, add: 'Add a criterion',
   columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] });
 const HEALTH = [{ value: 'green', label: 'On track' }, { value: 'amber', label: 'At risk' }, { value: 'red', label: 'In trouble' }];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile folder', api_key_env: 'a key in an environment variable' };
 
 /** client: the company client from the core. company: the company as the frame draws it, for who is in it. */
@@ -16,6 +18,13 @@ export function liveSettings(client, company) {
   const api = client.api;
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
   const person = {}, projectPolicy = {};
+  // Every model of every account in use, the strongest first, and any the role already names that is no longer offered.
+  const pairChoices = role => {
+    const offered = accounts.filter(account => !account.disabled).flatMap(account => (account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ id: model.id, value: account.id + '|' + model.id, label: `${model.name || model.id} on ${account.name}` })))
+      .sort((a, b) => byStrength(a, b));
+    const named = (role.worker_model_pairs ?? []).map(pair => ({ value: pair.account_id + '|' + pair.model, label: `${pair.model} on ${pair.account} (not offered now)` })).filter(one => !offered.some(other => other.value === one.value));
+    return [...offered, ...named];
+  };
   // What is being looked at in the stacked pages. A role belongs to a project or to the company as a whole.
   const chosen = { project: '', role: '', criteriaOf: '', criteriaOfRole: '' };
   const rolesIn = project => roles.filter(role => (role.project?.slug ?? '') === project);
@@ -38,9 +47,14 @@ export function liveSettings(client, company) {
       async load() { roles = listOf(await api.roles.list(), 'positions'); },
       items: { noun: 'role', list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
-          async load() { roles = listOf(await api.roles.list(), 'positions'); },
-          values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), description: role.description ?? '', role_prompt: role.role_prompt ?? '' }; },
-          save(values) { const role = roleOf(slug), before = this.values(); return api.roles.define({ slug, ...Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key]))), ...(role ? {} : { title: values.title }) }); },
+          // What a holder may run on is a choice of one model on one account, so the two are chosen together.
+          async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts)]); },
+          values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
+            runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off' }; },
+          save(values) {
+            const before = this.values(), { runs_on, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
+            return api.roles.define({ slug, ...rest, ...(runs_on ? { worker_model_pairs: runs_on.map(one => ({ account_id: Number(one.pair.split('|')[0]), model: one.pair.slice(one.pair.indexOf('|') + 1), ...(one.effort ? { effort: one.effort } : {}) })) } : {}) });
+          },
           sections: () => { const role = roleOf(slug); return [
             { fields: [
               { key: 'title', label: 'Title', kind: 'text' },
@@ -50,9 +64,12 @@ export function liveSettings(client, company) {
             { title: 'What it does', fields: [
               { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
               { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
-            { title: 'What its holders run on', about: 'Changed on the current page for now.', fields: [
-              { key: 'runsOn', label: 'Accounts and models', kind: 'info', value: role.worker_model_pairs?.length ? role.worker_model_pairs.map(pair => `${pair.model} on ${pair.account}${pair.effort ? ` (${pair.effort})` : ''}`).join(', ') : role.resolved?.model ? `${role.resolved.model} on ${role.resolved.account}` : 'Left to the account',
-                source: role.resolved?.model_source ?? null }] }]; } }) } },
+            { title: 'What its holders run on', about: 'A new session of this role starts on one of these that has room. With none listed, each account offers its usual model. A person\'s own choice, made from their badge, comes first.', fields: [
+              { key: 'runs_on', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', columns: [
+                { key: 'pair', label: 'Model, and the account it runs on', options: pairChoices(role) },
+                { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
+              { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
+                { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] }]; } }) } },
     { id: 'people', scope: 'Company', title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
