@@ -295,6 +295,21 @@ try {
   await shot('6-dark');
   pass('search and settings open over the workspace and close back to it');
 
+  // An agent's earlier session is read by choosing it in its Session face.
+  await mode('Team');
+  await row('Riley').click();
+  const talk = page.locator('.view', { has: page.locator('.composer') }).first();
+  await talk.getByRole('button', { name: 'Session', exact: true }).click();
+  await talk.getByLabel('Session').selectOption((await talk.getByLabel('Session').locator('option', { hasText: 'imported' }).getAttribute('value'))!);
+  await talk.locator('.session .said', { hasText: 'Carried over from the earlier session' }).waitFor();
+  // The heading that chooses the session stays put while the session scrolls under it.
+  const gap = () => talk.locator('.session-line').evaluate(node => { const body = node.closest('.view-body')!; body.scrollTop = 1e6; return [node.getBoundingClientRect().top - body.getBoundingClientRect().top, body.scrollTop]; });
+  assert.equal(await talk.locator('.session-line').evaluate(node => getComputedStyle(node).position), 'sticky');
+  assert.ok(Math.abs((await gap())[0]) < 1, 'the heading stands against the top of what scrolls: ' + await gap());
+  await shot('27-earlier-session');
+  await talk.getByRole('button', { name: 'Chat', exact: true }).click();
+  pass('an earlier session of an agent is read by choosing it');
+
   // Those who have retired are listed under a heading of their own, shut until asked for.
   await mode('Team');
   const village = page.locator('.navigator .retired-row');

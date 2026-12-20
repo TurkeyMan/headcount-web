@@ -73,6 +73,7 @@ export function createLiveCompany({ client, name }) {
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
+  let sessionWatches = 0;
   let people = [], retired = [], pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
@@ -314,11 +315,21 @@ export function createLiveCompany({ client, name }) {
       chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
       article: slug => shaped(client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000),
         article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body })),
-      session: handle => shaped(client.watch.custom('session-of:' + handle, async signal => {
-        const person = await client.api.staff.get(handle, signal), row = person.sessions.find(one => one.id === person.active?.session) ?? person.sessions[0];
-        return row ? { row, record: await client.api.sessions.record(row.id, { tail: 300 }, signal) } : { row: null };
-      }, 2500), ({ row, record }) => row ? { id: row.id, status: row.status === 'running' ? 'working' : row.status, turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
-        ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })) } : null),
+      // The session in progress, else the latest, until another of the agent's sessions is chosen. Each watch has its
+      // own choice, so two views of one agent can read different sessions.
+      session(handle) {
+        let chosen = null;
+        const status = row => row.status === 'running' ? 'working' : row.status;
+        const source = client.watch.custom(`session-of:${handle}:${++sessionWatches}`, async signal => {
+          const person = await client.api.staff.get(handle, signal);
+          const row = person.sessions.find(one => one.id === chosen) ?? person.sessions.find(one => one.id === person.active?.session) ?? person.sessions[0];
+          return row ? { row, rows: person.sessions, record: await client.api.sessions.record(row.id, { tail: 300 }, signal) } : { row: null };
+        }, 2500);
+        return Object.assign(shaped(source, ({ row, rows, record }) => row ? { id: row.id, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+          ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })),
+          others: rows.map(one => ({ id: one.id, says: [one.id, status(one), one.ticket, one.imported ? 'imported' : null].filter(Boolean).join(' · ') })) } : null),
+          { choose(id) { chosen = id; return source.refresh?.(); } });
+      },
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       /** A change of model waiting on an agent's session, or null: { says, cancel() }. */
       queued: handle => shaped(client.watch.staff(handle), person => {
