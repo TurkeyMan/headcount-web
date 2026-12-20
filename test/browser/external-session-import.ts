@@ -233,6 +233,137 @@ try {
     // Pools offer it on their page as well.
     await page.goto(web.url + '/c/secondary/#/roles/pool');
     await page.getByRole('button',{name:'Import session…'}).waitFor();
+
+    // The picker shows what Serve holds at once and turns a spinner while newer choices are read.
+    const row = (id: string, title: string) => ({ id, title, cwd, profile:'main', launch:'original' });
+    const asked: URL[] = [];
+    let answer: (url: URL, nth: number) => object | Promise<object> = () => [];
+    const lists = (url: URL) => url.pathname.endsWith('/session-import/list');
+    await page.route(lists, async route => {
+      const url = new URL(route.request().url());
+      asked.push(url);
+      await route.fulfill({ json: await answer(url, asked.length) }).catch(() => {});
+    });
+    const spinner = dialog.getByRole('img',{name:'Loading newer sessions'});
+    const account = dialog.getByRole('combobox',{name:'Import account'});
+    const reopen = async () => { asked.length = 0; await account.selectOption(''); await account.selectOption('codex'); };
+    await page.goto(web.url+'/#/team');
+    await page.getByRole('button',{name:'Add an agent to the Import pool pool'}).click();
+    await dialog.getByRole('button',{name:'Import session'}).click();
+
+    // Nothing held yet: the box is empty and the spinner turns until the first choices arrive.
+    let step = 0;
+    answer = url => url.searchParams.has('q') ? { sessions:[row('found','Found by search')], refreshing:step < 2 }
+      : step === 0 ? { sessions:[], refreshing:true }
+      : step === 1 ? { sessions:[row('a','Held A'),row('b','Held B')], refreshing:true }
+      : { sessions:[row('a','Held A'),row('b','Held B'),row('c','Newer C')], refreshing:false };
+    await account.selectOption('codex');
+    await spinner.waitFor();
+    await dialog.getByText('Loading sessions…').waitFor();
+    assert.equal(await sessions.isDisabled(), true);
+    assert.equal(asked[0].searchParams.get('cache'), '1');
+    assert.equal(asked[0].searchParams.get('refresh'), '1');
+    assert.equal(asked[0].searchParams.get('group_titles'), '1');
+    // What is held can be chosen while the spinner still turns, and the choice survives the newer list.
+    step = 1;
+    await sessions.locator('option[value="a"]').waitFor({ state:'attached' });
+    assert.equal(await spinner.isVisible(), true);
+    await sessions.selectOption('a');
+    await dialog.getByText(cwd,{exact:true}).waitFor();
+    await search.fill('found');
+    await sessions.locator('option[value="found"]').waitFor({ state:'attached' });
+    assert.equal(await search.inputValue(), 'found');
+    await search.clear();
+    await sessions.selectOption('a');
+    step = 2;
+    await sessions.locator('option[value="c"]').waitFor({ state:'attached' });
+    await spinner.waitFor({ state:'hidden' });
+    assert.equal(await sessions.inputValue(), 'a');
+    await dialog.getByText(cwd,{exact:true}).waitFor();
+    assert.ok(asked.length >= 3);
+    assert.ok(asked.slice(1).every(url => url.searchParams.get('cache') === '1' && !url.searchParams.has('refresh')));
+    const settled = asked.length;
+    await page.waitForTimeout(1800);
+    assert.equal(asked.length, settled, 'nothing is asked once Serve has finished');
+
+    // A search typed while newer sessions are read stays, and is asked again when the reading ends: its choice is
+    // kept while it is still offered, and what no longer matches goes.
+    let done = false;
+    answer = url => url.searchParams.has('q')
+      ? { sessions:[row('m1','Match one'), done ? row('m3','Match three') : row('m2','Match two')], refreshing:!done }
+      : { sessions:[row('a','Held A')], refreshing:!done };
+    await reopen();
+    await sessions.locator('option[value="a"]').waitFor({ state:'attached' });
+    await search.fill('match');
+    await sessions.locator('option[value="m2"]').waitFor({ state:'attached' });
+    await sessions.selectOption('m1');
+    done = true;
+    await sessions.locator('option[value="m3"]').waitFor({ state:'attached' });
+    await spinner.waitFor({ state:'hidden' });
+    assert.equal(await sessions.locator('option[value="m2"]').count(), 0);
+    assert.equal(await sessions.inputValue(), 'm1');
+    assert.equal(await search.inputValue(), 'match');
+
+    // The answer to an earlier search cannot replace what a later one shows.
+    let letGo!: () => void;
+    const slow = new Promise<void>(go => { letGo = go; });
+    answer = async url => url.searchParams.get('q') === 'slow' ? (await slow, { sessions:[row('s','Slow answer')], refreshing:false })
+      : { sessions:[row('q','Quick answer')], refreshing:false };
+    await search.fill('slow');
+    await page.waitForTimeout(400);
+    await search.fill('quick');
+    await sessions.locator('option[value="q"]').waitFor({ state:'attached' });
+    letGo();
+    await page.waitForTimeout(300);
+    assert.equal(await sessions.locator('option[value="s"]').count(), 0);
+    assert.equal(await sessions.locator('option[value="q"]').count(), 1);
+
+    // An import refused while newer sessions are read leaves the picker reading: the refusal stays in sight and the
+    // choice that has gone is taken away.
+    done = false;
+    answer = () => ({ sessions:done ? [row('b','Held B')] : [row('a','Held A'),row('b','Held B')], refreshing:!done });
+    // Serve itself refuses the import, as it holds no session with this id.
+    await reopen();
+    await sessions.selectOption('a');
+    await dialog.getByLabel('Worker name').fill('Refused Worker');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button',{name:'Import worker'}).click();
+    const refusal = dialog.getByRole('status').filter({ hasText:/\S/ }).filter({ hasNotText:/Importing/ });
+    await refusal.waitFor();
+    const refused = await refusal.innerText();
+    assert.equal(await sessions.locator('option[value="a"]').count(), 1);
+    done = true;
+    await sessions.locator('option[value="a"]').waitFor({ state:'detached' });
+    await spinner.waitFor({ state:'hidden' });
+    assert.equal(await sessions.inputValue(), '');
+    assert.equal(await refusal.innerText(), refused);
+    assert.ok(asked.slice(1).every(url => !url.searchParams.has('refresh')));
+
+    // A failed refresh says so and leaves what is held usable.
+    answer = () => ({ sessions:[row('a','Held A')], refreshing:false, refresh_error:'Codex did not answer.' });
+    await reopen();
+    await dialog.getByText('Newer sessions could not be loaded: Codex did not answer.').waitFor();
+    await spinner.waitFor({ state:'hidden' });
+    await sessions.selectOption('a');
+    assert.equal(asked.length, 1);
+
+    // An answer for an earlier choice of account is dropped.
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    answer = async (_url, nth) => nth === 1 ? (await held, { sessions:[row('old','Earlier answer')], refreshing:true })
+      : { sessions:[row('new','Later answer')], refreshing:false };
+    asked.length = 0;
+    await account.selectOption('');
+    await account.selectOption('codex');
+    await account.selectOption('');
+    await account.selectOption('codex');
+    await sessions.locator('option[value="new"]').waitFor({ state:'attached' });
+    release();
+    await page.waitForTimeout(300);
+    assert.equal(await sessions.locator('option[value="old"]').count(), 0);
+    assert.equal(await dialog.getByText('Newer sessions could not be loaded').count(), 0);
+    await spinner.waitFor({ state:'hidden' });
+    await page.unroute(lists);
     assert.deepEqual(errors,[]);
   } finally { await browser.close();await web.close(); }
 } finally {
