@@ -206,6 +206,11 @@ Sample text. On a company read from Serve this is the article itself.` });
 };
 /** The whole of one memory from an agent's context: { text, updated, by }. */
 export const memory = one => ({ text: `${one.summary}.\n\nThis is where the memory reads in full: what was learned, **why** it matters and when to apply it.\n\n- written by the agent or its manager\n- read on demand, so only its one line costs anything until then`, updated: '2 days ago', by: 'riley' });
+/** Agents that have finished and left the team, the latest first. */
+export const retired = [
+  { handle: 'olaf', name: 'Olaf', role: 'Coder', kind: 'agent', state: 'retired', reportsTo: null, unread: 0, model: 'Sonnet 5.5', account: 'Claude Max · work', doing: 'Finished 2 h ago', tickets: [], prs: [] },
+  { handle: 'pia', name: 'Pia', role: 'Tester', kind: 'agent', state: 'retired', reportsTo: null, unread: 0, model: 'Sonnet 5.5', account: 'Claude Max · spare', doing: 'Retired by a person 3 d ago', tickets: [], prs: [] },
+];
 /** The roles agents are added to as they are needed: [{ id, title, under }], under being who its agents report to. */
 export const pools = [{ id: 'coder', title: 'Coder', under: 'steve' }, { id: 'tester', title: 'Tester', under: 'morgan' }];
 /** Adds a named agent to a pool. */
