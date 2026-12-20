@@ -295,6 +295,17 @@ try {
   await shot('6-dark');
   pass('search and settings open over the workspace and close back to it');
 
+  // Those who have retired are listed under a heading of their own, shut until asked for.
+  await mode('Team');
+  const village = page.locator('.navigator .retired-row');
+  assert.equal(await village.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.navigator .row.person[data-address="chat/@olaf"]').count(), 0);
+  await village.click();
+  await page.locator('.navigator .row.person[data-address="chat/@olaf"]').getByText('Finished 2 h ago').waitFor();
+  await shot('26-retired');
+  await village.click();
+  pass('those who have retired are listed apart');
+
   // A session is brought into a pool: what is held shows at once, and a spinner turns while newer ones are read.
   await mode('Team');
   await page.locator('.navigator .pool-row', { hasText: 'Coder' }).getByRole('button', { name: 'Add an agent to Coder' }).click();

@@ -73,7 +73,7 @@ export function createLiveCompany({ client, name }) {
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
-  let people = [], pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
+  let people = [], retired = [], pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -107,7 +107,7 @@ export function createLiveCompany({ client, name }) {
       return p.handle === me ? null : me;   // nobody is left out of the team: without a manager, they stand under the reader
     };
     pools = s.org.filter(role => role.kind === 'worker').map(role => ({ id: role.slug, title: role.title, under: (role.reports_to && holder(role.reports_to)) || me }));
-    people = active.map(p => {
+    const shapeOf = p => {
       const model = p.model?.name ?? null;
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
@@ -116,7 +116,12 @@ export function createLiveCompany({ client, name }) {
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
         doing: doing(p), tickets: p.ticket && p.live !== false ? [p.ticket] : [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
-    });
+    };
+    people = active.map(shapeOf);
+    // Those who have retired stand apart from the team, the latest first.
+    retired = s.staff.filter(p => p.status === 'retired').sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? '') || b.handle.localeCompare(a.handle))
+      .map(p => ({ ...shapeOf(p), state: 'retired', reportsTo: null, warmth: null, tickets: [],
+        doing: [p.admin_retired ? 'Retired by a person' : 'Finished', p.finished_at ? ago(p.finished_at) : null].filter(Boolean).join(' ') }));
     decisions = s.decisions.map(d => ({ id: d.id, kind: d.kind === 'assistance' ? 'help' : 'decision', from: bare(d.from), ticket: d.ticket, chat: d.side_chat, question: d.question, choices: d.options,
       blocked: ago(d.asked_at).replace(' ago', ''), workingOn: d.working_on, context: d.context, whyYours: d.why_yours, card: d.card }));
     for (const decision of decisions) seenDecisions.set(decision.id, decision);
@@ -144,7 +149,7 @@ export function createLiveCompany({ client, name }) {
     } catch (error) { trouble.set(name, `Could not show the ${name}: ${error.message}`); console.error(error); }
     draw();
   });
-  const draw = () => { const now = JSON.stringify([people, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. A chat met for the first time starts as read, and one that is open is being read.
   const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
@@ -165,7 +170,7 @@ export function createLiveCompany({ client, name }) {
     reading('articles', articlePage, page => { articles = page.articles.map(row => ({ slug: row.ref.replace(/^kb:/, ''), title: row.title, tags: row.tags, updated: ago(row.updated_at) })); }),
   ];
 
-  const personOf = handle => people.find(p => p.handle === handle);
+  const personOf = handle => people.find(p => p.handle === handle) ?? retired.find(p => p.handle === handle);
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
   const pullOf = id => pulls.get(id) ?? null;
 
@@ -200,7 +205,7 @@ export function createLiveCompany({ client, name }) {
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
-    get people() { return people; }, get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
+    get people() { return people; }, get retired() { return retired; }, get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
     revision, addressOfRef, ticketOf, pullOf,

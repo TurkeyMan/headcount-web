@@ -26,6 +26,7 @@ const TICKET_FILTERS = [
   { id: 'mine', title: 'Mine', keeps: (t, me) => t.assignee === me },
   { id: 'all', title: 'All', keeps: () => true },
 ];
+const SHOWN_RETIRED = 30;   // those who have retired, listed before "Show all"
 const SHOWN_IN_HAND = 2;   // the tickets and pull requests named on a person's row before "+n"
 
 const count = (n, quiet) => n ? el('span', { class: 'count' + (quiet ? ' quiet' : '') }, String(n)) : null;
@@ -39,7 +40,7 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
  */
 export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport }) {
   // What the person has narrowed or folded, kept while the app is open.
-  const view = { team: 'all', tickets: 'open', folded: new Set() };
+  const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false };
   let mode = 'attention';
   const draw = (next = mode) => { mode = next; drawNow(); };
 
@@ -130,7 +131,14 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       };
       return [filters(TEAM_FILTERS, 'team', one => everyone.filter(one.keeps).length),
         // Narrowed, the team is a plain list; whole, it is drawn as who reports to whom.
-        view.team === 'all' ? tree(sample.company.me.handle, 0) : everyone.filter(keeps).map(p => personRow(p, 0, 0))];
+        view.team === 'all' ? tree(sample.company.me.handle, 0) : everyone.filter(keeps).map(p => personRow(p, 0, 0)),
+        // Those who have retired are kept out of the way under a heading of their own, shut until asked for.
+        view.team === 'all' && sample.retired?.length ? [
+          el('button', { class: 'row role-row retired-row', 'aria-expanded': String(view.retired), onclick: () => { view.retired = !view.retired; drawNow(); } },
+            el('span', { class: 'fold-toggle' }, icon(view.retired ? 'down' : 'forward')), el('span', { class: 'title truncate' }, 'Retired'), el('span', { class: 'count' }, String(sample.retired.length))),
+          // A company that has run for long has retired hundreds: the latest are shown, the rest on asking.
+          view.retired ? [sample.retired.slice(0, view.retiredAll ? Infinity : SHOWN_RETIRED).map(p => personRow(p, 1, 0)),
+            !view.retiredAll && sample.retired.length > SHOWN_RETIRED ? el('button', { class: 'row more-rows', onclick: () => { view.retiredAll = true; drawNow(); } }, `Show all ${sample.retired.length}`) : null] : null] : null];
     },
     chats: () => [
       section('Groups'),
