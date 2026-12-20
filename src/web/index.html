@@ -337,7 +337,7 @@ import { loadRoleAccess, renderRoleUnavailable, scopedRoleRuntimePicker } from "
 import { mountRoleCreate } from "/assets/role-create.js";
 import { mountProjects } from "/assets/projects.js";
 import { createCompanyBinding } from "/assets/company-binding.js";
-import { createTicketsView } from "/assets/tickets.js";
+import { createTicketsView, ticketBlockerDetails } from "/assets/tickets.js";
 import { codeRefFor, createRefLabels, linkPaths, pathNode, renderMarkdown, retitleTicket } from "/assets/markdown.js";
 import { createShell } from "/assets/shell.js";
 import { mountPanelResizer } from "/assets/panel-resizer.js";
@@ -3091,6 +3091,7 @@ function renderTicket(t) {
   const sections = {};
   const longBrief = t.brief.length > 600 || t.brief.split('\n').length > 9;
   const brief = el('div', { class: 'brief' + (longBrief && !ui.brief ? ' clamped' : '') }, md(t.brief.trim()));
+  const blockers = ticketBlockerDetails(t);
   const head = el('div', {},
     el('div', {}, el('span', { class: 'id' }, t.ref), ' ',statusChip(t.status),prioChip(t.priority),t.kind !== 'task' ? el('span', { class: 'muted' }, ` · ${t.kind}`) : null),
     el('h1', {}, t.title),
@@ -3098,7 +3099,8 @@ function renderTicket(t) {
       t.assignee ? metaChip('assignee', t.assignee) : el('span', { class: 'chip' }, el('b', {}, 'unassigned')),
       t.assignee_paused ? el('span', { class: 'pill paused', title: 'The assignee is paused: nothing of theirs runs until they are resumed' }, 'assignee paused') : null,
       t.due_at ? el('span', { class: 'chip' }, el('b', {}, 'due'), t.due_at.slice(0, 10)) : null),
-    el('div', { class: 'now' + (t.now ? '' : ' unset'), title: 'Where it is at right now' }, t.now ? linkify(t.now) : 'No “now” line set'),
+    blockers.panel,
+    blockers.includesNow ? null : el('div', { class: 'now' + (t.now ? '' : ' unset'), title: 'Where it is at right now' }, t.now ? linkify(t.now) : 'No “now” line set'),
     t.result ? el('div', { class: 'result' }, el('span', { class: 'cap' }, 'Result'), md(t.result, true)) : null,
     t.review ? el('section', {}, el('h3', {}, `Review round ${t.review.round}${t.review.superseded ? ' · superseded' : ''}`),
       md(t.review.outcome),

@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {tokens,usd} from '../src/web/core/format.js';
+import {ticketBlockerDetails} from '../src/web/tickets.js';
 class Node {
   constructor(tag,text=''){this.tag=tag;this.text=text;this.children=[];this.parent=null;this.listeners={};this.open=false;}
   get isConnected(){return this.tag==='body'||!!this.parent?.isConnected;}
+  get nodeType(){return this.tag==='#text'?3:1;}
+  setAttribute(key,value){this[key]=value;}
   append(...nodes){for(let n of nodes.flat(Infinity)){if(n==null||n===false)continue;if(typeof n!=='object')n=new Node('#text',String(n));n.parent=this;this.children.push(n);}}
   replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this.text='';this.append(...nodes);if(doc.activeElement&&!doc.activeElement.isConnected)doc.activeElement=doc.body;}
   get textContent(){return this.text+this.children.map(n=>n.textContent).join('');}
@@ -20,7 +23,9 @@ class Node {
 const all=node=>[node,...node.children.flatMap(all)];
 const has=(node,name)=>(node.className||'').split(' ').includes(name);
 const visible=node=>node.tag==='details'&&!node.open?visible(node.children[0]):node.text+node.children.map(visible).join('');
-const doc={body:new Node('body'),activeElement:null,getElementById:id=>all(doc.body).find(n=>n.id===id)};
+const doc={body:new Node('body'),activeElement:null,getElementById:id=>all(doc.body).find(n=>n.id===id),
+  createElement:tag=>new Node(tag),createTextNode:text=>new Node('#text',text),createDocumentFragment:()=>new Node('#fragment')};
+globalThis.document=doc;
 const el=(tag,attrs={},...children)=>{const n=new Node(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else if(v!=null)n[k]=v;}n.append(...children);return n;};
 const html=readFileSync(new URL('../src/web/index.html',import.meta.url),'utf8');
 const editors=html.slice(html.indexOf('function ticketForm('),html.indexOf('const ticketUi ='));
@@ -29,10 +34,10 @@ const cost=html.slice(html.indexOf('const expandedEstimates ='),html.indexOf('/*
 const renderer=html.slice(html.indexOf('const ticketUi ='),html.indexOf('async function viewTickets('));
 const calls=[],API='/api/company/alpha/';
 const refChip=(ref,kids=ref)=>el('a',{href:'#/'+ref},kids),tChip=(t,cap='')=>refChip(t.ref,cap+' '+t.ref+' '+t.status),metaChip=(cap,ref)=>refChip(ref,cap+' '+ref);
-const render=new Function('el','ITEM_KINDS','linkify','statusChip','prioChip','metaChip','refChip','tChip','ticketRef','codeReferenceRow','ticketActions','editTicket','editTicketItem','signOffTicket','when','hrefFor','API','document','md','tok','usd',cost+renderer+'return renderTicket;')(
+const render=new Function('el','ITEM_KINDS','linkify','statusChip','prioChip','metaChip','refChip','tChip','ticketRef','codeReferenceRow','ticketActions','editTicket','editTicketItem','signOffTicket','when','hrefFor','API','document','md','tok','usd','ticketBlockerDetails',cost+renderer+'return renderTicket;')(
   el,[['scope','Scope'],['risk','Risks'],['consideration','Considerations'],['check','Checklist']],text=>new Node('#text',String(text)),s=>el('span',{class:'st '+s},s),p=>['urgent','high'].includes(p)?el('span',{class:'st '+p},p):null,
   metaChip,refChip,tChip,ref=>refChip(ref),t=>{calls.push(['refs',t.ref]);return el('div',{class:'code-refs'},'Declared branch/main PR#11');},(...nodes)=>el('div',{class:'ticket-actions'},...nodes),
-  t=>calls.push(['edit',t.ref]),(t,i)=>calls.push(['item',t.ref,i?.id]),t=>calls.push(['signoff',t.ref]),()=> 'time',ref=>'#/'+ref,API,doc,text=>new Node('#text',String(text)),tokens,usd);
+  t=>calls.push(['edit',t.ref]),(t,i)=>calls.push(['item',t.ref,i?.id]),t=>calls.push(['signoff',t.ref]),()=> 'time',ref=>'#/'+ref,API,doc,text=>new Node('#text',String(text)),tokens,usd,ticketBlockerDetails);
 const make=(ref,kind,status)=>({ref,kind,status,title:'Specific current ticket',label:'Secondary label',priority:'normal',assignee:'@worker',assignee_paused:false,owner:'@owner',project:'P:test',milestone:'M-1',due_at:'2030-01-01',parent:null,origin:null,tags:['tag'],
   brief:'Brief remains available',now:'Current step visible',result:status==='done'?'Completed result saved':'',review:{round:2,outcome:'Required review finding',result:{verdict:'changes_requested'},report_link:'/api/tickets/1/reviews/2/report'},
   items:[{id:1,kind:'scope',state:'open',text:'Required action must stay visible',outcome:'Open outcome'}, {id:2,kind:'scope',state:'done',text:'Completed proof',outcome:'Retained done outcome'}, {id:3,kind:'scope',state:'struck',text:'Abandoned work',outcome:'Retained struck reason'}, {id:4,kind:'risk',state:'open',text:'BLOCKER MUST STAY VISIBLE',outcome:'Blocking reason'}, {id:5,kind:'check',state:'pending',text:'Unknown nonterminal remains visible'}],
