@@ -29,7 +29,8 @@ export function liveSettings(client, company, serve = null) {
     if (!response.ok) throw new Error(given.error ?? given.message ?? `Serve answered ${response.status}`);
     return given;
   };
-  let browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
+  const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
+  let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
   const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const userName = id => admin.users.find(user => user.id === id)?.username ?? 'user ' + id, companyName = id => admin.companies.find(one => one.id === id)?.name ?? id;
   const personal = !serve ? [] : [
@@ -83,7 +84,15 @@ export function liveSettings(client, company, serve = null) {
           { key: 'company', label: 'Company', kind: 'choice', options: admin.companies.map(one => ({ value: one.id, label: one.name })) },
           { key: 'handle', label: 'As which person of it (their handle)', kind: 'text' }],
           run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] }];
-  let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
+  let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null, forge = { accounts: [] };
+  const MAY = { read_only: 'look only', read_write: 'may push' };
+  const forgeOf = id => forge.accounts.find(one => String(one.id) === id) ?? { id, state: 'gone', repositories: [] };
+  const forgeName = one => one.provider === 'github_pat' ? (one.label ? one.label + ' · @' + one.github_login : '@' + one.github_login) : one.installation_id ? 'GitHub App installation ' + one.installation_id : 'Connection';
+  const projectForge = {};
+  /** The repositories a project can be linked to: every one a live connection reaches. */
+  const reachable = slug => (projectForge[slug]?.accounts ?? []).filter(account => account.state !== 'disconnected')
+    .flatMap(account => (account.repositories ?? []).map(repo => ({ value: account.id + '|' + repo.id, label: `${repo.name} · through ${forgeName(account)}`, base: repo.base ?? '' })));
+  const reaches = one => { const n = one.repositories?.length ?? 0; return n ? `${n} ${n === 1 ? 'repository' : 'repositories'}` : 'no repositories'; };
   const person = {}, projectPolicy = {};
   // The short name a new thing is known by is made from what it is called.
   const idFrom = (text, what) => { const id = handleFromName(text ?? ''); if (!id) throw new Error(`Give it a ${what} with a letter or a digit in it.`); return id; };
@@ -184,17 +193,42 @@ export function liveSettings(client, company, serve = null) {
       items: { noun: 'project', add: { label: 'New project', fields: [{ key: 'name', label: 'Name', kind: 'text' }],
           async run(made) { const slug = idFrom(made.name, 'name'); await api.projects.define({ slug, name: made.name.trim() }); return slug; } },
         list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
+    // A connection to GitHub is a token a person pasted, or an installation of the company's GitHub App. The App is
+    // installed from the page Serve itself serves, as GitHub sends the person back to that address.
+    { id: 'github', scope: 'Company', title: 'GitHub', about: 'How the company reaches its repositories. Agents push branches and change pull requests only through a connection that allows it.',
+      async load() { forge = await api.forge.accounts(); },
+      items: { noun: 'connection',
+        list: () => forge.accounts.map(one => ({ id: String(one.id), title: forgeName(one), detail: [one.state, one.provider === 'github_pat' ? reaches(one) : null, MAY[one.access]].filter(Boolean).join(' · ') })),
+        get add() { return !forge.can_use_token ? null : { label: 'Connect with a token',
+          fields: [{ key: 'token', label: 'Token', help: 'A fine-grained token from GitHub, for the repositories to link. It needs to read Contents, Pull requests, Checks and Metadata; to let agents push, Contents and Pull requests need read and write.', kind: 'secret' },
+            { key: 'label', label: 'Called', kind: 'text' }],
+          async run(made) { const { connection } = await api.forge.connectToken({ token: (made.token ?? '').trim(), label: (made.label ?? '').trim() }); return String(connection.id); } }; },
+        page: id => ({ get title() { return forgeName(forgeOf(id)); },
+          async load() { forge = await api.forge.accounts(); },
+          values: () => ({ access: forgeOf(id).access ?? 'read_only' }),
+          save: values => api.forge.setTokenAccess(forgeOf(id).id, forgeOf(id).generation, values.access),
+          sections: () => { const one = forgeOf(id), token = one.provider === 'github_pat', live = one.state !== 'disconnected', at = [one.id, one.generation]; return [
+            { fields: [
+              { key: 'state', label: 'State', kind: 'info', value: one.state, source: one.detail || null },
+              ...(token && live ? [{ key: 'reaches', label: 'Reaches', kind: 'info', value: reaches(one), source: one.repositories.map(repo => repo.name).join(', ') || null },
+                { key: 'refresh', label: 'Read the repositories again', help: 'After the token was given more or fewer repositories on GitHub.', kind: 'action', run: () => api.forge.refreshToken(...at) },
+                { key: 'access', label: 'Agents may', help: 'With look only, a person pushes and opens pull requests. Pushes never reach the base branch.', kind: 'choice',
+                  options: [{ value: 'read_only', label: 'Look only' }, { value: 'read_write', label: 'Push branches and change pull requests' }] }] : [])] },
+            ...(live ? [{ title: 'Disconnecting', danger: true, fields: [{ key: 'disconnect', label: 'Disconnect', help: 'Tickets waiting on its checks wait until it is back.', kind: 'action', danger: true,
+              confirm: 'Disconnect this connection to GitHub?', run: () => token ? api.forge.disconnectToken(...at) : api.forge.clearConnection(...at) }] }] : [])]; } }) } },
         page: slug => ({ get title() { return projectOf(slug)?.name ?? slug; },
-          // The reminder is a manager's to read; without it the page still shows the project.
+          // The reminder and the repositories are a manager's to read; without them the page still shows the project.
           async load() {
-            [projects, projectPolicy[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')), api.forge.prPolicy(slug).catch(() => null)]);
+            [projects, projectPolicy[slug], projectForge[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')),
+              api.forge.prPolicy(slug).catch(() => null), api.forge.project(slug).catch(() => null)]);
           },
           values: () => { const project = projectOf(slug); return { name: project.name, lead: project.lead ?? '', status: project.status, health: project.health, now: project.now ?? '',
-            ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}) }; },
+            ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}), ...(projectForge[slug] ? { gate: projectForge[slug].ci_gate.enabled } : {}) }; },
           async save(values) {
             const before = this.values(), changed = key => !sameAs(values[key], before[key]), fields = ['name', 'lead', 'status', 'health', 'now'].filter(changed);
             if (fields.length) await api.projects.define({ slug, ...Object.fromEntries(fields.map(key => [key, values[key]])) });
             if ('behind' in values && changed('behind')) await api.forge.setPrPolicy({ project: slug, behind_limit: values.behind === '' ? null : values.behind });
+            if ('gate' in values && changed('gate')) await api.forge.setCiPolicy({ project: 'P:' + slug, gate: values.gate });
           },
           sections: () => [
             { fields: [
@@ -204,7 +238,24 @@ export function liveSettings(client, company, serve = null) {
               { key: 'health', label: 'Health', kind: 'choice', options: HEALTH },
               { key: 'now', label: 'Now', help: 'One line: where the project is at.', kind: 'text' }] },
             ...(projectPolicy[slug] ? [{ title: 'Changes', fields: [
-              { key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: `The company's is ${projectPolicy[slug].company}` }] }] : [])] }) } },
+              { key: 'behind', label: 'Remind to rebase when behind by', help: 'Empty uses the company\'s number.', kind: 'number', min: 0, max: 1000, unit: 'commits', source: `The company's is ${projectPolicy[slug].company}` }] }] : []),
+            // The repositories the project's work lives in, each reached through a connection to GitHub.
+            ...(projectForge[slug] ? [{ title: 'Repositories', fields: [
+              { key: 'repositories', label: 'Linked', kind: 'table', columns: [['name', 'Repository'], ['base', 'Base branch'], ['through', 'Through'], ['may', 'Agents may']],
+                rows: () => projectForge[slug].repositories.map(one => ({ id: one.account_id + '|' + one.repo_id, name: one.name, base: one.base,
+                  through: forgeName(projectForge[slug].accounts.find(account => account.id === one.account_id) ?? {}), may: one.access === 'read_only' ? 'look only' : 'push' })),
+                actions: [{ label: 'Unlink', danger: true, confirm: 'Unlink this repository from the project?',
+                  run: row => { const [account, repo] = row.id.split('|'); return api.forge.setProjectRepository({ project: slug, account_id: Number(account), repository_id: repo, base: null }); } }],
+                add: !reachable(slug).length ? null : { label: 'Link a repository', fields: () => [
+                  { key: 'which', label: 'Repository', kind: 'choice', options: reachable(slug) },
+                  { key: 'base', label: 'Base branch', help: 'Empty uses the repository\'s own.', kind: 'text' },
+                  { key: 'access', label: 'Agents may', kind: 'choice', options: [{ value: 'read_write', label: 'Push branches and change pull requests' }, { value: 'read_only', label: 'Look only' }] }],
+                  run(made) {
+                    const which = made.which || reachable(slug)[0].value, [account, repo] = which.split('|');
+                    return api.forge.setProjectRepository({ project: slug, account_id: Number(account), repository_id: repo, base: (made.base ?? '').trim() || reachable(slug).find(one => one.value === which).base, access: made.access || 'read_write' });
+                  } } },
+              { key: 'gate', label: 'A change waits for its checks', help: 'A ticket of this project is not signed off until the checks GitHub runs on its pull request have passed.', kind: 'toggle',
+                source: projectForge[slug].ci_gate.active ? null : 'Checks are not being read at the moment' }] }] : [])] }) } },
     { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
       { title: 'Company', about: 'Given to everyone.',
         async load() { [guidance, roles, projects] = await Promise.all([api.guidance.company(), api.roles.list().then(given => listOf(given, 'positions')), api.projects.list().then(given => listOf(given, 'projects'))]);
