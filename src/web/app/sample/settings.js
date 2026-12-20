@@ -10,7 +10,8 @@
 //              table (columns, rows(), actions, add)   things that exist, each with what can be done to it
 //              info (value)                   something to know that is not changed here
 //              action (run, danger, confirm)  something done at once
-//   items    { noun, list(), page(id), add }: a page that is a list of things, each with a page of its own
+//   items    { noun, list(), page(id), add }: a page that is a list of things, each with a page of its own;
+//            add is { label, fields, run(made) } and gives the id of what it made, which is then opened
 // One thing set at several levels is one page that stacks them (see `stack` in shell/settings.js).
 // A change to a value is kept until the person saves; an action or a table's action happens at once.
 import { stack } from '../shell/settings.js';
@@ -43,13 +44,26 @@ const projects = [
   { id: 'droid', name: 'Android', lead: '', status: 'paused', health: 'no one on it', now: '', gate: false, behind: '' }];
 
 const roleNames = [...new Set(people.map(p => p.role))];
-const roles = Object.fromEntries(roleNames.map(title => [slug(title), kept({
-  title, kind: people.find(p => p.role === title).kind === 'human' ? 'for people' : 'for agents', reportsTo: 'Engineering Manager', manages: /manager|principal/i.test(title),
+const roleStore = title => kept({
+  title, kind: people.find(p => p.role === title)?.kind === 'human' ? 'for people' : 'for agents', reportsTo: 'Engineering Manager', manages: /manager|principal/i.test(title),
   quota: 'wait for the limit to reset', responsibilities: `What a ${title.toLowerCase()} is answerable for, in a sentence or two.`,
   prompt: `You are a ${title.toLowerCase()}.\n\nThis is the standing guidance every holder of the role is given before their first turn. It is long text, written and read as a document, so it gets the width of the page and grows with what is in it.\n\n- Search what the company knows before investigating.\n- Keep the ticket's "now" current.\n- Ask when a choice belongs to someone else.`,
   runsOn: [{ pair: `${models[0].name} on ${accounts[0].name}`, effort: 'high' }, { pair: `${models.find(m => m.maker === 'OpenAI').name} on ${accounts[2].name}`, effort: 'medium' }],
-  network: true, shell: false })]));
-const persons = Object.fromEntries(people.map(p => [p.handle, kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused' })]));
+  network: true, shell: false });
+const roles = Object.fromEntries(roleNames.map(title => [slug(title), roleStore(title)]));
+const personStore = p => kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused' });
+const persons = Object.fromEntries(people.map(p => [p.handle, personStore(p)]));
+// Adding to the sample: what is made lasts until the page is loaded again.
+const named = (made, taken) => { const id = slug(made.name ?? ''); if (!id) throw new Error('Give it a name.'); if (taken(id)) throw new Error('That name is taken.'); return id; };
+const addRole = made => { const id = named(made, id => id in roles); roleNames.push(made.name); roles[id] = roleStore(made.name); roleCriteria[id] = kept({ criteria: [] }); return id; };
+const addPerson = made => {
+  const id = named(made, id => id in persons), p = { handle: id, name: made.name, role: made.role, kind: made.kind === 'a person' ? 'human' : 'agent', state: 'idle', reportsTo: 'morgan', unread: 0, doing: 'Just added', tickets: [], prs: [] };
+  people.push(p); persons[id] = personStore(p); return id;
+};
+const addProject = made => {
+  const id = named(made, id => id in projectPages), p = { id, name: made.name, lead: '', status: 'active', health: 'on track', now: '', gate: true, behind: '' };
+  projects.push(p); projectPages[id] = kept({ ...p, criteria: [] }); projectGuidance[id] = kept({ text: '' }); return id;
+};
 const accountPages = Object.fromEntries(accounts.map(a => [slug(a.name), kept({ name: a.name, provider: a.maker, signIn: 'a profile folder', where: `D:\\harness-operator\\profiles\\${slug(a.name)}`, model: '', note: '', disabled: false })]));
 const projectPages = Object.fromEntries(projects.map(p => [p.id, kept({ ...p, criteria: p.id === 'web' ? [{ id: 'browser-test', text: 'A browser test covers what a person can do with the change.' }] : [] })]));
 
@@ -96,11 +110,13 @@ export const settings = [
     { title: 'Stopping work', danger: true, fields: [
       { key: 'pausedAll', label: 'Pause every agent', help: 'Agents finish the step they are on and wait. Nothing is lost; resume when ready.', kind: 'toggle' }] }] },
   { id: 'roles', scope: 'Company', title: 'Roles', about: 'What each role is for, who it answers to and what its holders run on.',
-    items: { noun: 'role', add: 'New role', list: () => roleNames.map(title => ({ id: slug(title), title, detail: `${people.filter(p => p.role === title).length} held` })),
+    items: { noun: 'role', add: { label: 'New role', fields: [{ key: 'name', label: 'Title', kind: 'text' }], run: addRole }, list: () => roleNames.map(title => ({ id: slug(title), title, detail: `${people.filter(p => p.role === title).length} held` })),
       page: id => ({ title: roles[id].values().title, ...roles[id], sections: [
         { fields: [
           { key: 'title', label: 'Title', kind: 'text' },
-          { key: 'kind', label: 'Held by', kind: 'choice', options: ['for agents', 'for people', 'a pool of workers'] },
+          { key: 'kind', label: 'Is', kind: 'choice', options: ['for agents', 'for people', 'a pool of workers'] },
+          { key: 'held', label: 'Held by', kind: 'table', columns: [['who', 'Who']], rows: () => people.filter(p => p.role === roles[id].values().title).map(p => ({ who: p.name })),
+            add: { label: 'Add a person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'kind', label: 'Is', kind: 'choice', options: ['an agent', 'a person'] }], run: made => { addPerson({ ...made, role: roles[id].values().title }); } } },
           { key: 'reportsTo', label: 'Answers to', kind: 'choice', options: roleNames },
           { key: 'manages', label: 'May manage', help: 'Hire, assign, change roles and settle what the company decides.', kind: 'toggle' }] },
         { title: 'What it does', fields: [
@@ -117,8 +133,9 @@ export const settings = [
         { title: 'Removing it', danger: true, fields: [
           { key: 'clone', label: 'Make a copy', help: 'A new role with the same guidance and choices.', kind: 'action', run: () => {} },
           dangerOf('this role', 'Delete the role', 'Its holders keep their work but lose the role\'s guidance and model choices.')] }] }) } },
-  { id: 'people', scope: 'Company', title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
-    items: { noun: 'person', add: 'Hire', list: () => people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
+  // A person's own details are opened from where the person stands in the lists, so the page is not among the others.
+  { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
+    items: { noun: 'person', list: () => people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
       page: id => ({ title: persons[id].values().name, ...persons[id], sections: [
         { fields: [
           { key: 'name', label: 'Name', kind: 'text' },
@@ -155,7 +172,7 @@ export const settings = [
       { key: 'checks', label: 'Checks a repository requires', kind: 'table', columns: [['repository', 'Repository'], ['check', 'Check'], ['publisher', 'Published by']], rows: () => checks, actions: [{ label: 'Remove', run: removeFrom(checks) }],
         add: { label: 'Require a check', fields: [{ key: 'repository', label: 'Repository', kind: 'text' }, { key: 'check', label: 'Check', kind: 'text' }, { key: 'publisher', label: 'Published by', kind: 'text' }], run: made => checks.push(made) } }] }] },
   { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building, who leads each and what each asks of a change.',
-    items: { noun: 'project', add: 'New project', list: () => projects.map(p => ({ id: p.id, title: p.name, detail: [p.status, p.health, p.now].filter(Boolean).join(' · ') })),
+    items: { noun: 'project', add: { label: 'New project', fields: [{ key: 'name', label: 'Name', kind: 'text' }], run: addProject }, list: () => projects.map(p => ({ id: p.id, title: p.name, detail: [p.status, p.health, p.now].filter(Boolean).join(' · ') })),
       page: id => ({ title: projectPages[id].values().name, ...projectPages[id], sections: [
         { fields: [
           { key: 'name', label: 'Name', kind: 'text' },

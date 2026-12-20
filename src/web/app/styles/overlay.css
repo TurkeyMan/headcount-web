@@ -5,6 +5,7 @@
 
 /* Settings: a window of its own with its categories on the left. */
 .settings { place-self: center; display: grid; grid-template-columns: 230px minmax(0, 1fr); width: min(1120px, 94vw); height: min(820px, 92vh); }
+.settings.alone { grid-template-columns: minmax(0, 1fr); width: min(680px, 94vw); height: auto; max-height: 92vh; }
 .settings nav { padding: 12px 8px; background: var(--panel); border-right: 1px solid var(--line); }
 .settings nav h2 { padding: 4px 8px 10px; font-size: var(--text-title); font-weight: 650; }
 .settings nav .row[aria-current="true"] { background: var(--selected); color: var(--selected-ink); }
