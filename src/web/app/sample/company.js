@@ -158,9 +158,9 @@ export const watch = {
   chat(id) {
     const speakers = id.startsWith('@') ? [id.slice(1), company.me.handle] : chats.find(one => one.id === id).members;
     return still({ messages: [
-      { from: speakers[0], when: '10:02', text: 'I have the first pass ready. The open question is on T-425.' },
-      { from: speakers[1], when: '10:05', text: 'Good. Does it follow kb:deploy-process?' },
-      { from: speakers[0], when: '10:09', text: 'It does. @quinn is reviewing T-431 in the meantime.' }] });
+      { id: 410, from: speakers[0], when: '10:02', text: 'I have the first pass ready. The open question is on T-425.' },
+      { id: 411, from: speakers[1], when: '10:05', text: 'Good. Does it follow kb:deploy-process?' },
+      { id: 412, from: speakers[0], when: '10:09', text: 'It does. @quinn is reviewing T-431 in the meantime.' }] });
   },
   activity: handle => still([
     { at: '10:14', text: person(handle).doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
@@ -195,7 +195,7 @@ export const watch = {
 Written text keeps its shape:
 
 - a list reads as a list
-- a reference such as @riley or C-88 is a link, and so is one post of a chat, C-88:412
+- a reference such as @riley or C-88 is a link, and so is one post of a chat, C-88:412, or an old one, C-88:207
 - code stays as it was typed
 
 \`\`\`
@@ -341,6 +341,9 @@ export function describe(address) {
   return { kind: 'missing', icon: 'more', title: address };
 }
 
+/** The posts of a chat around one of them, for a post from before those the chat shows. */
+export const chatAround = async (id, post) => { const who = id.startsWith('@') ? id.slice(1) : chats.find(one => one.id === id).members[0];
+  return [{ id: Number(post) - 1, from: who, when: 'Mon', text: 'The post before it.' }, { id: Number(post), from: who, when: 'Mon', text: 'An older post, from before what is shown.' }]; };
 /** The address a reference such as "T-425", "@riley", "C-88", "C-88:412" (one post of it), "kb:deploy-process" or "D-14" opens. */
 export const addressOfRef = ref => ref[0] === '@' ? 'chat/' + ref : ref.startsWith('T-') ? 'ticket/' + ref : ref.startsWith('C-') ? 'chat/' + ref.split(':')[0]
   : ref.startsWith('D-') ? 'decision/' + ref : ref.startsWith('kb:') ? 'kb/' + ref.slice(3) : ref;

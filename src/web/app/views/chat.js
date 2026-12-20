@@ -6,6 +6,7 @@ import { icon } from '../ui/icons.js';
 import { showModelPicker } from '../shell/model-picker.js';
 import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill } from '../ui/parts.js';
 import { showPicture } from '../ui/picture-viewer.js';
+import { onPoint, takePoint } from '../ui/pointed.js';
 import { keepPlace } from '../ui/scroll.js';
 import { prose } from '../ui/prose.js';
 import { sessionFace } from './session.js';
@@ -70,6 +71,8 @@ export function chatView({ what, sample, life }) {
   // Whether this is an agent is asked each time too: a view restored before the company has been read does not know yet.
   const isAgent = () => personNow()?.kind === 'agent', id = what.person ? '@' + what.person.handle : what.chat.id;
   const talk = sample.watch.chat(id);
+  let wanted = takePoint('chat/' + id), back = [];
+  life.until(onPoint(address => { if (address === 'chat/' + id) { wanted = takePoint(address); if (face === 'Chat') drawTalk(); } }));
   let context = null;
   const contextKept = { open: new Set(), shut: new Set(), read: new Map() };
   const contextNow = () => {
@@ -111,7 +114,10 @@ export function chatView({ what, sample, life }) {
   place.watch(messages);
   life.until(place.stop);
   const drawTalk = () => place.change(() => {
-    const list = [...(talk.value?.messages ?? []), ...sending];
+    // Posts read from further back, to show one a link named, stand before the latest with a line between.
+    const latest = talk.value?.messages ?? [], has = new Set(latest.map(message => String(message.id)));
+    const older = back.filter(message => !has.has(String(message.id)));
+    const list = [...older, ...(older.length && older.length === back.length ? [{ id: 'between', between: true }] : []), ...latest, ...sending];
     if (!list.length) {
       drawn.clear();
       return fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : !talk.value ? skeleton(60, 85, 45) : el('p', { class: 'quiet' }, 'Nothing has been said here yet.'));
@@ -121,13 +127,28 @@ export function chatView({ what, sample, life }) {
     for (const [key, made] of drawn) if (!keys.includes(key)) { made.node.remove(); drawn.delete(key); }
     list.forEach((message, index) => {
       const key = keys[index], had = drawn.get(key);
-      if (had?.text === message.text) return void messages.append(had.node);   // in order, where it already stands
-      const from = speaker(message.from), node = el('div', { class: 'message' + (message.sending ? ' sending' : ''), dataset: { key } }, avatar(from),
+      if (had && had.text === message.text) return void messages.append(had.node);   // in order, where it already stands
+      const from = message.between ? null : speaker(message.from), node = message.between ? el('p', { class: 'quiet between', dataset: { key } }, 'Posts between these and the latest are not shown.') : el('div', { class: 'message' + (message.sending ? ' sending' : ''), dataset: { key } }, avatar(from),
         el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('div', { class: 'prose' }, worded(message.text))));
       had?.node.remove();
       messages.append(node);
       drawn.set(key, { text: message.text, node });
     });
+    // The post a link pointed at is marked and brought into sight, once the chat has been read.
+    if (wanted !== null && talk.value) {
+      const post = wanted, made = drawn.get(String(post));
+      wanted = null;
+      messages.querySelector('.pointed')?.classList.remove('pointed');
+      messages.querySelector('.point-missing')?.remove();
+      const missing = why => messages.append(el('p', { class: 'quiet point-missing' }, why));
+      if (made) { made.node.classList.add('pointed'); queueMicrotask(() => place.toPart(made.node)); }
+      // A post from before what is shown is read with those around it.
+      else if (sample.chatAround && !back.some(message => String(message.id) === String(post))) Promise.resolve(sample.chatAround(id, post)).then(read => {
+        if (!read.some(message => String(message.id) === String(post))) throw new Error('it is not in this chat');
+        back = read; wanted = post; drawTalk();
+      }).catch(error => missing('The post that link names could not be read: ' + error.message));
+      else missing('The post that link names is not among those shown here.');
+    }
   });
   const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
   const show = name => { face = name; fill(body, faces[name]()); composer.hidden = name === 'Context';

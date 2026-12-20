@@ -229,6 +229,18 @@ try {
   assert.ok(await fromEnd() < 2, 'the end stays in sight');
   pass('a chat keeps the reader where they are, or at the end');
 
+  // A link to a post from before those the chat shows reads the posts around it, marks it and brings it into sight.
+  const old = h.db.get<{ id: number }>("SELECT id FROM messages WHERE body='Line 1 of many.'")!.id;
+  for (let n = 1; n <= 210; n++) h.post(talkId, operator.id, `Filler ${n}.`);
+  h.post(talkId, operator.id, `It began at C-${talkId}:${old}, long ago.`);
+  await group.locator(`.ref[data-post="${old}"]`).click({ timeout: 15_000 });
+  const pointed = group.locator('.message.pointed', { hasText: 'Line 1 of many.' });
+  await pointed.waitFor({ timeout: 15_000 });
+  await group.locator('.messages .between').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await pointed.evaluate(node => { const box = node.getBoundingClientRect(), port = node.closest('.view-body')!.getBoundingClientRect(); return box.top >= port.top && box.bottom <= port.bottom; }), true);
+  pass('a link to an old post reads the posts around it and marks it');
+
   // An article reads as a page, with its lists and references.
   await mode('Knowledge');
   await row('How we sign in').click();

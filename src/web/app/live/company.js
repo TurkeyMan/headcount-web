@@ -361,6 +361,12 @@ export function createLiveCompany({ client, name }) {
       pictureUrls.get(id).catch(() => pictureUrls.delete(id));
       return pictureUrls.get(id);
     },
+    /** The posts of a chat around one of them, for a post older than the latest that are read. */
+    async chatAround(id, post) {
+      const chat = id.startsWith('@') ? (await client.api.staff.get(id.slice(1))).dm : id;
+      if (!chat) throw new Error('there is no chat with them yet');
+      return messagesOf(await client.api.conversations.get(chat, { aroundId: Number(post), before: 8, after: 8 })).messages;
+    },
 
     /** Says `text` in a chat, with any pictures [{ name, data }]; `id` is a chat's id or "@handle". A first message to a person opens their chat. */
     async send(id, text, images = []) {

@@ -7,6 +7,7 @@
  *   change(act)   runs act(), which may redraw anything in the scroller, and puts the reader back where they were
  *   watch(node)   follows the size of a part of the content, so growth after a change is answered too
  *   toEnd()       goes to the end and stays with it
+ *   toPart(node)  brings one part to the middle and stays with it, leaving the end
  */
 export function keepPlace(scroller) {
   let atEnd = true, height = 0;
@@ -22,6 +23,7 @@ export function keepPlace(scroller) {
   return {
     watch(node) { sizes.observe(node); },
     toEnd() { atEnd = true; end(); },
+    toPart(node) { atEnd = false; node.scrollIntoView({ block: 'center' }); height = scroller.scrollHeight; },
     change(act) {
       const top = scroller.getBoundingClientRect().top, held = atEnd ? null : keyed().find(one => one.getBoundingClientRect().bottom > top);
       const key = held?.dataset.key, was = held?.getBoundingClientRect().top;
