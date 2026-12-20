@@ -310,6 +310,19 @@ try {
   await talk.getByRole('button', { name: 'Chat', exact: true }).click();
   pass('an earlier session of an agent is read by choosing it');
 
+  // A link to one post of a chat opens the chat with that post marked.
+  await mode('Knowledge');
+  await row('How we deploy').click();
+  await page.locator('.ref[data-post="412"]').first().click();
+  await page.locator('.message.pointed', { hasText: 'It does.' }).waitFor();
+  assert.equal(await page.locator('.message.pointed').count(), 1);
+  // A post from before what the chat shows is read with those around it, and a line parts them from the latest.
+  await page.locator('.view:visible .ref[data-post="207"]').first().click();
+  await page.locator('.message.pointed', { hasText: 'An older post, from before what is shown.' }).waitFor();
+  assert.equal(await page.locator('.view:visible .messages .between').count(), 1);
+  assert.equal(await page.locator('.view:visible .message.pointed').count(), 1);
+  pass('a link to a post of a chat marks that post');
+
   // Those who have retired are listed under a heading of their own, shut until asked for.
   await mode('Team');
   const village = page.locator('.navigator .retired-row');

@@ -18,14 +18,14 @@ export const avatar = (person, { large = false, warmth = null } = {}) => el('spa
 export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[state] ?? '') }, STATE_WORDS[state] ?? state);
 
 /** A reference that opens `address`. It behaves as every other thing that names an address does. */
-export const ref = (address, text) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address } }, text);
+export const ref = (address, text, post) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: post ? { address, post } : { address } }, text);
 
 /**
  * Text with the references in it made into links: tickets, chats, one post of a chat ("C-88:412"), decisions, people and articles.
  * addressOf(reference) gives the address one opens; labelOf(reference), when given, the words to show for it.
  */
 export function linked(text, addressOf, labelOf = reference => reference) {
-  return String(text).split(/(\bC-\d+:\d+\b|\b[TCD]-\d+\b|\bkb:[a-z0-9-]+|(?<![\w@])@[a-z0-9][a-z0-9_-]*)/).map((part, index) => index % 2 ? ref(addressOf(part), labelOf(part)) : part);
+  return String(text).split(/(\bC-\d+:\d+\b|\b[TCD]-\d+\b|\bkb:[a-z0-9-]+|(?<![\w@])@[a-z0-9][a-z0-9_-]*)/).map((part, index) => index % 2 ? ref(addressOf(part), labelOf(part), /^C-\d+:(\d+)$/.exec(part)?.[1]) : part);
 }
 
 /** The tickets and pull requests a person has in hand, as references. */
