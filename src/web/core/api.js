@@ -243,6 +243,14 @@ export function createApi({ read, ask, query, change, run }) {
       setCiPolicy: (policy, options) => run('forge_ci_policy_set', policy, options),
     },
 
+    /** What the person follows beyond their own work: [{ id, target_type, target, project?, unassigned_only? }]. */
+    watches: {
+      list: signal => query('subscriptions', {}, signal),
+      /** { target_type, target, project?, unassigned_only? } */
+      add: (watch, options) => run('subscribe', watch, options),
+      remove: (id, options) => run('unsubscribe', { id }, options),
+    },
+
     sessionImport: {
       accounts: signal => read('session-import/accounts', signal),
       /**

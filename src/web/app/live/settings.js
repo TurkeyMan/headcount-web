@@ -39,6 +39,16 @@ export function liveSettings(client, company, serve = null) {
       sections: () => [{ fields: [{ key: 'browsers', label: 'Browsers and apps', kind: 'table', columns: [['where', 'Where'], ['since', 'Signed in'], ['last', 'Last used'], ['kept', '']],
         rows: () => browsers.sessions.map(one => ({ id: one.id, where: (one.device || 'A browser') + (one.id === browsers.current ? ' (this one)' : ''), since: day(one.created_at), last: ago(one.last_seen_at), kept: one.remembered ? `remembered until ${day(one.expires_at)}` : '' })),
         actions: [{ label: 'Sign out', danger: true, confirm: 'Sign this one out?', run: row => ask('/api/auth/sessions/revoke', { session_id: row.id }) }] }] }] },
+    // Notices about a person's own tickets and chats come without asking. A watch adds something else to follow.
+    { id: 'following', scope: 'Personal', title: 'Following', about: 'You are told about your own tickets and chats without asking. These are what you follow besides.',
+      async load() { watches = await api.watches.list(); },
+      sections: () => [{ fields: [{ key: 'watches', label: 'Watches', kind: 'table', columns: [['what', 'What'], ['kind', 'Kind'], ['only', 'Only']],
+        rows: () => watches.map(one => ({ id: one.id, what: one.target, kind: WATCH_KIND[one.target_type] ?? one.target_type, only: [one.project, one.unassigned_only ? 'not yet assigned' : null].filter(Boolean).join(', ') })),
+        actions: [{ label: 'Stop', run: row => api.watches.remove(row.id) }],
+        add: { label: 'Follow something', fields: [
+          { key: 'target_type', label: 'Kind', kind: 'choice', options: Object.entries(WATCH_KIND).map(([value, label]) => ({ value, label })) },
+          { key: 'target', label: 'What', help: 'A ticket as T-12, a chat as C-5, an article as kb:its-name, a project as P:its-name, a person as @handle, a kind of event as ticket.created, a repository as owner/name.', kind: 'text' }],
+          run: made => api.watches.add({ target_type: made.target_type || 'ticket', target: (made.target ?? '').trim() }) } }] }] },
     { id: 'tokens', scope: 'Personal', title: 'Access tokens', about: 'A token lets a script act as you. It is shown once, when it is made, and cannot be read again.',
       async load() { tokens = await ask('/api/auth/tokens'); },
       sections: () => [
@@ -183,16 +193,6 @@ export function liveSettings(client, company, serve = null) {
               { key: 'default_model', label: 'Usual model', help: 'Used when neither the person nor the role names one.', kind: 'choice', options: [{ value: '', label: 'Left to the maker' }, ...(account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ value: model.id, label: model.name || model.id }))] },
               { key: 'note', label: 'Note', kind: 'text' }] },
             { title: 'Stopping its use', danger: true, fields: [{ key: 'disabled', label: 'Do not start new sessions on it', kind: 'toggle', source: account.disabled_reason || null }] }]; } }) } },
-    { id: 'pulls', scope: 'Company', title: 'Pull requests', about: 'When the author of a pull request is reminded to rebase.',
-      async load() { policy = await api.forge.prPolicy(); },
-      values: () => ({ behind: policy.company }),
-      save: values => api.forge.setPrPolicy({ behind_limit: values.behind === '' ? null : values.behind }),
-      sections: [{ fields: [{ key: 'behind', label: 'Remind to rebase when behind by', help: '0 never reminds. Empty goes back to the usual 5. A project can set its own, under Projects.', kind: 'number', min: 0, max: 1000, unit: 'commits' }] }] },
-    { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building and who leads each.',
-      async load() { projects = listOf(await api.projects.list(), 'projects'); },
-      items: { noun: 'project', add: { label: 'New project', fields: [{ key: 'name', label: 'Name', kind: 'text' }],
-          async run(made) { const slug = idFrom(made.name, 'name'); await api.projects.define({ slug, name: made.name.trim() }); return slug; } },
-        list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
     // A connection to GitHub is a token a person pasted, or an installation of the company's GitHub App. The App is
     // installed from the page Serve itself serves, as GitHub sends the person back to that address.
     { id: 'github', scope: 'Company', title: 'GitHub', about: 'How the company reaches its repositories. Agents push branches and change pull requests only through a connection that allows it.',
@@ -216,6 +216,16 @@ export function liveSettings(client, company, serve = null) {
                   options: [{ value: 'read_only', label: 'Look only' }, { value: 'read_write', label: 'Push branches and change pull requests' }] }] : [])] },
             ...(live ? [{ title: 'Disconnecting', danger: true, fields: [{ key: 'disconnect', label: 'Disconnect', help: 'Tickets waiting on its checks wait until it is back.', kind: 'action', danger: true,
               confirm: 'Disconnect this connection to GitHub?', run: () => token ? api.forge.disconnectToken(...at) : api.forge.clearConnection(...at) }] }] : [])]; } }) } },
+    { id: 'pulls', scope: 'Company', title: 'Pull requests', about: 'When the author of a pull request is reminded to rebase.',
+      async load() { policy = await api.forge.prPolicy(); },
+      values: () => ({ behind: policy.company }),
+      save: values => api.forge.setPrPolicy({ behind_limit: values.behind === '' ? null : values.behind }),
+      sections: [{ fields: [{ key: 'behind', label: 'Remind to rebase when behind by', help: '0 never reminds. Empty goes back to the usual 5. A project can set its own, under Projects.', kind: 'number', min: 0, max: 1000, unit: 'commits' }] }] },
+    { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building and who leads each.',
+      async load() { projects = listOf(await api.projects.list(), 'projects'); },
+      items: { noun: 'project', add: { label: 'New project', fields: [{ key: 'name', label: 'Name', kind: 'text' }],
+          async run(made) { const slug = idFrom(made.name, 'name'); await api.projects.define({ slug, name: made.name.trim() }); return slug; } },
+        list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return projectOf(slug)?.name ?? slug; },
           // The reminder and the repositories are a manager's to read; without them the page still shows the project.
           async load() {
