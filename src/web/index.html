@@ -130,6 +130,10 @@ dialog.menu-dialog button.danger { background: var(--bad); color: #fff; border-c
 @keyframes pulse { 50% { opacity: .3; transform: scale(.8); } }
 @keyframes nudge { 0%, 80%, 100% { transform: none; } 90% { transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) { .dot, .model svg { animation: none !important; } }
+.beside { display: flex; align-items: center; gap: 8px; }
+.beside > select { flex: 1; min-width: 0; }
+.spin { flex: none; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .ask { color: var(--warn); font-weight: 600; }
 .decision { border-left: 4px solid var(--warn); }
 .decision .q { font-size: 16px; font-weight: 650; margin: 0 0 4px; }
@@ -1557,10 +1561,14 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
   const details = el('div', { 'aria-live':'polite' });
   const memories = el('div', { class:'import-memories' });
   const notice = el('p', { role:'status' });
+  // Turns beside the session box for as long as Serve is still reading newer choices.
+  const spinner = el('span', { class:'spin', role:'img', 'aria-label':'Loading newer sessions', hidden:true });
+  const stale = el('p', { class:'err', role:'status', hidden:true });
   const confirm = el('input', { type:'checkbox', disabled:true });
   const submit = el('button', { type:'submit', class:'primary', disabled:true }, 'Import '+noun);
   const cancel = el('button', { type:'button', onclick:back }, backLabel);
-  let initial = [], candidates = [], generation = 0, saving = false, searchTimer;
+  // `generation` counts the account's listings and `asked` its searches, so an answer to an earlier one is dropped.
+  let initial = [], candidates = [], generation = 0, asked = 0, saving = false, searchTimer, pollTimer;
   // Claude project memories for the selected session's folder: {include, scope, keys} or null when there are none.
   let memoryChoice = null, memoryVersion = 0;
   async function loadMemories(row, scope) {
@@ -1587,7 +1595,7 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
       el('details',{},el('summary',{},memoryCounts(result.rows)), memoryPreviewTable(document, result.rows)));
   }
   const pane = el('form', {},
-    field('Account',account), field('Search sessions',search), field('Session',sessions),
+    field('Account',account), field('Search sessions',search), field('Session',el('div',{class:'beside'},sessions,spinner)), stale,
     el('label',{for:name.id},noun === 'agent' ? 'Agent name' : 'Worker name'), name, details, memories,
     el('label',{},confirm,' I confirm the working directory shown above.'), notice,
     el('div',{class:'actions'},submit,cancel));
@@ -1614,7 +1622,7 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
     }
     update();
   }
-  function showDefaultSessions() {
+  function showDefaultSessions(preserveSelection = false) {
     const titles = new Set();
     showSessions(initial.filter(row => {
       const title = row.title.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -1622,33 +1630,77 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
       if (titles.has(title)) return false;
       titles.add(title);
       return true;
-    }));
+    }), preserveSelection);
   }
-  async function load() {
-    const version = ++generation, requested = account.value;
-    clearTimeout(searchTimer);
+  // Serve answers from what it last read and says whether it is reading again. An older Serve gives only the rows.
+  const listing = async params => {
+    const answer = await api('session-import/list?'+new URLSearchParams({ ...params, cache:'1' }));
+    return Array.isArray(answer) ? { sessions:answer, refreshing:false } : answer;
+  };
+  const noMatch = 'No sessions match this search.';
+  /** Asks the account for the sessions that match the search box, which the grouped list may not hold. */
+  async function searchAccount(version, requested, query, quiet = false) {
+    const mine = ++asked;
+    const current = () => active() && !saving && generation === version && asked === mine;
+    try {
+      const { sessions:rows } = await listing({ account:requested, q:query });
+      if (!current()) return;
+      showSessions(rows,true);
+      if (!quiet) notice.textContent = rows.length ? '' : spinner.hidden ? noMatch : 'Loading sessions…';
+    } catch (error) {
+      if (current()) notice.textContent = error.message;
+    }
+  }
+  /** Lists the chosen account anew, from what Serve holds first. */
+  function load() {
+    clearTimeout(searchTimer); ++asked;
     search.value = '';
     search.disabled = true;
     initial = [];
     showSessions([]);
-    notice.textContent = requested ? 'Loading sessions…' : '';
+    stale.hidden = true;
+    spinner.hidden = !account.value;
+    notice.textContent = account.value ? 'Loading sessions…' : '';
+    void follow(true);
+  }
+  /**
+   * Shows the account's sessions and asks again until Serve has finished reading newer ones. `first` has Serve read
+   * again; `quiet` leaves the notice alone, for carrying on under what a refused import said.
+   */
+  async function follow(first, quiet = false) {
+    const version = ++generation, requested = account.value;
+    const current = () => active() && !saving && generation === version;
+    clearTimeout(pollTimer);
     if (!requested) return;
     try {
-      const params = new URLSearchParams({ account:requested, group_titles:'1' });
-      const rows = await api('session-import/list?'+params);
-      if (!active() || generation !== version) return;
-      initial = rows;
-      search.disabled = !rows.length;
-      showDefaultSessions();
-      notice.textContent = rows.length ? '' : 'No external sessions were found for this account.';
+      for (;; first = false) {
+        const answer = await listing({ account:requested, group_titles:'1', ...(first ? { refresh:'1' } : {}) });
+        if (!current()) return;
+        const rows = answer.sessions, more = answer.refreshing && !answer.refresh_error, query = search.value.trim();
+        initial = rows;
+        spinner.hidden = !more;
+        stale.hidden = !answer.refresh_error;
+        stale.textContent = answer.refresh_error ? 'Newer sessions could not be loaded: '+answer.refresh_error : '';
+        search.disabled = !rows.length && !query;
+        if (query) void searchAccount(version, requested, query, quiet);
+        else {
+          showDefaultSessions(true);
+          if (!quiet) notice.textContent = rows.length ? '' : more ? 'Loading sessions…' : 'No external sessions were found for this account.';
+        }
+        if (!more) return;
+        await new Promise(done => { pollTimer = setTimeout(done, 1500); });
+        if (!current()) return;
+      }
     } catch (error) {
-      if (active() && generation === version) notice.textContent = error.message;
+      if (!current()) return;
+      spinner.hidden = true;
+      if (!quiet) notice.textContent = error.message;
     }
   }
   account.addEventListener('change',load);
   search.addEventListener('input',()=>{
-    const version = ++generation, requested = account.value, query = search.value.trim();
-    clearTimeout(searchTimer);
+    const version = generation, requested = account.value, query = search.value.trim();
+    clearTimeout(searchTimer); ++asked;
     if (!query) {
       showDefaultSessions();
       notice.textContent = '';
@@ -1657,22 +1709,9 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
     const needle = query.toLowerCase();
     const matches = initial.filter(row => [row.title,row.cwd,row.id].some(value=>value.toLowerCase().includes(needle)));
     showSessions(matches);
-    const empty = 'No sessions match this search.';
-    notice.textContent = matches.length ? '' : empty;
     // Search the account directly because the default results contain only one row per title.
     notice.textContent = matches.length ? '' : 'Searching sessions…';
-    searchTimer = setTimeout(async ()=>{
-      if (!active() || saving || generation !== version) return;
-      try {
-        const params = new URLSearchParams({account:requested,q:query});
-        const rows = await api('session-import/list?'+params);
-        if (!active() || saving || generation !== version) return;
-        showSessions(rows,true);
-        notice.textContent = rows.length ? '' : empty;
-      } catch (error) {
-        if (active() && !saving && generation === version) notice.textContent = error.message;
-      }
-    },200);
+    searchTimer = setTimeout(() => { if (active() && !saving && generation === version) void searchAccount(version, requested, query); },200);
   });
   sessions.addEventListener('change',()=>{
     const row = selection();
@@ -1695,7 +1734,7 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
     event.preventDefault();
     const row=selection(), handle=handleFromName(name.value);
     if (!active() || saving || !row || !handle || !confirm.checked || row.launch==='unavailable') return;
-    saving=true; ++generation; clearTimeout(searchTimer); setBusy(true);
+    saving=true; ++generation; clearTimeout(searchTimer); clearTimeout(pollTimer); spinner.hidden=true; setBusy(true);
     account.disabled=search.disabled=sessions.disabled=name.disabled=cancel.disabled=true; update();
     notice.textContent='Importing session…';
     let result;
@@ -1704,6 +1743,8 @@ function poolSessionImport(pos, accounts, dialog, current, setBusy, back, backLa
       ...(memoryChoice?.include.checked && memoryChoice.keys.length ? { memories:{ scope:memoryChoice.scope, keys:memoryChoice.keys } } : {}) }); }
     catch(error) {
       if (active()) notice.textContent=error.message;
+      // Importing stopped the listing. It carries on under what was refused, so a choice that has gone is taken away.
+      queueMicrotask(() => { if (active() && !saving) void follow(false, true); });
       return;
     } finally {
       saving=false; setBusy(false); account.disabled=search.disabled=sessions.disabled=name.disabled=cancel.disabled=false; update();
