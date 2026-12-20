@@ -73,6 +73,22 @@ const refChip = (ref, kids, tip) => el(/^(T-\d+|C-\d+|kb:|@)/.test(ref) ? 'a' : 
 const tChip = (t, cap) => refChip(t.ref, [cap ? cap + ' ' : '', t.ref, ' ', t.short || t.title, ' ', statusChip(t.status)]);
 const metaChip = (cap, ref) => refChip(ref, [cap + ' ',ref]);
 
+export function ticketBlockerDetails(ticket) {
+  // Older Serve builds expose only the explicit blocked status.
+  const blockers = ticket.blocked === true ? ticket.blockers ?? []
+    : ticket.blocked === undefined && ticket.status === 'blocked' ? [{ kind: 'explicit', reason: ticket.now }] : [];
+  const reasons = blockers.flatMap(blocker => {
+    if (blocker.kind === 'explicit') return [el('li', {}, 'Explicit blocker', blocker.reason ? [' — ', linkify(blocker.reason)] : null)];
+    if (blocker.kind === 'dependency') return [el('li', {}, tChip(blocker))];
+    return [];
+  });
+  return {
+    includesNow: blockers.some(blocker => blocker.kind === 'explicit' && blocker.reason === ticket.now),
+    panel: reasons.length ? el('section', { class: 'ticket-blockers', 'aria-label': 'Ticket blockers' },
+      el('h2', {}, 'Blocked by'), el('ul', {}, reasons)) : null,
+  };
+}
+
 export function ticketRow(t, selected = false, href = hrefFor(t.ref)) {
   return el('a', {class:'ticket-row' + (selected ? ' selected' : ''),href,'aria-current':selected ? 'page' : null},
     el('div', {class:'ticket-row-id'}, t.ref, ' ', statusChip(t.status),
@@ -331,11 +347,13 @@ export function createTicketsView({sidebarHost,detailHost,context,api,tool,repor
       [...t.log.entries].reverse().map(l=>el('div',{class:'ticket-log-row'},when(l.at),' ',refChip(l.by),' ',linkify(l.body)))):null;
     const sourceRefs=editors.codeReferenceRow(t);
     sourceRefs?.querySelectorAll('details').forEach((node,i)=>{node.open=!!ui['source-'+i];node.addEventListener('toggle',()=>{if(node.isConnected)ui['source-'+i]=node.open;});});
+    const blockers = ticketBlockerDetails(t);
     const detail=el('article',{class:'ticket-detail'},el('header',{},
       el('div',{class:'ticket-identity'},t.ref,' ',statusChip(t.status),t.kind!=='task'?' · '+t.kind:'',['high','urgent'].includes(t.priority)?' · '+t.priority:'',
         t.assignee_paused?el('span',{class:'pausedtag'},'assignee paused'):null),el('h1',{},t.title),
       el('div',{class:'ticket-assignee'},t.assignee?refChip(t.assignee):'unassigned',t.due_at?' · due '+t.due_at.slice(0,10):''),
-      t.now?el('div',{class:'ticket-now'},el('span',{class:'muted'},'Now '),linkify(t.now)):null,
+      blockers.panel,
+      t.now&&!blockers.includesNow?el('div',{class:'ticket-now'},el('span',{class:'muted'},'Now '),linkify(t.now)):null,
       t.result?el('div',{class:'ticket-result'},el('strong',{},'Result '),md(t.result,true)):null,
       t.sign_off?el('section',{class:'ticket-review'},el('h3',{},'Signed off'),
         el('p',{},[t.sign_off.by,t.sign_off.mode==='author'?'Independent review skipped':'Independent approval',t.sign_off.reason].filter(Boolean).join(' · ')),
