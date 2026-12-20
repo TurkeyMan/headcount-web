@@ -37,7 +37,9 @@
 
 /* Chat. */
 .session { display: flex; flex-direction: column; gap: 10px; max-width: 860px; }
-.session-line { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: var(--text-small); }
+.session-pick { width: auto; max-width: 320px; height: 24px; padding: 0 6px; font-weight: 700; }
+/* The line that says which session is read stays in sight while the session scrolls under it. */
+.session-line { position: sticky; top: calc(-1 * var(--pad)); z-index: 1; display: flex; align-items: center; gap: 10px; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0; padding: 6px var(--pad); border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: var(--text-small); }
 .session .told { padding: 6px 10px; border-left: 2px solid var(--line-strong, var(--line)); background: var(--panel); }
 .session .told .label { display: block; color: var(--ink-3); font-size: var(--text-small); }
 .session pre { margin: 4px 0 0; overflow: auto; max-height: 320px; white-space: pre-wrap; font: var(--text-small)/1.5 var(--font-mono); }

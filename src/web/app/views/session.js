@@ -21,8 +21,9 @@ function gathered(entries) {
 
 /**
  * The session face of an agent's view. `source` is a live value of
- * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text }] }, or null where
- * the agent has never run. Gives { root, draw }; what was unfolded stays unfolded as the session grows.
+ * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text }], others }, or null
+ * where the agent has never run. `others` lists every session of the agent as [{ id, says }], and `source.choose(id)` reads
+ * another of them. Gives { root, draw }; what was unfolded stays unfolded as the session grows.
  */
 export function sessionFace(source, { addressOf, labelOf }) {
   const root = el('div', { class: 'session' }), open = new Set();
@@ -33,7 +34,11 @@ export function sessionFace(source, { addressOf, labelOf }) {
     if (session === undefined) return fill(root, source.error ? el('p', { class: 'quiet' }, 'Could not read the session: ' + source.error.message) : skeleton(70, 92, 55, 84, 40));
     if (!session) return fill(root, el('p', { class: 'quiet' }, 'This agent has not run a session yet.'));
     fill(root,
-      el('div', { class: 'session-line' }, el('b', {}, session.id), statePill(session.status), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
+      el('div', { class: 'session-line' },
+        // Where the agent has run more than once, the session read is chosen here; the one in progress comes first.
+        session.others?.length > 1 && source.choose ? el('select', { class: 'field session-pick', 'aria-label': 'Session', onchange: event => { open.clear(); source.choose(event.target.value); } },
+          session.others.map(one => el('option', { value: one.id, selected: one.id === session.id }, one.says))) : el('b', {}, session.id),
+        statePill(session.status), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
         session.cost ? el('span', {}, session.cost) : null,
         session.ticket ? el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'ticket/' + session.ticket } }, session.ticket) : null),
       session.total > session.entries.length ? el('p', { class: 'faint' }, `The last ${session.entries.length} of ${session.total} entries.`) : null,

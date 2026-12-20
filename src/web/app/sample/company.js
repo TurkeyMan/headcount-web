@@ -166,9 +166,14 @@ export const watch = {
     { at: '10:14', text: person(handle).doing ?? 'Idle' }, { at: '10:13', text: 'Ran the tests: 102 passed' }, { at: '10:11', text: 'Edited 3 files' },
     { at: '10:09', text: 'Posted in a chat' }, { at: '10:06', text: 'Read the ticket and two articles' }, { at: '10:02', text: 'Started a turn' },
     ...Array.from({ length: 40 }, (_, index) => ({ at: '09:' + String(59 - index).padStart(2, '0'), text: 'Ran a command' }))]),
+  // The agent's current session, and one before it that was brought in from another program; choose(id) reads the other.
   session(handle) {
-    const who = person(handle);
-    return still({ id: 'S-' + (400 + people.indexOf(who)), status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212, entries: [
+    const who = person(handle), now = 'S-' + (400 + people.indexOf(who)), before = 'S-' + (300 + people.indexOf(who)), heard = new Set();
+    const others = [{ id: now, says: now + ' · ' + (who.state === 'working' ? 'working' : 'idle') }, { id: before, says: before + ' · ended · imported' }];
+    const earlier = { id: before, status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 2, others, entries: [
+      { n: 1, kind: 'text', role: 'user', text: 'Pick up where the terminal session left off.' },
+      { n: 2, kind: 'text', role: 'assistant', text: 'Carried over from the earlier session: the upload test is flaky because of a shared port.' }] };
+    const current = ({ id: now, others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212, entries: [
       { n: 201, kind: 'text', role: 'user', text: 'T-431 is yours. Read it, then say what you will do first.' },
       { n: 202, kind: 'call', name: 'ticket_get', text: '{ "ticket": "T-431" }' }, { n: 203, kind: 'result', name: 'ticket_get', text: 'T-431 [task] Remember the workspace layout…' },
       { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },
@@ -177,6 +182,9 @@ export const watch = {
       { n: 209, kind: 'call', name: 'Bash', text: 'npm test -- test/core/workspace-layout.mjs' }, { n: 210, kind: 'result', name: 'Bash', text: 'PASS restores a saved layout\nPASS rejects a layout that shows one place twice\n2 passed' },
       { n: 211, kind: 'call', name: 'Bash', text: 'git commit -m "Check a saved layout before restoring it"' },
       { n: 212, kind: 'text', role: 'assistant', text: 'The check is in and tested. Next: saving on change.' }] });
+    let shown = current;
+    return { get value() { return shown; }, loaded: true, error: null, subscribe(hear) { heard.add(hear); return () => heard.delete(hear); },
+      choose(id) { shown = id === before ? earlier : current; for (const hear of heard) hear(); } };
   },
   article(slug) {
     const article = articles.find(one => one.slug === slug);

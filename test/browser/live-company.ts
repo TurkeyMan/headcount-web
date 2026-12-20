@@ -279,6 +279,17 @@ try {
   await steps.locator('> summary').click();
   await steps.locator('details.step > summary', { hasText: 'src/errors.js' }).click();
   await session.getByText('the errors source').waitFor();
+  // Another session of the agent is read by choosing it, and the first by choosing it back.
+  h.db.run(`INSERT INTO sessions (staff_id,status,runtime,sdk_session_id,created_at,updated_at) VALUES (?,?,?,?,?,?)`, ada.id, 'ended', 'gemini', 'fixture-other', at, at);
+  const other = h.db.get<{ id: number }>('SELECT max(id) AS id FROM sessions')!.id;
+  recordsFor(h.context).appendGemini(other, 'fixture-other', [{ role: 'user', kind: 'text', text: 'Tidy the errors.' }, { role: 'assistant', kind: 'text', text: 'The errors are tidied.' }]);
+  const pick = session.getByLabel('Session');
+  await pick.waitFor({ timeout: 15_000 });
+  await pick.selectOption('S-' + other);
+  await session.locator('.said', { hasText: 'The errors are tidied.' }).waitFor({ timeout: 15_000 });
+  assert.equal(await session.getByText('The form is built.').count(), 0);
+  await session.getByLabel('Session').selectOption('S-' + sid);
+  await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
   pass('a session reads as words, with its steps folded');
   await shot('l4-live-session');
 
