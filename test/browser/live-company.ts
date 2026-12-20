@@ -379,6 +379,18 @@ try {
   await nav('Model accounts').click();
   await settings.locator('.item-list .row', { hasText: 'anthropic' }).click();
   await settings.getByText('Signs in with').waitFor();
+  // What the person follows besides their own work: a watch is added and stopped.
+  await nav('Following').click();
+  await settings.getByRole('button', { name: 'Follow something' }).click();
+  await settings.locator('.add-form').getByLabel('Kind').selectOption('kb_article');
+  await settings.locator('.add-form').getByLabel('What').fill('kb:how-we-sign-in');
+  await settings.locator('.add-form').getByRole('button', { name: 'Follow something' }).click();
+  await settings.locator('.things tbody tr', { hasText: 'kb:how-we-sign-in' }).waitFor();
+  assert.deepEqual(h.subscriptions(operator.id).map(one => [one.target_type, one.target]), [['kb_article', 'kb:how-we-sign-in']]);
+  await settings.locator('.things tbody tr', { hasText: 'kb:how-we-sign-in' }).getByRole('button', { name: 'Stop' }).click();
+  await settings.locator('.things tbody tr', { hasText: 'kb:how-we-sign-in' }).waitFor({ state: 'detached' });
+  assert.deepEqual(h.subscriptions(operator.id), []);
+
   // What belongs to the person and to the server: a token is shown once when made and revoked after; the browser in use is listed.
   await nav('Access tokens').click();
   await settings.getByRole('button', { name: 'New token' }).click();
