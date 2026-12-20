@@ -3,6 +3,7 @@
 // what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
 import { stack } from '../shell/settings.js';
 import { ago } from '../../core/format.js';
+import { handleFromName } from '../../core/staff.js';
 import { byStrength } from './company.js';
 
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
@@ -84,6 +85,8 @@ export function liveSettings(client, company, serve = null) {
           run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] }];
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null;
   const person = {}, projectPolicy = {};
+  // The short name a new thing is known by is made from what it is called.
+  const idFrom = (text, what) => { const id = handleFromName(text ?? ''); if (!id) throw new Error(`Give it a ${what} with a letter or a digit in it.`); return id; };
   // Every model of every account in use, the strongest first, and any the role already names that is no longer offered.
   const pairChoices = role => {
     const offered = accounts.filter(account => !account.disabled).flatMap(account => (account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ id: model.id, value: account.id + '|' + model.id, label: `${model.name || model.id} on ${account.name}` })))
@@ -111,7 +114,11 @@ export function liveSettings(client, company, serve = null) {
       } },
     { id: 'roles', scope: 'Company', title: 'Roles', about: 'What each role is for, who it answers to and what its holders are told.',
       async load() { roles = listOf(await api.roles.list(), 'positions'); },
-      items: { noun: 'role', list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
+      items: { noun: 'role', add: { label: 'New role', fields: () => [{ key: 'name', label: 'Title', kind: 'text' },
+          { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'standing', label: 'held by named people' }, { value: 'worker', label: 'a pool agents are added to' }] },
+          { key: 'reports_to', label: 'Answers to', kind: 'choice', options: [{ value: '', label: 'No one' }, ...roles.map(one => ({ value: one.slug, label: one.title }))] }],
+          async run(made) { const slug = idFrom(made.name, 'title'); await api.roles.define({ slug, title: made.name.trim(), kind: made.kind, ...(made.reports_to ? { reports_to: made.reports_to } : {}) }); return slug; } },
+        list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
           // What a holder may run on is a choice of one model on one account, so the two are chosen together.
           async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts)]); },
@@ -126,7 +133,9 @@ export function liveSettings(client, company, serve = null) {
               { key: 'title', label: 'Title', kind: 'text' },
               { key: 'reports_to', label: 'Answers to', kind: 'choice', options: [{ value: '', label: 'No one' }, ...roles.filter(one => one.slug !== slug).map(one => ({ value: one.slug, label: one.title }))] },
               { key: 'can_manage', label: 'May manage', help: 'Hire, assign, change roles and settle what the company decides.', kind: 'toggle' },
-              { key: 'held', label: 'Held by', kind: 'info', value: role.occupants.join(', ') || 'No one', source: role.kind === 'worker' ? 'A pool of workers' : null }] },
+              { key: 'held', label: 'Held by', kind: 'table', columns: [['who', 'Who']], rows: () => role.occupants.map(who => ({ who })),
+                add: { label: 'Add a person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'agent', label: 'an agent' }, { value: 'human', label: 'a person' }] }],
+                  async run(made) { await api.staff.hire({ handle: idFrom(made.name, 'name'), name: made.name.trim(), kind: made.kind, position: slug }); await client.watch.state().refresh?.(); } } }] },
             { title: 'What it does', fields: [
               { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
               { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
@@ -136,7 +145,8 @@ export function liveSettings(client, company, serve = null) {
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
                 { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] }]; } }) } },
-    { id: 'people', scope: 'Company', title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
+    // A person's own details are opened from where the person stands in the lists, so the page is not among the others.
+    { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
           async load() { person[handle] = await api.staff.get(handle); },
@@ -171,7 +181,9 @@ export function liveSettings(client, company, serve = null) {
       sections: [{ fields: [{ key: 'behind', label: 'Remind to rebase when behind by', help: '0 never reminds. Empty goes back to the usual 5. A project can set its own, under Projects.', kind: 'number', min: 0, max: 1000, unit: 'commits' }] }] },
     { id: 'projects', scope: 'Company', title: 'Projects', about: 'What the company is building and who leads each.',
       async load() { projects = listOf(await api.projects.list(), 'projects'); },
-      items: { noun: 'project', list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
+      items: { noun: 'project', add: { label: 'New project', fields: [{ key: 'name', label: 'Name', kind: 'text' }],
+          async run(made) { const slug = idFrom(made.name, 'name'); await api.projects.define({ slug, name: made.name.trim() }); return slug; } },
+        list: () => projects.map(project => ({ id: project.slug, title: project.name, detail: [project.status, project.now].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return projectOf(slug)?.name ?? slug; },
           // The reminder is a manager's to read; without it the page still shows the project.
           async load() {

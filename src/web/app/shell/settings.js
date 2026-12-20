@@ -49,9 +49,10 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
 
 /**
  * state: the store of the person's choices. pages: the settings the company offers, or none where they are not joined
- * yet. first: the id of the page to open on.
+ * yet. first: the page to open on, by its id, or "page/item" for one of its things. alone: only that is shown, without
+ * the list of pages, as a window about the one thing. A page marked `apart` is reached only that way.
  */
-export function showSettings(state, pages = [], first = 'appearance') {
+export function showSettings(state, pages = [], first = 'appearance', { alone = false } = {}) {
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map();
@@ -121,17 +122,24 @@ export function showSettings(state, pages = [], first = 'appearance') {
     drawList();
     return holder;
   };
-  const table = field => {
-    const rowsNow = field.rows(), adding = el('div', { class: 'add-form', hidden: '' }), made = {};
-    const addButton = field.add ? el('button', { class: 'button', onclick: () => {
-      for (const one of field.add.fields) made[one.key] = one.options ? option(one.options[0]).value : '';
-      fill(adding, field.add.fields.map(one => el('label', {}, el('span', {}, one.label), input(one, made, value => { made[one.key] = value; }))),
-        el('span', { class: 'act' }, el('button', { class: 'button primary', onclick: async () => {
-          try { await field.add.run({ ...made }); await redraw(); }
-          catch (error) { adding.querySelector('.refused')?.remove(); adding.append(el('span', { class: 'confirm refused', role: 'alert' }, error.message)); }
-        } }, field.add.label), el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
+  // Adding a thing: a button that opens a few fields in place. `then` is given what adding made, once it is made.
+  const adder = (add, then) => {
+    const adding = el('div', { class: 'add-form', hidden: '' }), made = {};
+    const addButton = el('button', { class: 'button', onclick: () => {
+      const fields = typeof add.fields === 'function' ? add.fields() : add.fields;
+      for (const one of fields) made[one.key] = one.options ? option(one.options[0]).value : '';
+      fill(adding, fields.map(one => el('label', {}, el('span', {}, one.label), input(one, made, value => { made[one.key] = value; }))),
+        el('span', { class: 'act' }, el('button', { class: 'button primary', onclick: async event => {
+          const button = event.currentTarget; button.disabled = true;
+          try { await then(await add.run({ ...made })); }
+          catch (error) { button.disabled = false; adding.querySelector('.refused')?.remove(); adding.append(el('span', { class: 'confirm refused', role: 'alert' }, error.message)); }
+        } }, add.label), el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
       adding.hidden = false; addButton.hidden = true; adding.querySelector('input, select')?.focus();
-    } }, icon('plus'), field.add.label) : null;
+    } }, icon('plus'), add.label);
+    return [addButton, adding];
+  };
+  const table = field => {
+    const rowsNow = field.rows(), [addButton, adding] = field.add ? adder(field.add, redraw) : [null, null];
     return el('div', { class: 'things' },
       rowsNow.length ? el('table', {}, el('thead', {}, el('tr', {}, field.columns.map(([, title]) => el('th', {}, title)), el('th'))),
         el('tbody', {}, rowsNow.map(row => el('tr', {}, field.columns.map(([key]) => el('td', {}, row[key])),
@@ -155,11 +163,13 @@ export function showSettings(state, pages = [], first = 'appearance') {
 
   function draw() {
     const page = all.find(one => one.id === at.page);
-    heading.replaceChildren(...(at.item ? [el('button', { class: 'crumb', onclick: () => open(page.id) }, page.title), el('span', { class: 'faint' }, ' › '), shown.title] : [page.title]));
+    heading.replaceChildren(...(at.item && !alone ? [el('button', { class: 'crumb', onclick: () => open(page.id) }, page.title), el('span', { class: 'faint' }, ' › '), shown.title] : [page.title]));
     fill(body, el('p', { class: 'about' }, at.item ? null : page.about),
       page.items && !at.item ? el('div', { class: 'item-list' },
         page.items.list().map(item => el('button', { class: 'row tall', onclick: () => open(page.id, item.id) }, el('span', { class: 'text' }, el('span', { class: 'title' }, item.title), el('span', { class: 'detail' }, item.detail)), icon('forward'))),
-        page.items.add ? el('button', { class: 'button', disabled: '', title: 'Not yet' }, icon('plus'), page.items.add) : null) : null,
+        // A thing added to the list is opened, to be filled in.
+        typeof page.items.add === 'string' ? el('button', { class: 'button', disabled: '', title: 'Not yet' }, icon('plus'), page.items.add)
+          : page.items.add ? adder(page.items.add, id => open(page.id, id)) : null) : null,
       sectionsOf(shown).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') + (section.level ? ' level' : '') },
         section.pick ? el('div', { class: 'level-head' }, el('h4', {}, section.title), pickOf(section.pick)) : section.title ? el('h4', {}, section.title) : null, section.about ? el('p', { class: 'about' }, section.about) : null, section.fields.map(fieldRow))));
     drawBar();
@@ -207,12 +217,12 @@ export function showSettings(state, pages = [], first = 'appearance') {
   } });
 
   const nav = el('nav', {}, el('h2', {}, 'Settings'), find, SCOPES.map(scope => {
-    const inScope = all.filter(page => page.scope === scope);
+    const inScope = all.filter(page => page.scope === scope && !page.apart);
     return inScope.length ? [el('div', { class: 'section-title' }, scope),
       inScope.map(page => { const row = el('button', { class: 'row', onclick: () => open(page.id) }, page.title); rows.set(page.id, row); return row; })] : null;
   }));
-  const close = showOverlay(el('div', { class: 'window settings' }, nav,
+  const close = showOverlay(el('div', { class: 'window settings' + (alone ? ' alone' : '') }, alone ? null : nav,
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
       el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings' });
-  open(first);
+  open(...first.split('/'));
 }

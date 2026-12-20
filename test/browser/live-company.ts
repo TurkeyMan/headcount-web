@@ -346,7 +346,26 @@ try {
   assert.equal(h.db.get<{ description: string }>(`SELECT description FROM positions WHERE slug='builder'`)!.description, 'Builds what the tickets ask for.');
   assert.deepEqual(JSON.parse(h.db.get<{ worker_model_pairs: string }>(`SELECT worker_model_pairs FROM positions WHERE slug='builder'`)!.worker_model_pairs).map((pair: { model: string }) => pair.model), ['gpt-fixture']);
   assert.equal(await settings.getByLabel('Model, and the account it runs on 1').inputValue(), codexAccount.id + '|gpt-fixture');
+  // A role, a person and a project are added from their lists, and what is added is opened.
+  await nav('Roles').click();
+  await settings.getByRole('button', { name: 'New role' }).click();
+  await settings.locator('.add-form').getByLabel('Title').fill('Night Watch');
+  await settings.locator('.add-form').getByLabel('Answers to').selectOption({ label: 'Manager' });
+  await settings.locator('.add-form').getByRole('button', { name: 'New role' }).click();
+  assert.equal(await settings.getByLabel('Title', { exact: true }).inputValue(), 'Night Watch');
+  assert.equal(h.position('night-watch').title, 'Night Watch');
+  assert.equal(await nav('People').count(), 0, 'people are set up from the lists, not from a page of settings');
+  await settings.getByRole('button', { name: 'Add a person' }).click();
+  await settings.locator('.add-form').getByLabel('Name').fill('Nel Owl');
+  await settings.locator('.add-form').getByRole('button', { name: 'Add a person' }).click();
+  await settings.locator('.setting[data-key="held"] tbody tr', { hasText: 'nel-owl' }).waitFor();
+  assert.equal(h.staff('nel-owl').kind, 'agent');
   await nav('Projects').click();
+  await settings.getByRole('button', { name: 'New project' }).click();
+  await settings.locator('.add-form').getByLabel('Name').fill('Field Kit');
+  await settings.locator('.add-form').getByRole('button', { name: 'New project' }).click();
+  assert.equal(await settings.getByLabel('Name', { exact: true }).inputValue(), 'Field Kit');
+  assert.equal(h.project('field-kit').name, 'Field Kit');
   await nav('Model accounts').click();
   await settings.locator('.item-list .row', { hasText: 'anthropic' }).click();
   await settings.getByText('Signs in with').waitFor();
@@ -373,6 +392,19 @@ try {
   await shot('l5-live-settings');
   await page.keyboard.press('Escape');
   pass('settings are read from Serve and saved to it');
+
+  // A person's own details open from their row, as a window about them alone.
+  await mode('Team');
+  await row('Ada').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Details of Ada…' }).click();
+  const about = page.locator('.settings.alone');
+  assert.equal(await about.locator('nav').count(), 0);
+  await about.getByLabel('Knows about').fill('forms, sign-in');
+  await about.getByRole('button', { name: 'Save', exact: true }).click();
+  await about.locator('.save-bar').waitFor({ state: 'hidden' });
+  assert.deepEqual(h.tagsOf('staff', ada.id).sort(), ['forms', 'sign-in']);
+  await page.keyboard.press('Escape');
+  pass('a person is set up from their row');
 
   // A pool keeps its heading while empty, and an agent is added to it by name; what Serve refuses is said.
   await mode('Team');

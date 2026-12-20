@@ -223,7 +223,7 @@ try {
   await shot('7-settings-role');
   await settings.getByLabel('Title').fill('Chief of everything');
   await settings.locator('.save-bar').getByText('Changes not saved').waitFor();
-  await nav('People').click();
+  await nav('Projects').click();
   assert.equal(await settings.getByLabel('Title').count(), 1, 'the page stays until the change is saved or discarded');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   assert.equal(await settings.locator('.save-bar').isVisible(), false);
@@ -262,6 +262,17 @@ try {
   assert.equal(await settings.locator('.save-bar').isVisible(), false);
   assert.equal(await level(2).getByLabel('Text').inputValue(), 'Changed for the role.');
   await shot('8b-settings-guidance');
+  // A thing added to a list is opened to be filled in; a name already taken is refused in place.
+  await nav('Projects').click();
+  await settings.getByRole('button', { name: 'New project' }).click();
+  await settings.locator('.add-form').getByLabel('Name').fill('Server');
+  await settings.locator('.add-form').getByRole('button', { name: 'New project' }).click();
+  await settings.locator('.add-form [role=alert]', { hasText: 'taken' }).waitFor();
+  await settings.locator('.add-form').getByLabel('Name').fill('Field kit');
+  await settings.locator('.add-form').getByRole('button', { name: 'New project' }).click();
+  assert.equal(await settings.getByLabel('Name', { exact: true }).inputValue(), 'Field kit');
+  await settings.locator('.crumb').click();
+  await settings.locator('.item-list .row', { hasText: 'Field kit' }).waitFor();
   // What cannot be undone asks first, in place.
   await nav('Access tokens').click();
   await settings.getByRole('button', { name: 'Revoke' }).first().click();

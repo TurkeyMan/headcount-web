@@ -35,8 +35,10 @@ export function startShell(root, { company, memory, account = null, settings = [
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
     const person = company.describe(address).person;
-    return [...workspace.menuForAddress(address), ...(person?.kind === 'agent' && company.modelChoices ? ['divider',
-      { label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [])];
+    // A person is set up from where they stand in the lists: their own details, and for an agent what it runs on.
+    const details = person && settings.some(page => page.id === 'people') ? [{ label: `Details of ${person.name}…`, run: () => showSettings(state, settings, 'people/' + person.handle, { alone: true }) }] : [];
+    const runsOn = person?.kind === 'agent' && company.modelChoices ? [{ label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [];
+    return [...workspace.menuForAddress(address), ...(details.length || runsOn.length ? ['divider', ...details, ...runsOn] : [])];
   };
   enableLinks(frame, { ...workspace, menuForAddress });
 
