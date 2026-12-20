@@ -7,6 +7,7 @@ import { createStore } from '../ui/store.js';
 import { renderView } from '../views/index.js';
 import { enableLinks } from '../workspace/links.js';
 import { createWorkspace } from '../workspace/workspace.js';
+import { showImport } from './import.js';
 import { showModelPicker } from './model-picker.js';
 import { createNavigator, MODES } from './navigator.js';
 import { showPalette } from './palette.js';
@@ -63,7 +64,8 @@ export function startShell(root, { company, memory, account = null, settings = [
       el('button', { class: 'rail-button', 'aria-label': 'Settings', title: 'Settings', onclick: () => showSettings(state, settings) }, icon('settings')));
   }
   const list = createNavigator(navigator, { sample: company,
-    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts') });
+    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
+    onImport: pool => showImport(company, pool, { then: handle => workspace.open('chat/@' + handle) }) });
 
   state.subscribe((now, before) => { setTheme(now.theme); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });

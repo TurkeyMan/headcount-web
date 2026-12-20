@@ -137,3 +137,24 @@
 .palette .row[aria-selected="true"] .trailing { color: inherit; }
 .palette .foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--text-small); }
 .palette .none { padding: 18px 14px; color: var(--ink-3); }
+/* Importing a session: a form over the workspace, with the sessions as a list to choose from. */
+.import { place-self: center; display: grid; gap: 10px; width: min(560px, 94vw); max-height: 92vh; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-large); background: var(--surface); box-shadow: var(--shadow-overlay); overflow: auto; }
+.import h2 { font-size: var(--text-title); font-weight: 650; }
+.import label { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 8px; }
+.import label.check { grid-template-columns: auto minmax(0, 1fr); }
+.import-head { display: flex; align-items: center; gap: 8px; height: 16px; }
+.import .group-title { color: var(--ink-3); font-size: var(--text-tiny); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.import-list { display: grid; align-content: start; height: 220px; border: 1px solid var(--line); background: var(--raised); }
+.import-row { display: grid; gap: 1px; padding: 5px 10px; text-align: left; }
+.import-row + .import-row { border-top: 1px solid var(--line); }
+.import-row:hover { background: var(--hover); }
+.import-row[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); }
+.import-row[aria-selected="true"] .quiet { color: inherit; opacity: .75; }
+.import-row .quiet, .import-about, .import p[role] { font-size: var(--text-small); }
+.import p:empty, .import-about:empty { display: none; }
+.import-about { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); }
+.import .refused { color: var(--failed); }
+.import footer { display: flex; justify-content: flex-end; gap: 8px; }
+.spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spinner .8s linear infinite; }
+.spinner[hidden] { display: none; }
+@keyframes spinner { to { rotate: 360deg; } }

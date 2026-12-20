@@ -35,9 +35,9 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
 
 /**
  * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
- * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts. Gives { draw(mode) }.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool. Gives { draw(mode) }.
  */
-export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits }) {
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport }) {
   // What the person has narrowed or folded, kept while the app is open.
   const view = { team: 'all', tickets: 'open', folded: new Set() };
   let mode = 'attention';
@@ -94,7 +94,9 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       try { await sample.join(pool.id, name.value.trim()); view.adding = null; drawNow(); }
       catch (error) { says.textContent = error.message; create.disabled = false; name.focus(); }
     }, onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); view.adding = null; drawNow(); } } },
-      name, create, says);
+      name, create,
+      sample.imports?.offered ? el('button', { class: 'link', type: 'button', onclick: () => { view.adding = null; drawNow(); onImport(pool); } }, 'Import a session…') : null,
+      says);
   };
   const everyoneUnder = handle => sample.people.filter(p => p.reportsTo === handle).flatMap(p => [p, ...everyoneUnder(p.handle)]);
 

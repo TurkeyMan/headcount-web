@@ -245,7 +245,12 @@ export function createApi({ read, ask, query, change, run }) {
 
     sessionImport: {
       accounts: signal => read('session-import/accounts', signal),
-      list: (account, { q } = {}, signal) => read(withQuery('session-import/list', { account, q }), signal),
+      /**
+       * The sessions of an account. `cache` answers at once with { sessions, refreshing, refresh_error? } from what Serve
+       * last read, and `refresh` has it read again; without `cache` it gives the rows once they have been read.
+       */
+      list: (account, { q, groupTitles, cache, refresh } = {}, signal) => read(withQuery('session-import/list',
+        { account, q, group_titles: groupTitles ? 1 : undefined, cache: cache ? 1 : undefined, refresh: refresh ? 1 : undefined }), signal),
       /** { account, cwd, position, scope? } */
       memories: (request, signal) => ask('session-import/memories', request, signal),
       /** Imports a provider session as a new worker; gives { worker, memories }. */

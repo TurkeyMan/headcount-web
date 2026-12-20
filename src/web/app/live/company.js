@@ -226,6 +226,28 @@ export function createLiveCompany({ client, name }) {
       await client.watch.state().refresh?.();
     },
 
+    /**
+     * Bringing in a session another program holds on this machine. Serve answers a listing from what it last read and
+     * says whether it is reading again; an older Serve gives only the rows, once it has read them.
+     */
+    imports: {
+      get offered() { return !!state.value?.can_import_session; },
+      accounts: () => client.api.sessionImport.accounts(),
+      async list(account, { q, fresh } = {}) {
+        const answer = await client.api.sessionImport.list(account, { q, groupTitles: !q, cache: true, refresh: fresh });
+        return Array.isArray(answer) ? { sessions: answer, refreshing: false, error: null }
+          : { sessions: answer.sessions, refreshing: !!answer.refreshing && !answer.refresh_error, error: answer.refresh_error ?? null };
+      },
+      async run(role, name, account, session) {
+        const handle = handleFromName(name);
+        if (!handle) throw new Error('The name needs a letter or a digit to make a handle from.');
+        const made = await client.api.sessionImport.run({ position: role, name, handle, account,
+          id: session.id, profile: session.profile, cwd: session.cwd, launch: session.launch });
+        await state.refresh?.();
+        return bare(made.worker);
+      },
+    },
+
     /** The whole of one memory from an agent's context: { text, updated, by }. */
     async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, updated: ago(read.updated_at), by: bare(read.updated_by) }; },
 

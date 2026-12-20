@@ -2,13 +2,15 @@
 // holds, follow it as it changes, and a message can be sent.
 import assert from 'node:assert/strict';
 import { byStrength } from '../../src/web/app/live/company.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { CompanyContext } from '#headcount/company.ts';
 import { registerCompany } from '#headcount/company-registration.ts';
 import { DB } from '#headcount/db.ts';
+import { SessionImports } from '#headcount/external-session-import.ts';
 import { Harness } from '#headcount/harness.ts';
 import { openWebCompanies } from '#headcount/web-companies.ts';
 import { recordsFor } from '#headcount/records.ts';
@@ -23,6 +25,12 @@ const shots = process.env.SCAFFOLD_SHOTS;
 
 const root = mkdtempSync(join(tmpdir(), 'headcount-live-company-'));
 const authDb = join(root, 'auth.db');
+// A session held by another program, in a folder of its own, for the import.
+process.env.CODEX_HOME = join(root, 'codex-profile');
+process.env.HARNESS_CODEX_BIN = fileURLToPath(new URL('../fixtures/local-codex-fork.cjs', import.meta.url));
+mkdirSync(process.env.CODEX_HOME);
+mkdirSync(join(root, 'checkout'));
+const heldFolder = realpathSync.native(join(root, 'checkout'));
 const h = new Harness(new DB(new CompanyContext(join(root, 'company'), 'fixture')));
 h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
 h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
@@ -53,7 +61,9 @@ let web: ReturnType<typeof startWeb> | undefined;
 const browser = await chromium.launch({ executablePath: process.env.WEB_BOOT_CHROMIUM });
 try {
   const companies = openWebCompanies(h, operator.handle, undefined);
-  await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
+  await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening,
+    sessionImports: new SessionImports(companies.list.map(one => one.h), async () => [
+      { id: 'held-one', title: 'Held session', cwd: heldFolder, model: 'gpt-5.1' }, { id: 'held-two', title: 'Another held session', cwd: heldFolder }], heldFolder) }); });
   const account = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
 
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
@@ -425,6 +435,26 @@ try {
   await row('Hal Nine').waitFor({ timeout: 15_000 });
   assert.equal(h.staff('hal-nine').kind, 'agent');
   pass('an agent is added to a pool by name');
+
+  // A session another program holds is brought into the pool as a new agent.
+  await pool.getByRole('button', { name: 'Add an agent to Hands' }).click();
+  await page.locator('.pool-form').getByRole('button', { name: 'Import a session…' }).click();
+  const bring = page.getByRole('dialog', { name: 'Import a session into Hands' });
+  await bring.getByLabel('Account').selectOption('openai');
+  await bring.locator('.import-row', { hasText: 'Another held session' }).waitFor();
+  await bring.getByRole('img', { name: 'Loading newer sessions' }).waitFor({ state: 'hidden' });
+  await bring.getByLabel('Search sessions').fill('held-one');
+  await bring.locator('.import-row', { hasText: 'Another held session' }).waitFor({ state: 'detached' });
+  await bring.locator('.import-row', { hasText: 'Held session' }).click();
+  await bring.locator('.import-about code', { hasText: heldFolder }).waitFor();
+  await bring.getByLabel('What to call the new agent').fill('Carried Over');
+  await bring.getByRole('checkbox').check();
+  await shot('l7-import');
+  await bring.getByRole('button', { name: 'Import', exact: true }).click();
+  await bring.waitFor({ state: 'detached', timeout: 30_000 });
+  await row('Carried Over').waitFor({ timeout: 15_000 });
+  assert.equal(h.activeSession(h.staff('carried-over').id)!.import_source, 'held-one');
+  pass('a session held elsewhere is brought into a pool');
 
   // Models are ordered strongest first: by kind, then version, then the variant that thinks harder.
   assert.deepEqual(['gemini-3-flash-lite', 'gemini-3-pro-low', 'gemini-2.5-pro', 'gemini-3-flash', 'gemini-3-pro-high', 'claude-haiku-4-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5-mini']

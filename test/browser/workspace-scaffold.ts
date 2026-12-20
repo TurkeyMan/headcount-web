@@ -294,6 +294,50 @@ try {
   assert.equal(await page.locator('.overlay').count(), 0);
   await shot('6-dark');
   pass('search and settings open over the workspace and close back to it');
+
+  // A session is brought into a pool: what is held shows at once, and a spinner turns while newer ones are read.
+  await mode('Team');
+  await page.locator('.navigator .pool-row', { hasText: 'Coder' }).getByRole('button', { name: 'Add an agent to Coder' }).click();
+  await page.locator('.pool-form').getByRole('button', { name: 'Import a session…' }).click();
+  const bring = page.getByRole('dialog', { name: 'Import a session into Coder' });
+  const offered = bring.locator('.import-row'), turning = bring.getByRole('img', { name: 'Loading newer sessions' });
+  await bring.getByLabel('Account').selectOption('openai');
+  await offered.nth(2).waitFor();
+  assert.equal(await turning.isVisible(), true);
+  assert.equal(await offered.count(), 3);
+  await offered.filter({ hasText: 'Sketch the billing export' }).click();
+  await bring.getByText('D:/Code/billing').last().waitFor();
+  await shot('24-import-refreshing');
+  // The newer list arrives: the spinner stops and the choice is kept.
+  await offered.nth(3).waitFor();
+  await turning.waitFor({ state: 'hidden' });
+  assert.equal(await offered.filter({ hasText: 'Sketch the billing export' }).getAttribute('aria-selected'), 'true');
+  await bring.getByLabel('Search sessions').fill('sign-in');
+  await offered.filter({ hasText: 'Sketch' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await offered.locator('.title').allTextContents(), ['Rework the sign-in form']);
+  await bring.getByLabel('Search sessions').fill('');
+  await offered.nth(3).waitFor();
+  // Nothing is brought in until a session is chosen, the folder agreed and a name given.
+  const bringIn = bring.getByRole('button', { name: 'Import', exact: true });
+  await offered.filter({ hasText: 'Notes on the migration' }).click();
+  await bring.getByText('The agent will start in its own home.').waitFor();
+  assert.equal(await bringIn.isDisabled(), true);
+  await bring.getByLabel('What to call the new agent').fill('Ada');
+  assert.equal(await bringIn.isDisabled(), true);
+  await bring.getByRole('checkbox').check();
+  // A refusal is said in the form, which stays as it was.
+  await bringIn.click();
+  await bring.getByRole('alert').filter({ hasText: /taken/ }).waitFor();
+  assert.equal(await offered.filter({ hasText: 'Notes on the migration' }).getAttribute('aria-selected'), 'true');
+  await bring.getByLabel('What to call the new agent').fill('Imp One');
+  await shot('25-import-chosen');
+  await bringIn.click();
+  await bring.waitFor({ state: 'detached' });
+  await row('Imp One').waitFor();
+  // The new agent opens in the workspace. The sample forgets it on a reload, so its tab is closed again.
+  await tab('Imp One').locator('button').click();
+  await mode('Knowledge');
+  pass('a session is brought into a pool, from what is held while newer ones are read');
   assert.notEqual(before, '');
 
   // The layout and the choices come back after a reload.
