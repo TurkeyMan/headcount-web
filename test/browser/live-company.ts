@@ -93,6 +93,10 @@ try {
   await row('Cy').waitFor();
   await page.locator('.navigator .role-row').first().click();
   await row('Ada').waitFor();
+  // A ticket given to someone whose session is on no ticket still shows as in their hand.
+  const given = h.createTicket({ by: operator.id, owner: 'operator', assignee: 'bo', title: 'Review the sign-in page' });
+  h.updateTicket(given, operator.id, { status: 'in_progress' });
+  await row('Bo').getByText('T-' + given, { exact: true }).waitFor({ timeout: 15_000 });
   pass('the team shows the people of the company and what they are doing');
 
   // A ticket shows what Serve holds, and follows it.

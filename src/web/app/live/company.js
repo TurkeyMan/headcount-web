@@ -115,7 +115,7 @@ export function createLiveCompany({ client, name }) {
         state: p.kind === 'human' ? 'human' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
-        doing: doing(p), tickets: p.ticket && p.live !== false ? [p.ticket] : [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
+        doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     };
     people = active.map(shapeOf);
     // Those who have retired stand apart from the team, the latest first.
@@ -149,7 +149,11 @@ export function createLiveCompany({ client, name }) {
     } catch (error) { trouble.set(name, `Could not show the ${name}: ${error.message}`); console.error(error); }
     draw();
   });
-  const draw = () => { const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  // What a person has in hand is the ticket their session is on, then the tickets given to them that are under way.
+  // A session that was not started from a ticket is on none, so without the second its holder would seem idle.
+  const UNDER_WAY = ['in progress', 'review', 'blocked'];
+  const hands = () => { for (const p of people) p.tickets = [...new Set([...p.bound, ...tickets.filter(t => t.assignee === p.handle && UNDER_WAY.includes(t.status)).map(t => t.id)])]; };
+  const draw = () => { hands(); const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. A chat met for the first time starts as read, and one that is open is being read.
   const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
