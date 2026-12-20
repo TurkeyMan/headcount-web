@@ -56,6 +56,8 @@ button.fold-toggle:hover { color: var(--ink); }
 .pool-form .button { height: 24px; }
 .pool-form .refused { flex-basis: 100%; color: var(--failed); font-size: var(--text-small); }
 .pool-form .refused:empty { display: none; }
+.pool-form .link { flex-basis: 100%; text-align: left; color: var(--ink-2); font-size: var(--text-small); text-decoration: underline; }
+.pool-form .link:hover { color: var(--ink); }
 .row.role-row .count { margin-left: auto; background: none; color: var(--ink-2); font-weight: 400; }
 .row .id { flex: none; color: var(--ink-3); font: var(--text-tiny) var(--font-mono); }
 .row .status { font-size: var(--text-tiny); }

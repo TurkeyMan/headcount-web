@@ -215,6 +215,26 @@ export function join(pool, name) {
   const into = pools.find(one => one.id === pool);
   people.push({ handle, name, role: into.title, pool, kind: 'agent', state: 'idle', reportsTo: into.under, unread: 0, doing: 'Just added', tickets: [], prs: [] });
 }
+// The sessions the sample offers for import. The first answers say newer ones are still being read, as a real listing does.
+const importable = [
+  { id: 'a1', title: 'Fix the flaky upload test', cwd: 'D:/Code/uploader', launch: 'original', model: 'gpt-5.1', effort: 'high', updated: Date.UTC(2026, 4, 2, 9, 30) },
+  { id: 'a2', title: 'Sketch the billing export', cwd: 'D:/Code/billing', launch: 'original', model: 'gpt-5.1', updated: Date.UTC(2026, 4, 1, 16, 5) },
+  { id: 'a3', title: 'Notes on the migration', cwd: 'C:/Windows/System32', launch: 'home', updated: Date.UTC(2026, 3, 28, 11, 0) },
+  { id: 'a4', title: 'Rework the sign-in form', cwd: 'D:/Code/site', launch: 'original', model: 'gpt-5.1', effort: 'medium', updated: Date.UTC(2026, 4, 3, 8, 15) },
+];
+let importReads = 0;
+/** Bringing in a session another program holds on this machine (see shell/import.js). */
+export const imports = {
+  offered: true,
+  accounts: () => [{ name: 'openai', runtime: 'Codex' }, { name: 'anthropic', runtime: 'Claude Code' }],
+  list(account, { q, fresh } = {}) {
+    if (fresh) importReads = 0;
+    const refreshing = ++importReads < 3, known = account === 'openai' ? importable.slice(0, refreshing ? 3 : 4) : [];
+    const needle = (q ?? '').toLowerCase();
+    return { sessions: known.filter(one => [one.title, one.cwd, one.id].some(text => text.toLowerCase().includes(needle))), refreshing, error: null };
+  },
+  run(role, name) { join(role, name); return name.toLowerCase().replace(/[^a-z0-9]+/g, '-'); },
+};
 /** Said in the navigator, so nobody takes the sample for their company. */
 export const notice = 'Sample company. Nothing here is real or saved.';
 export const ticketOf = id => tickets.find(one => one.id === id);

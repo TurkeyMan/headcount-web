@@ -80,6 +80,7 @@ await sends(() => api.forge.prPolicy('web'), 'read', 'pr-policy?project=web');
 await sends(() => api.forge.setTokenAccess(2, 5, 'write'), 'change', 'forge/token/access', { account_id: 2, expected_generation: 5, access: 'write' });
 await sends(() => api.forge.clearConnection(2, 5), 'run', 'forge_connection_clear', { account_id: 2, expected_generation: 5 });
 await sends(() => api.sessionImport.list('main', { q: 'fix' }), 'read', 'session-import/list?account=main&q=fix');
+await sends(() => api.sessionImport.list('main', { groupTitles: true, cache: true, refresh: true }), 'read', 'session-import/list?account=main&group_titles=1&cache=1&refresh=1');
 await sends(() => api.sessionImport.memories({ account: 'main', cwd: 'D:/x', position: 'coder' }), 'ask', 'session-import/memories', { account: 'main', cwd: 'D:/x', position: 'coder' });
 await sends(() => api.sessionImport.run({ position: 'coder', id: 'abc' }), 'change', 'session-import', { position: 'coder', id: 'abc', confirmed: true });
 await sends(() => api.claudeMemories.import('main', 'f', 'me', ['k']), 'change', 'claude-memories/import', { account: 'main', folder: 'f', scope: 'me', keys: ['k'] });
