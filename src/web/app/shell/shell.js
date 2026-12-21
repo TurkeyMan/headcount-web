@@ -8,6 +8,7 @@ import { renderView } from '../views/index.js';
 import { enableLinks } from '../workspace/links.js';
 import { createWorkspace } from '../workspace/workspace.js';
 import { showImport } from './import.js';
+import { showLeave } from './leave.js';
 import { showModelPicker } from './model-picker.js';
 import { createNavigator, MODES } from './navigator.js';
 import { showPalette } from './palette.js';
@@ -39,7 +40,11 @@ export function startShell(root, { company, memory, account = null, settings = [
     // A person is set up from where they stand in the lists: their own details, and for an agent what it runs on.
     const details = person && settings.some(page => page.id === 'people') ? [{ label: `Details of ${person.name}…`, run: () => showSettings(state, settings, 'people/' + person.handle, { alone: true }) }] : [];
     const runsOn = person?.kind === 'agent' && company.modelChoices ? [{ label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [];
-    return [...workspace.menuForAddress(address), ...(details.length || runsOn.length ? ['divider', ...details, ...runsOn] : [])];
+    // An agent other than the reader can be retired, and deleted with its records; one who has retired is brought back instead.
+    const leaves = person?.kind === 'agent' && company.retire && person.handle !== company.company.me.handle ? ['divider',
+      person.state !== 'retired' ? { label: `Retire ${person.name}…`, run: () => showLeave(company, person, 'retire') } : { label: `Restore ${person.name}…`, run: () => showLeave(company, person, 'restore') },
+      { label: `Delete ${person.name}…`, run: () => showLeave(company, person, 'delete') }] : [];
+    return [...workspace.menuForAddress(address), ...(details.length || runsOn.length ? ['divider', ...details, ...runsOn] : []), ...leaves];
   };
   enableLinks(frame, { ...workspace, menuForAddress });
 

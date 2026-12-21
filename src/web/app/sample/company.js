@@ -228,6 +228,28 @@ export function join(pool, name) {
   const into = pools.find(one => one.id === pool);
   people.push({ handle, name, role: into.title, pool, kind: 'agent', state: 'idle', reportsTo: into.under, unread: 0, doing: 'Just added', tickets: [], prs: [] });
 }
+/** Retires an agent: they leave the team for the list of those who have retired. One with a ticket in hand is refused. */
+export function retire(handle) {
+  const at = people.findIndex(p => p.handle === handle), who = people[at];
+  if (who.tickets.length) throw new Error(`@${handle} still holds ${who.tickets.join(', ')}. Reassign or finish those first.`);
+  people.splice(at, 1);
+  retired.unshift({ ...who, state: 'retired', reportsTo: null, tickets: [], prs: [], doing: 'Retired by a person just now' });
+  revision.set(n => n + 1);
+}
+/** Brings back one who has retired, to the team, idle. */
+export function restore(handle) {
+  const at = retired.findIndex(p => p.handle === handle), who = retired[at];
+  retired.splice(at, 1);
+  people.push({ ...who, state: 'idle', reportsTo: pools.find(one => one.id === who.pool)?.under ?? company.me.handle, doing: 'Restored just now', unread: 0 });
+  revision.set(n => n + 1);
+}
+/** Deletes an agent and their records, retiring them first. */
+export function remove(handle) {
+  if (people.some(p => p.handle === handle)) retire(handle);
+  retired.splice(retired.findIndex(p => p.handle === handle), 1);
+  revision.set(n => n + 1);
+  return { left: [] };
+}
 // The sessions the sample offers for import. The first answers say newer ones are still being read, as a real listing does.
 const importable = [
   { id: 'a1', title: 'Fix the flaky upload test', cwd: 'D:/Code/uploader', launch: 'original', model: 'gpt-5.1', effort: 'high', updated: Date.UTC(2026, 4, 2, 9, 30) },
@@ -330,7 +352,7 @@ const person = handle => people.find(p => p.handle === handle);
 export function describe(address) {
   const [kind, id] = [address.slice(0, address.indexOf('/')), address.slice(address.indexOf('/') + 1)];
   if (kind === 'chat' && id.startsWith('@')) {
-    const p = person(id.slice(1));
+    const p = person(id.slice(1)) ?? retired.find(one => one.handle === id.slice(1));
     if (p) return { kind: 'chat', icon: 'chats', title: p.name, subtitle: p.role, unread: p.unread ?? 0, person: p };
   }
   if (kind === 'chat') { const c = chats.find(one => one.id === id); if (c) return { kind: 'chat', icon: 'chats', title: c.title, subtitle: `${c.members.length} people`, unread: c.unread, chat: c }; }

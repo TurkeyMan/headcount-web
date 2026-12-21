@@ -235,6 +235,16 @@ export function createLiveCompany({ client, name }) {
       await client.api.staff.hire({ handle, name, kind: 'agent', position: pool });
       await client.watch.state().refresh?.();
     },
+    /** Retires an agent for good. Serve refuses while they have work in hand, and says what. */
+    async retire(handle) { await client.api.staff.retire(handle); await client.watch.state().refresh?.(); },
+    /** Brings back one who has retired, to their pool, without starting a turn. */
+    async restore(handle) { await client.api.staff.restore(handle); await client.watch.state().refresh?.(); },
+    /** Deletes an agent and their records, retiring them first; gives { left } naming what could not be removed or found. */
+    async remove(handle) {
+      const done = await client.api.staff.delete(handle);
+      await client.watch.state().refresh?.();
+      return { left: [...(done?.files_failed ?? []), ...(done?.native_unresolved ?? [])] };
+    },
 
     /**
      * Bringing in a session another program holds on this machine. Serve answers a listing from what it last read and

@@ -69,6 +69,8 @@ export function createApi({ read, ask, query, change, run }) {
       pause: (handle, paused, { now } = {}, options) => run('staff_pause', { handle, paused, ...(now === undefined ? {} : { now }) }, options),
       handOver: (handle, to, note, options) => run('staff_handover', { handle, to, ...(note ? { note } : {}) }, options),
       retire: (handle, options) => run('staff_retire', { handle }, options),
+      /** Brings a retired worker back to their pool. Gives { restored, position, continued_session }. */
+      restore: (handle, options) => run('staff_restore', { handle }, options),
       /** Gives { files_failed, native_unresolved, tombstone }. */
       delete: (handle, options) => run('staff_delete', { handle }, options),
       /** { handle, position, until? } */

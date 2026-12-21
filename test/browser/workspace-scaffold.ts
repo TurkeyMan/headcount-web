@@ -331,8 +331,36 @@ try {
   await village.click();
   await page.locator('.navigator .row.person[data-address="chat/@olaf"]').getByText('Finished 2 h ago').waitFor();
   await shot('26-retired');
+  // An agent is retired from the menu of its row, after asking; one with work in hand is refused, and why is said.
+  const leave = page.locator('.leave');
+  await row('Abel').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Retire Abel…' }).click();
+  assert.equal(await leave.getByRole('button', { name: 'Cancel' }).evaluate(node => node === document.activeElement), true);
+  await leave.getByRole('button', { name: 'Retire', exact: true }).click();
+  await leave.getByRole('alert').getByText(/still holds T-456/).waitFor();
+  await leave.getByRole('button', { name: 'Cancel' }).click();
+  await row('Kira').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Retire Kira…' }).click();
+  await leave.getByRole('button', { name: 'Retire', exact: true }).click();
+  await page.locator('.navigator .row.person[data-address="chat/@kira"]').getByText('Retired by a person just now').waitFor();
+  // One who has retired is brought back from the same menu, and is on the team again.
+  const kira = page.locator('.navigator .row.person[data-address="chat/@kira"]');
+  await kira.click({ button: 'right' });
+  assert.equal(await page.getByRole('menuitem', { name: 'Retire Kira…' }).count(), 0);
+  await page.getByRole('menuitem', { name: 'Restore Kira…' }).click();
+  await leave.getByRole('button', { name: 'Restore', exact: true }).click();
+  await kira.getByText('Restored just now').waitFor();
+  await kira.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Retire Kira…' }).click();
+  await leave.getByRole('button', { name: 'Retire', exact: true }).click();
+  await kira.getByText('Retired by a person just now').waitFor();
+  // Or deleted with their records.
+  await kira.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete Kira…' }).click();
+  await leave.getByRole('button', { name: 'Delete for good' }).click();
+  await page.locator('.navigator .row.person[data-address="chat/@kira"]').waitFor({ state: 'detached' });
   await village.click();
-  pass('those who have retired are listed apart');
+  pass('those who have retired are listed apart; an agent is retired, restored and deleted from its row');
 
   // A session is brought into a pool: what is held shows at once, and a spinner turns while newer ones are read.
   await mode('Team');

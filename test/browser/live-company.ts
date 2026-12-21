@@ -475,6 +475,36 @@ try {
   assert.equal(h.staff('hal-nine').kind, 'agent');
   pass('an agent is added to a pool by name');
 
+  // An agent is retired from the menu of its row after asking, then deleted with its records.
+  await row('Hal Nine').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Retire Hal Nine…' }).click();
+  await page.locator('.leave').getByRole('button', { name: 'Retire', exact: true }).click();
+  await page.locator('.leave').waitFor({ state: 'detached', timeout: 15_000 });
+  await row('Hal Nine').waitFor({ state: 'detached', timeout: 15_000 });
+  assert.equal(h.staff('hal-nine').status, 'retired');
+  await page.locator('.navigator .retired-row').click();
+  await page.locator('.navigator .row.person[data-address="chat/@hal-nine"]').click({ button: 'right' });
+  assert.equal(await page.getByRole('menuitem', { name: 'Retire Hal Nine…' }).count(), 0);
+  // One who has retired is brought back to the team from the same menu, and can be retired again.
+  await page.getByRole('menuitem', { name: 'Restore Hal Nine…' }).click();
+  await page.locator('.leave').getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.locator('.leave').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.waitForFunction(() => document.querySelector('.navigator .row.person[data-address="chat/@hal-nine"]')?.closest('.navigator') && !document.querySelector('.navigator .retired-row'), null, { timeout: 15_000 });
+  assert.equal(h.staff('hal-nine').status, 'active');
+  await row('Hal Nine').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Retire Hal Nine…' }).click();
+  await page.locator('.leave').getByRole('button', { name: 'Retire', exact: true }).click();
+  await page.locator('.leave').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('.navigator .retired-row').waitFor({ timeout: 15_000 });
+  if (await page.locator('.navigator .retired-row').getAttribute('aria-expanded') !== 'true') await page.locator('.navigator .retired-row').click();
+  await page.locator('.navigator .row.person[data-address="chat/@hal-nine"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete Hal Nine…' }).click();
+  await page.locator('.leave').getByRole('button', { name: 'Delete for good' }).click();
+  await page.locator('.leave').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('.navigator .row.person[data-address="chat/@hal-nine"]').waitFor({ state: 'detached', timeout: 15_000 });
+  assert.equal(h.db.get('SELECT 1 AS n FROM staff WHERE handle=?', 'hal-nine'), undefined);
+  pass('an agent is retired, restored and deleted from its row');
+
   // A session another program holds is brought into the pool as a new agent.
   await pool.getByRole('button', { name: 'Add an agent to Hands' }).click();
   await page.locator('.pool-form').getByRole('button', { name: 'Import a session…' }).click();
