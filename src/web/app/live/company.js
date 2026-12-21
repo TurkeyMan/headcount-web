@@ -336,7 +336,10 @@ export function createLiveCompany({ client, name }) {
           return row ? { row, rows: person.sessions, record: await client.api.sessions.record(row.id, { tail: 300 }, signal) } : { row: null };
         }, 2500);
         return Object.assign(shaped(source, ({ row, rows, record }) => row ? { id: row.id, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
-          ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })),
+          ticket: row.ticket, total: record.total,
+          // A turn still running is read apart from what is saved, and follows it: its entries are known by their own keys.
+          entries: [...record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), ...(record.live?.entries ?? []).map(entry => ({ ...entry, n: 'live:' + entry.key, text: entry.text ?? '', live: true, cut: !!entry.truncated }))],
+          underWay: record.live ? { omitted: record.live.omitted ?? 0 } : null,
           others: rows.map(one => ({ id: one.id, says: [one.id, status(one), one.ticket, one.imported ? 'imported' : null].filter(Boolean).join(' · ') })) } : null),
           { choose(id) { chosen = id; return source.refresh?.(); } });
       },

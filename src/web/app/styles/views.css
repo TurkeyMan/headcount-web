@@ -48,6 +48,33 @@
 .session .step-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .session details.step > div { margin: 2px 0 6px 14px; }
 .session pre.result { color: var(--ink-2); }
+/* A step says what it was in a mark, a few words and what it was about; the rest is behind it. */
+.session details.step > summary .icon { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
+.session details.step > summary b { flex: none; color: var(--ink); font-weight: 600; }
+.session details.step > summary .subject { flex: none; }
+.session details.step.ours > summary .icon { color: var(--accent); }
+.session .path { flex: none; max-width: 100%; padding: 0 4px; border-radius: 3px; background: var(--panel); color: var(--ink); font: var(--text-small) var(--font-mono); overflow-wrap: anywhere; text-align: left; cursor: copy; }
+.session .path:hover { background: var(--hover); }
+.session .path.copied::after { content: " copied"; color: var(--working); font-family: var(--font-sans, inherit); }
+.session .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 4px 0 0; font-size: var(--text-small); }
+.session .fields dt { color: var(--ink-3); font-family: var(--font-mono); }
+.session .fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+/* A command, coloured by its parts so a long one can be skimmed. */
+.session pre.command { padding: 6px 8px; border-left: 2px solid var(--line-strong); background: var(--panel); max-height: 240px; }
+.session .sh-command { color: var(--accent); font-weight: 600; }
+.session .sh-string { color: var(--working); }
+.session .sh-variable { color: var(--waiting); }
+.session .sh-flag { color: var(--ink-2); font-weight: 600; }
+.session .sh-operator { color: var(--ink-3); font-weight: 700; }
+.session .sh-comment { color: var(--ink-3); font-style: italic; }
+/* Words sent to someone, and the note left on stopping, stand in the session where they were written. */
+.session .sent, .session .rested { padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accent-soft); }
+.session .rested { border-left-color: var(--idle, var(--line-strong)); background: var(--panel); }
+.session .sent .label, .session .rested .label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-small); }
+.session .sent .label .icon, .session .rested .label .icon { width: 13px; height: 13px; }
+.session .status-note { display: flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-left: 2px solid var(--working); color: var(--ink-2); font-size: var(--text-small); }
+.session .status-note .icon { flex: none; align-self: center; width: 13px; height: 13px; color: var(--working); }
+.session .under-way { display: flex; align-items: center; gap: 8px; color: var(--working); font-size: var(--text-small); font-weight: 600; }
 .session summary code { font: var(--text-small) var(--font-mono); }
 .memory-scope { margin-top: 8px; }
 .memory-scope > summary { cursor: pointer; color: var(--ink-3); font-size: var(--text-tiny); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
