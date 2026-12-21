@@ -300,6 +300,36 @@ try {
   await row('Riley').click();
   const talk = page.locator('.view', { has: page.locator('.composer') }).first();
   await talk.getByRole('button', { name: 'Session', exact: true }).click();
+  // Steps stay folded and say what they were: a command by what it was for, an action in Headcount in words.
+  const face = talk.locator('.session'), groups = face.locator('details.steps');
+  assert.match(await groups.last().locator('> summary').innerText(), /1 step\s*Headcount/);
+  assert.match(await groups.nth(2).locator('> summary').innerText(), /2 steps\s*shell, Headcount/);
+  await groups.nth(2).locator('> summary').click();
+  const shell = groups.nth(2).locator('details.step.ran'), action = groups.nth(2).locator('details.step.ours');
+  assert.match(await shell.locator('> summary').innerText(), /Run the layout tests\s*cd ui && npm test/);
+  assert.match(await action.locator('> summary').innerText(), /Update ticket\s*T-431\s*The check is in and tested/);
+  assert.equal(await action.locator('> summary .ref[data-address="ticket/T-431"]').count(), 1);
+  await groups.nth(0).locator('> summary').click();
+  await groups.nth(1).locator('> summary').click();
+  await face.locator('details.step.filed .path').nth(1).waitFor();
+  assert.deepEqual(await face.locator('details.step.filed .path').allInnerTexts(), ['src/web/core/workspace-layout.js', 'src/web/core/workspace-layout.js']);
+  assert.match(await face.locator('.status-note').innerText(), /Running the layout tests\s*T-431/);
+  // Words sent to someone, a line on where the work stands and the note left on stopping stand in the session itself, not among the steps.
+  assert.match(await face.locator('.sent').innerText(), /Sent to\s*C-88\s*The layout check is in\. Saving on change is next/);
+  assert.equal(await face.locator('.sent strong', { hasText: 'Saving on change' }).count(), 1);
+  assert.match(await face.locator('.rested').innerText(), /Rested: waiting on\s*@morgan\s*Pushed the layout check; waiting on the review\./);
+  assert.equal(await face.getByText('mcp__harness__').count(), 0);
+  // A command is coloured by its parts, and a long result keeps where it was scrolled to when the session is drawn again.
+  await shell.locator('> summary').click();
+  await shell.locator('pre.command').waitFor();
+  assert.deepEqual(await shell.locator('pre.command span').evaluateAll(spans => spans.map(span => span.className + ' ' + span.textContent).slice(0, 4)), ['sh-command cd', 'sh-operator &&', 'sh-command npm', 'sh-operator 2>&1']);
+  const output = shell.locator('pre.result');
+  await output.evaluate(node => { node.scrollTop = 300; });
+  await action.locator('> summary').click();
+  await action.locator('.fields dt', { hasText: 'now' }).waitFor();
+  assert.equal(await shell.locator('pre.result').evaluate(node => node.scrollTop), 300);
+  await shot('28-session-steps');
+  pass('steps say what they were; what was sent stands in the session; a long result keeps its place');
   await talk.getByLabel('Session').selectOption((await talk.getByLabel('Session').locator('option', { hasText: 'imported' }).getAttribute('value'))!);
   await talk.locator('.session .said', { hasText: 'Carried over from the earlier session' }).waitFor();
   // The heading that chooses the session stays put while the session scrolls under it.

@@ -179,9 +179,14 @@ export const watch = {
       { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },
       { n: 206, kind: 'text', role: 'assistant', text: 'The layout is already a plain value, so remembering it is a matter of saving it when it changes and checking it when it is read back.\n\n- save on every change, per company\n- reject a saved layout that names the same place twice\n\nStarting with the check, since T-431 asks for it first.' },
       { n: 207, kind: 'call', name: 'Edit', text: 'src/web/core/workspace-layout.js' }, { n: 208, kind: 'result', name: 'Edit', text: 'Edited.' },
-      { n: 209, kind: 'call', name: 'Bash', text: 'npm test -- test/core/workspace-layout.mjs' }, { n: 210, kind: 'result', name: 'Bash', text: 'PASS restores a saved layout\nPASS rejects a layout that shows one place twice\n2 passed' },
-      { n: 211, kind: 'call', name: 'Bash', text: 'git commit -m "Check a saved layout before restoring it"' },
-      { n: 212, kind: 'text', role: 'assistant', text: 'The check is in and tested. Next: saving on change.' }] });
+      { n: 208.5, kind: 'call', name: 'mcp__harness__status_update', text: JSON.stringify({ text: 'Running the layout tests', ticket: 'T-431' }) }, { n: 208.6, kind: 'result', name: 'mcp__harness__status_update', text: 'Recorded' },
+      { n: 209, kind: 'call', name: 'Bash', text: JSON.stringify({ command: 'cd ui && npm test -- test/core/workspace-layout.mjs 2>&1 | tail -40   # the layout only', description: 'Run the layout tests' }) },
+      { n: 210, kind: 'result', name: 'Bash', text: Array.from({ length: 60 }, (_, index) => 'PASS case ' + (index + 1)).join('\n') + '\n60 passed' },
+      { n: 211, kind: 'call', name: 'mcp__harness__ticket_update', text: JSON.stringify({ ticket: 'T-431', now: 'The check is in and tested; saving on change is next.' }) }, { n: 212, kind: 'result', name: 'mcp__harness__ticket_update', text: 'now: The check is in and tested; saving on change is next.' },
+      { n: 213, kind: 'call', name: 'mcp__harness__conv_post', text: JSON.stringify({ conversation: 'C-88', message: 'The layout check is in. **Saving on change** is next; see T-431.' }) }, { n: 214, kind: 'result', name: 'mcp__harness__conv_post', text: 'Posted' },
+      { n: 215, kind: 'call', name: 'mcp__harness__worktree_push', text: JSON.stringify({ name: 'ui' }) }, { n: 216, kind: 'result', name: 'mcp__harness__worktree_push', text: '{ "operation": 12, "status": "pending" }' },
+      { n: 217, kind: 'text', role: 'assistant', text: 'The check is in and tested. Next: saving on change.' },
+      { n: 218, kind: 'call', name: 'mcp__harness__rest_note', text: JSON.stringify({ category: 'waiting', on: '@morgan', reason: 'Pushed the layout check; waiting on the review.' }) }, { n: 219, kind: 'result', name: 'mcp__harness__rest_note', text: 'Rest note recorded.' }] });
     let shown = current;
     return { get value() { return shown; }, loaded: true, error: null, subscribe(hear) { heard.add(hear); return () => heard.delete(hear); },
       choose(id) { shown = id === before ? earlier : current; for (const hear of heard) hear(); } };

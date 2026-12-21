@@ -29,6 +29,8 @@ const PATHS = {
   hydrogen: 'M8 13.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11ZM8 8h.01',
   down: 'M4.500 6.500 8 10l3.500-3.500',
   session: 'M2.500 3.500h11v9h-11ZM5 6.500 7 8.500 5 10.500M8.500 10.500H11',
+  file: 'M4.500 2.500h4.500l3 3v8h-7.500ZM9 2.500v3h3',
+  rest: 'M3 4h4.500L3 9.500h4.500M9.500 8h3.500l-3.500 4.500h3.500',
 };
 
 /** An icon by name, as an SVG element sized by CSS (`.icon`). */

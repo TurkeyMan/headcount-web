@@ -286,7 +286,7 @@ try {
   await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
   await session.locator('.told', { hasText: 'Build the form.' }).waitFor();
   const steps = session.locator('details.steps');
-  assert.match(await steps.locator('> summary').innerText(), /2 steps\s*read_file ×2/);
+  assert.match(await steps.locator('> summary').innerText(), /2 steps\s*Read ×2/);
   assert.equal(await session.getByText('the errors source').count(), 0, 'steps stay folded until asked for');
   await steps.locator('> summary').click();
   await steps.locator('details.step > summary', { hasText: 'src/errors.js' }).click();
@@ -302,7 +302,28 @@ try {
   assert.equal(await session.getByText('The form is built.').count(), 0);
   await session.getByLabel('Session').selectOption('S-' + sid);
   await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
-  pass('a session reads as words, with its steps folded');
+  // A turn still running follows what is saved, marked as under way, and gives way once Serve has saved it. No turn
+  // runs here, so what Serve would say of one is put into its answer.
+  const running = (url: URL) => url.pathname.endsWith(`/session/S-${sid}/record`);
+  await page.route(running, async route => {
+    const answer = await route.fetch(), record = await answer.json();
+    await route.fulfill({ response: answer, json: { ...record, live: { session: 'S-' + sid, turn: 2, thread: 't', omitted: 3, entries: [
+      { key: 't:7', kind: 'text', role: 'assistant', name: null, text: 'Looking at the button now.' },
+      { key: 't:8', kind: 'call', role: 'assistant', name: 'shell', text: JSON.stringify({ command: ['bash', '-lc', 'npm test'] }) },
+      { key: 't:9', kind: 'result', role: 'tool', name: 'shell', text: 'all passed', truncated: true }] } } });
+  });
+  await session.locator('.under-way', { hasText: 'This turn is under way.' }).waitFor({ timeout: 15_000 });
+  assert.match(await session.locator('.under-way').innerText(), /3 earlier entries of it not shown/);
+  await session.locator('.said', { hasText: 'Looking at the button now.' }).waitFor();
+  const live = session.locator('details.steps').last();
+  assert.match(await live.locator('> summary').innerText(), /1 step\s*shell/);
+  await live.locator('> summary').click();
+  await live.locator('details.step.ran > summary', { hasText: 'npm test' }).waitFor();
+  assert.deepEqual(await session.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.className.split(' ')[0]).slice(-3)), ['under-way', 'said', 'steps']);
+  await page.unroute(running);
+  await session.locator('.under-way').waitFor({ state: 'detached', timeout: 15_000 });
+  assert.equal(await session.getByText('Looking at the button now.').count(), 0);
+  pass('a session reads as words, with its steps folded; a turn under way follows what is saved');
   await shot('l4-live-session');
 
   // The context names the parts of the prompt and reads a memory in full when it is opened.
