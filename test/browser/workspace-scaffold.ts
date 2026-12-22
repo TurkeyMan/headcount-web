@@ -300,6 +300,25 @@ try {
   await row('Riley').click();
   const talk = page.locator('.view', { has: page.locator('.composer') }).first();
   await talk.getByRole('button', { name: 'Session', exact: true }).click();
+  // The session before the one read is put above it on asking, each under a line that names it; the reader keeps their place,
+  // and the heading names whichever session is in sight.
+  const picked = talk.getByLabel('Session'), newest = await picked.inputValue();
+  await talk.locator('.session .rested').waitFor();
+  const whereWas = await talk.locator('.session .rested').evaluate(node => node.getBoundingClientRect().top);
+  // Pressed where it stands: a pointer would first bring it into sight, and coming to the top reads that session by itself.
+  await talk.getByRole('button', { name: /Show the session before this: S-\d+ · ended · imported/ }).evaluate(node => (node as HTMLButtonElement).click());
+  await talk.locator('.session .said', { hasText: 'Carried over from the earlier session' }).waitFor();
+  assert.deepEqual(await talk.locator('.session .session-start').evaluateAll(nodes => nodes.map(node => [node.dataset.session, node.children[1].textContent])),
+    [[newest.replace('S-4', 'S-3'), 'The first session'], [newest, 'A new session']]);
+  assert.ok(Math.abs(await talk.locator('.session .rested').evaluate(node => node.getBoundingClientRect().top) - whereWas) < 2, 'what was being read stays where it was');
+  assert.equal(await talk.getByRole('button', { name: /Show the session before/ }).count(), 0, 'there is none before the first');
+  await talk.locator('.view-body').evaluate(node => { node.scrollTop = 0; });
+  await page.waitForFunction(([pick, want]) => (document.querySelectorAll('select.session-pick')[0] as HTMLSelectElement)?.value === want, [0, newest.replace('S-4', 'S-3')]);
+  await shot('27a-sessions-stacked');
+  await picked.selectOption(newest);
+  await page.waitForFunction(want => (document.querySelectorAll('select.session-pick')[0] as HTMLSelectElement)?.value === want, newest);
+  assert.equal(await talk.locator('.session .session-start').count(), 2, 'going to a session on the page keeps the page');
+  pass('the session before stands above the one read, under a line of its own; the heading names the one in sight');
   // Steps stay folded and say what they were: a command by what it was for, an action in Headcount in words.
   const face = talk.locator('.session'), groups = face.locator('details.steps');
   assert.match(await groups.last().locator('> summary').innerText(), /Actions\s*1\s*Headcount/);

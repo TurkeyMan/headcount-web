@@ -87,6 +87,15 @@
 .session.picking > :not(.same):not(.session-line) { opacity: .4; }
 .session.picking > .same { outline: 2px solid var(--tone); }
 /* Every other notice is a row of one list that stays folded: a mark for what it is about, its first line, the rest behind it. */
+.session .session-facts { display: inline-flex; align-items: center; gap: 10px; }
+.session .session-start { display: flex; align-items: center; gap: 10px; margin: 18px calc(-1 * var(--pad)) 4px; padding: 6px var(--pad); border-top: 2px solid var(--line-strong); background: var(--panel); color: var(--ink-2); font-size: var(--text-small); }
+.session .session-start { flex-wrap: wrap; row-gap: 2px; white-space: nowrap; }
+/* What a session came to is said in the heading while it is in sight; the line that opens it keeps it only to hand over. */
+.session .session-start > .session-facts { display: none; }
+.session .handover > .label { flex-wrap: wrap; row-gap: 2px; white-space: nowrap; }
+.session .session-line + .session-start, .session .earlier-session + .session-start { margin-top: 0; }
+.session .earlier-session { align-self: center; margin: 8px auto; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--ink-2); font: inherit; font-size: var(--text-small); cursor: pointer; }
+.session .earlier-session:hover:not(:disabled) { background: var(--hover); }
 .session .handover { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius, 4px); background: var(--panel); }
 .session .handover > .label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-small); }
 .session .handover > .label .icon { flex: none; width: 14px; height: 14px; color: var(--accent); }

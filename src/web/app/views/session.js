@@ -42,13 +42,18 @@ function gathered(entries) {
  * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text, live?, cut? }], underWay, others },
  * or null where the agent has never run. Entries marked live are of a turn still running, and `underWay` is
  * { omitted } while there is one. `others` lists every session of the agent as [{ id, says }], and
- * `source.choose(id)` reads another of them. `reveal(path)`, where given, shows a file where it is kept, and
+ * `source.choose(id)` reads another of them, while `source.read(id)`, where given, gives a promise of an earlier one to
+ * be put above the one read, with `model` and `began` where known. `redraw()`, where given, is how the face asks to be drawn again by whoever keeps the reader's place. `reveal(path)`, where given, shows a file where it is kept, and
  * `peopleOf(chat)` gives the handles of the others in a chat, or nothing where that is not known.
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
-export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
+export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redraw }) {
   const root = el('div', { class: 'session' }), open = new Set();
   let drawn = null;
+  const again = () => redraw ? redraw() : draw(true);
+  // The sessions before the one read are put above it one at a time, as the reader goes up into them. They have ended,
+  // so each is read once: { id, says, session } oldest first.
+  let earlier = [], earlierOf = null, fetching = false, unread = null, inView = null;
   const fold = (key, summary, body, kind) => el('details', { class: kind, open: open.has(key) ? '' : null, dataset: { key } },
     el('summary', {}, summary), open.has(key) ? body() : el('div', { dataset: { later: '' } }));
   const refs = text => linked(text, addressOf, labelOf);
@@ -137,74 +142,114 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
       () => el('div', {}, is.fields?.length ? fields(is.fields) : step.input ? scrolls(key + ':in', el('pre', {}, clipped(step.input))) : null, result(step)), 'step');
   };
 
+  const factsOf = session => [statePill(session.status), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
+    session.cost ? el('span', {}, session.cost) : null,
+    session.ticket ? el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'ticket/' + session.ticket } }, session.ticket) : null];
+  // Reads the session before the earliest shown and puts it above. Its entries are known apart from those of the others.
+  const readOlder = () => {
+    const session = source.value, others = session?.others ?? [];
+    const older = others[others.findIndex(one => one.id === (earlier[0]?.id ?? session?.id)) + 1];
+    if (!older || !source.read || fetching) return;
+    fetching = true; unread = null; again();
+    Promise.resolve(source.read(older.id)).then(read => { if (earlierOf === session.id) earlier.unshift({ id: older.id, says: older.says, session: { ...read, entries: read.entries.map(entry => ({ ...entry, n: older.id + '/' + entry.n })) } }); },
+      error => { unread = error.message; }).then(() => { fetching = false; again(); });
+  };
+  // Going up to the top of what is shown brings the session before it; the heading names the session in sight.
+  let scroller = null;
+  const onScroll = () => {
+    if (!root.isConnected) return;
+    const top = scroller.getBoundingClientRect().top, line = root.querySelector('.session-line')?.offsetHeight ?? 0;
+    const starts = [...root.querySelectorAll('.session-start')], now = starts.findLast(one => one.getBoundingClientRect().top <= top + line + 8)?.dataset.session ?? starts[0]?.dataset.session ?? null;
+    if (now !== inView && starts.length) { inView = now; const pick = root.querySelector('.session-pick'); if (pick) pick.value = now; const facts = root.querySelector('.session-line .session-facts'), from = root.querySelector(`.session-start[data-session="${now}"] .session-facts`); if (facts && from) fill(facts, [...from.childNodes].map(node => node.cloneNode(true))); }
+    if (scroller.scrollTop < 120 && scroller.scrollHeight > scroller.clientHeight + 240) readOlder();
+  };
+  const listen = () => { if (scroller || !root.isConnected) return; for (let node = root.parentElement; node; node = node.parentElement) if (/auto|scroll/.test(getComputedStyle(node).overflowY)) { scroller = node; break; } scroller?.addEventListener('scroll', onScroll, { passive: true }); };
   const draw = force => {
     const session = source.value;
     if (session === undefined) { drawn = null; return fill(root, source.error ? el('p', { class: 'quiet' }, 'Could not read the session: ' + source.error.message) : skeleton(70, 92, 55, 84, 40)); }
     if (!session) { drawn = null; return fill(root, el('p', { class: 'quiet' }, 'This agent has not run a session yet.')); }
+    if (earlierOf !== session.id) { earlier = []; earlierOf = session.id; unread = null; }
     // Reading again what has not changed leaves the page as it stands.
-    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.arriving?.map(one => [one.id, one.waiting])]);
+    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.arriving?.map(one => [one.id, one.waiting]), earlier.map(one => one.id), fetching, unread]);
     if (!force && now === drawn) return;
     drawn = now;
     lanes = new Map();
-    // Whom a post sent to a chat was for: the others in the chat where the company knows them, else those heard in it here.
-    const heardIn = new Map();
-    for (const entry of session.entries) if (entry.kind === 'text' && entry.role !== 'assistant') for (const item of toldOf(entry.text)?.items ?? []) if (item.kind === 'heard') heardIn.set(item.chat, (heardIn.get(item.chat) ?? new Set()).add(item.from));
-    const forWhom = chat => { const known = peopleOf?.(chat); return (known?.length ? known.map(handle => '@' + String(handle).replace(/^@/, '')) : [...(heardIn.get(chat) ?? [])]).join(', '); };
     const places = new Map([...root.querySelectorAll('[data-scroll]')].map(node => [node.dataset.scroll, [node.scrollTop, node.scrollLeft]]));
-    let liveSaid = false;
-    const underWay = entry => entry.live && !liveSaid && (liveSaid = true) ? el('p', { class: 'under-way' }, 'This turn is under way.',
-      session.underWay?.omitted ? el('span', { class: 'faint' }, `${session.underWay.omitted} earlier ${session.underWay.omitted === 1 ? 'entry' : 'entries'} of it not shown`) : null) : null;
+    // One session's own part: what it was told and said, in order. Each of them is drawn the same way.
+    const bodyOf = session => {
+      // Whom a post sent to a chat was for: the others in the chat where the company knows them, else those heard in it here.
+      const heardIn = new Map();
+      for (const entry of session.entries) if (entry.kind === 'text' && entry.role !== 'assistant') for (const item of toldOf(entry.text)?.items ?? []) if (item.kind === 'heard') heardIn.set(item.chat, (heardIn.get(item.chat) ?? new Set()).add(item.from));
+      const forWhom = chat => { const known = peopleOf?.(chat); return (known?.length ? known.map(handle => '@' + String(handle).replace(/^@/, '')) : [...(heardIn.get(chat) ?? [])]).join(', '); };
+      let liveSaid = false;
+      const underWay = entry => entry.live && !liveSaid && (liveSaid = true) ? el('p', { class: 'under-way' }, 'This turn is under way.',
+        session.underWay?.omitted ? el('span', { class: 'faint' }, `${session.underWay.omitted} earlier ${session.underWay.omitted === 1 ? 'entry' : 'entries'} of it not shown`) : null) : null;
+      return [
+        session.total > session.entries.length ? el('p', { class: 'faint' }, `The last ${session.entries.filter(entry => !entry.live).length} of ${session.total} entries.`) : null,
+        // Some programs hand a turn over only once it ends, so a session in its first turn has nothing to show yet.
+        session.entries.length === 0 ? el('p', { class: 'quiet' }, session.status === 'working' ? 'It is working on its first turn. With some programs, what a turn did shows here only once the turn ends.' : 'Nothing is recorded for this session yet.') : null,
+        gathered(session.entries).map(entry => {
+          const first = underWay(entry);
+          if (entry.kind === 'steps') {
+            const names = new Map();
+            for (const step of entry.steps) names.set(step.is.group, (names.get(step.is.group) ?? 0) + 1);
+            return [first, fold('steps:' + entry.n, [icon('session'), el('b', {}, 'Actions'), el('span', { class: 'faint' }, String(entry.steps.length)),
+              el('span', { class: 'truncate' }, [...names].map(([name, times]) => times > 1 ? `${name} ×${times}` : name).join(', '))],
+              () => el('div', { class: 'step-list' }, entry.steps.map(stepRow)), 'steps')];
+          }
+          if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
+            [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],
+            el('div', { class: 'prose' }, prose(entry.is.text, addressOf, labelOf)))];
+          if (entry.kind === 'step' && entry.is.kind === 'status') return [first, el('div', { class: 'status-note', dataset: { key: 'status:' + entry.n } },
+            icon('gauge'), el('span', {}, refs(entry.is.text)), entry.is.why ? el('span', { class: 'subject' }, refs(entry.is.why)) : null)];
+          if (entry.kind === 'step') return [first, el('div', { class: 'rested', dataset: { key: 'rest:' + entry.n } },
+            el('span', { class: 'label' }, icon('rest'), 'Rested', entry.is.why ? [': ', refs(entry.is.why)] : null), entry.is.text ? el('div', {}, refs(entry.is.text)) : null)];
+          if (entry.role === 'assistant') return [first, el('div', { class: 'said prose', dataset: { key: 'said:' + entry.n } }, prose(entry.text, addressOf, labelOf))];
+          const read = toldOf(entry.text);
+          if (read) return [first, told(entry, read)];
+          return [first, typed('told:' + entry.n, null, entry.text)];
+        }),
+        // What has not reached the record stands after it: in full once taken, faint while it waits for the agent. An
+        // agent that is not running can have a great many waiting, so the first few stand and the rest go behind a fold.
+        session.arriving?.length ? (() => {
+          const shownOf = one => {
+            const item = one.typed ? null : noticeOf(one.text), key = 'arriving:' + one.id; const mark = item?.urgent ? el('span', { class: 'urgent' }, 'urgent') : null;
+            const shown = one.typed ? typed(key, one.from, one.text) : item.kind === 'handover' ? handover(item, key) : item.kind === 'heard' ? heard(item, 'arriving', one.id)
+              : item.more ? fold(key, [icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text))], () => scrolls(key + ':in', el('div', { class: 'notice-more' }, refs(clipped(item.more, 4000)))), 'notice')
+              : el('div', { class: 'notice' }, icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text)));
+            shown.classList.add(one.waiting ? 'waiting' : 'taken');
+            shown.title = one.waiting ? 'Not yet given to the agent' : 'Given to the agent; not yet in its record';
+            return shown;
+          };
+          const waiting = session.arriving.filter(one => one.waiting), rest = waiting.slice(5);
+          return el('div', { class: 'arriving' }, session.arriving.filter(one => !one.waiting).map(shownOf),
+            waiting.length ? el('p', { class: 'arriving-line' }, waiting.length === 1 ? 'One waits for the agent to take it in.' : `${waiting.length}${session.arrivingMore ? ' or more' : ''} wait for the agent to take them in.`) : null,
+            waiting.slice(0, 5).map(shownOf),
+            rest.length ? fold('arriving:rest', `${rest.length} more waiting`, () => el('div', { class: 'arriving' }, rest.map(shownOf)), 'told-fold') : null);
+        })() : null];
+    };
+    const all = [...earlier, { id: session.id, says: session.others?.find(one => one.id === session.id)?.says ?? session.id, session }];
+    const older = session.others?.[session.others.findIndex(one => one.id === all[0].id) + 1], shown = all.find(one => one.id === inView) ?? all.at(-1);
     fill(root,
       el('div', { class: 'session-line' },
         // Where the agent has run more than once, the session read is chosen here; the one in progress comes first.
-        session.others?.length > 1 && source.choose ? el('select', { class: 'field session-pick', 'aria-label': 'Session', onchange: event => { open.clear(); source.choose(event.target.value); } },
-          session.others.map(one => el('option', { value: one.id, selected: one.id === session.id }, one.says))) : el('b', {}, session.id),
-        statePill(session.status), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
-        session.cost ? el('span', {}, session.cost) : null,
-        session.ticket ? el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'ticket/' + session.ticket } }, session.ticket) : null),
-      session.total > session.entries.length ? el('p', { class: 'faint' }, `The last ${session.entries.filter(entry => !entry.live).length} of ${session.total} entries.`) : null,
-      // Some programs hand a turn over only once it ends, so a session in its first turn has nothing to show yet.
-      session.entries.length === 0 ? el('p', { class: 'quiet' }, session.status === 'working' ? 'It is working on its first turn. With some programs, what a turn did shows here only once the turn ends.' : 'Nothing is recorded for this session yet.') : null,
-      gathered(session.entries).map(entry => {
-        const first = underWay(entry);
-        if (entry.kind === 'steps') {
-          const names = new Map();
-          for (const step of entry.steps) names.set(step.is.group, (names.get(step.is.group) ?? 0) + 1);
-          return [first, fold('steps:' + entry.n, [icon('session'), el('b', {}, 'Actions'), el('span', { class: 'faint' }, String(entry.steps.length)),
-            el('span', { class: 'truncate' }, [...names].map(([name, times]) => times > 1 ? `${name} ×${times}` : name).join(', '))],
-            () => el('div', { class: 'step-list' }, entry.steps.map(stepRow)), 'steps')];
-        }
-        if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
-          [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],
-          el('div', { class: 'prose' }, prose(entry.is.text, addressOf, labelOf)))];
-        if (entry.kind === 'step' && entry.is.kind === 'status') return [first, el('div', { class: 'status-note', dataset: { key: 'status:' + entry.n } },
-          icon('gauge'), el('span', {}, refs(entry.is.text)), entry.is.why ? el('span', { class: 'subject' }, refs(entry.is.why)) : null)];
-        if (entry.kind === 'step') return [first, el('div', { class: 'rested', dataset: { key: 'rest:' + entry.n } },
-          el('span', { class: 'label' }, icon('rest'), 'Rested', entry.is.why ? [': ', refs(entry.is.why)] : null), entry.is.text ? el('div', {}, refs(entry.is.text)) : null)];
-        if (entry.role === 'assistant') return [first, el('div', { class: 'said prose', dataset: { key: 'said:' + entry.n } }, prose(entry.text, addressOf, labelOf))];
-        const read = toldOf(entry.text);
-        if (read) return [first, told(entry, read)];
-        return [first, typed('told:' + entry.n, null, entry.text)];
-      }),
-      // What has not reached the record stands after it: in full once taken, faint while it waits for the agent. An
-      // agent that is not running can have a great many waiting, so the first few stand and the rest go behind a fold.
-      session.arriving?.length ? (() => {
-        const shownOf = one => {
-          const item = one.typed ? null : noticeOf(one.text), key = 'arriving:' + one.id; const mark = item?.urgent ? el('span', { class: 'urgent' }, 'urgent') : null;
-          const shown = one.typed ? typed(key, one.from, one.text) : item.kind === 'handover' ? handover(item, key) : item.kind === 'heard' ? heard(item, 'arriving', one.id)
-            : item.more ? fold(key, [icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text))], () => scrolls(key + ':in', el('div', { class: 'notice-more' }, refs(clipped(item.more, 4000)))), 'notice')
-            : el('div', { class: 'notice' }, icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text)));
-          shown.classList.add(one.waiting ? 'waiting' : 'taken');
-          shown.title = one.waiting ? 'Not yet given to the agent' : 'Given to the agent; not yet in its record';
-          return shown;
-        };
-        const waiting = session.arriving.filter(one => one.waiting), rest = waiting.slice(5);
-        return el('div', { class: 'arriving' }, session.arriving.filter(one => !one.waiting).map(shownOf),
-          waiting.length ? el('p', { class: 'arriving-line' }, waiting.length === 1 ? 'One waits for the agent to take it in.' : `${waiting.length}${session.arrivingMore ? ' or more' : ''} wait for the agent to take them in.`) : null,
-          waiting.slice(0, 5).map(shownOf),
-          rest.length ? fold('arriving:rest', `${rest.length} more waiting`, () => el('div', { class: 'arriving' }, rest.map(shownOf)), 'told-fold') : null);
-      })() : null);
+        // It names the session in sight, so it follows the reader up into earlier ones.
+        session.others?.length > 1 && source.choose ? el('select', { class: 'field session-pick', 'aria-label': 'Session', onchange: event => {
+          const part = root.querySelector(`.session-start[data-session="${event.target.value}"]`);
+          // One already on the page is gone to, at its end; another is read in its place.
+          if (part) { const next = [...root.querySelectorAll('.session-start')].find(one => one.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_PRECEDING); (next?.previousElementSibling ?? root.lastElementChild).scrollIntoView({ block: 'end' }); return; }
+          open.clear(); inView = null; source.choose(event.target.value);
+        } }, session.others.map(one => el('option', { value: one.id, selected: one.id === shown.id }, one.says))) : el('b', {}, session.id),
+        el('span', { class: 'session-facts' }, factsOf(shown.session))),
+      older && source.read ? el('button', { class: 'earlier-session', type: 'button', disabled: fetching ? '' : null, onclick: () => readOlder() },
+        fetching ? 'Reading ' + older.id + '…' : unread ? `Could not read ${older.id}: ${unread}. Try again` : 'Show the session before this: ' + older.says) : null,
+      all.map((one, index) => [
+        // Each session opens under a line that names it, so where one ends and the next begins is plain.
+        all.length > 1 || older ? el('div', { class: 'session-start', dataset: { session: one.id, key: 'start:' + one.id } }, el('b', {}, one.id), el('span', {}, index === 0 && !older ? 'The first session' : 'A new session'),
+          one.session.model ? el('span', { class: 'pill' }, one.session.model) : null, one.session.began ? el('span', { class: 'faint' }, one.session.began) : null, el('span', { class: 'session-facts' }, factsOf(one.session))) : null,
+        bodyOf(one.session)]));
     pick(held);
+    listen();
     for (const node of root.querySelectorAll('[data-scroll]')) { const [top, left] = places.get(node.dataset.scroll) ?? [0, 0]; if (top) node.scrollTop = top; if (left) node.scrollLeft = left; }
   };
   // A fold is filled when first opened, so a long session costs only what is read.
