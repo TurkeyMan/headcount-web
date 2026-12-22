@@ -6,7 +6,8 @@
 const HEAD = /^\[Harness notices(?: arriving while you work)?: \d+ new\]\s*\n/;
 const TYPED = /^\[(@[a-z0-9][a-z0-9_-]*), typing in this session\]\s*\n/;
 const STANDING = /\n\s*(?:These are automated notices from the harness|This is how Claude Code surfaces messages)/;
-const POSTED = /^(@[a-z0-9][a-z0-9_-]*) in (C-\d+):(\d+) "([^"\n]*)":\s*/;
+// Who posted may be of another company, written with the company first: "@design:alex".
+const POSTED = /^(@[a-z0-9][a-z0-9_-]*(?::[a-z0-9][a-z0-9_-]*)?) in (C-\d+):(\d+) "([^"\n]*)":\s*/;
 const MENTIONED = /^(@[a-z0-9][a-z0-9_-]*) mentioned you in (C-\d+):(\d+) "([^"\n]*)"[^\n]*\n/;
 
 /** The chat a title names when it is between two people, as the other one sees it: "@manu ↔ @steve" from @manu is "@manu". */

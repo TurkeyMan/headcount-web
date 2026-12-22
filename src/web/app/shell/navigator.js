@@ -142,7 +142,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
     },
     chats: () => [
       section('Groups'),
-      sample.chats.map(c => row({ address: 'chat/' + c.id, title: c.title, detail: c.last, trailing: count(c.unread), lead: el('span', { class: 'kind' }, icon('chats')) })),
+      sample.chats.map(c => row({ address: 'chat/' + c.id, title: c.title, detail: c.peer ? 'Another company · ' + c.last : c.last, trailing: count(c.unread), lead: el('span', { class: 'kind' }, icon('chats')) })),
       section('People'),
       sample.people.filter(p => p.handle !== sample.company.me.handle).map(p => row({ address: 'chat/@' + p.handle, title: p.name, lead: avatar(p, { warmth: sample.warmthOf(p) }), trailing: count(p.unread) })),
     ],

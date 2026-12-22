@@ -87,7 +87,8 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
   const heard = (item, n, at) => threaded(item.chat, false,
     [icon('chats'), el('span', { class: 'way', title: 'Heard from' }, '←'), el('b', {}, refs(item.from)), [item.mention ? 'mentioned it in' : 'in', el('span', { class: 'subject' }, refs(item.chat + ':' + item.post)), item.title ? chip(item.chat, item.title) : chip(item.chat, 'thread'), item.urgent ? el('span', { class: 'urgent' }, 'urgent') : null]],
     [item.before?.length ? fold(`before:${n}:${at}`, `${item.before.length} ${item.before.length === 1 ? 'post' : 'posts'} before it`, () => el('div', { class: 'before' }, item.before.map(line => el('p', {}, refs(line)))), 'told-fold') : null,
-      el('div', { class: 'prose' }, prose(item.text, addressOf, labelOf))]);
+      // What someone of another company wrote names their people and tickets, not ours, so it is left as written.
+      el('div', { class: 'prose' }, item.from.includes(':') ? prose(item.text, null) : prose(item.text, addressOf, labelOf))]);
   /**
    * What the agent was told, where the company wrote it: posts heard and words typed stand in the session, and every
    * other notice is a row of one folded list, each with its first line and the rest behind it.
