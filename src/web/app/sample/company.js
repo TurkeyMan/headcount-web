@@ -170,9 +170,10 @@ export const watch = {
   session(handle) {
     const who = person(handle), now = 'S-' + (400 + people.indexOf(who)), before = 'S-' + (300 + people.indexOf(who)), heard = new Set();
     const others = [{ id: now, says: now + ' · ' + (who.state === 'working' ? 'working' : 'idle') }, { id: before, says: before + ' · ended · imported' }];
-    const earlier = { id: before, status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 2, others, entries: [
+    const earlier = { id: before, status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 3, others, entries: [
       { n: 1, kind: 'text', role: 'user', text: 'Pick up where the terminal session left off.' },
-      { n: 2, kind: 'text', role: 'assistant', text: 'Carried over from the earlier session: the upload test is flaky because of a shared port.' }] };
+      { n: 2, kind: 'text', role: 'assistant', text: 'Carried over from the earlier session: the upload test is flaky because of a shared port.' },
+      { n: 3, kind: 'text', role: 'user', text: '[Handover requested by @manu] Hand your work over to a fresh session of yourself on Opus 5.5 on Claude Max · work. Note: The context is nearly full.\nWrite a brief for your successor and give it with handover_give, then stop. Your successor is you, starting fresh.' }] };
     const current = ({ id: now, others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212,
       arriving: [{ id: 1, typed: false, from: null, text: '@ada in C-88:413 "Sign-in flow": Taken the button; the errors are yours.', waiting: false },
         { id: 2, typed: false, from: null, text: 'T-431 "Sign-in form" — @morgan: review requested', waiting: true },

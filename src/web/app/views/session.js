@@ -80,9 +80,21 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
    * What the agent was told, where the company wrote it: posts heard and words typed stand in the session, and every
    * other notice is a row of one folded list, each with its first line and the rest behind it.
    */
+  // A handover is an act, not words said in the session: a row of its own kind, with the brief or note under it.
+  const handover = (item, key) => {
+    const says = item.what === 'asked' ? ['Handover asked by', el('b', {}, refs(item.by)), item.to ? ['to', el('span', { class: 'subject' }, refs(item.to))] : null]
+      : item.what === 'cancelled' ? ['Handover called off by', el('b', {}, refs(item.by))]
+      : item.what === 'taken' ? ['Taken over from', el('span', { class: 'subject' }, item.from)]
+      : ['Handover from', el('b', {}, refs(item.from)), 'asked by', el('b', {}, refs(item.by))];
+    const long = item.text.length > 1500, words = () => el('div', { class: 'prose' }, prose(clipped(item.text, 20000), addressOf, labelOf));
+    return el('div', { class: 'handover ' + item.what, dataset: { key } }, el('span', { class: 'label' }, icon('handover'), says),
+      item.text ? (long ? fold(key, item.what === 'asked' ? 'Their note' : 'The brief', () => scrolls(key + ':in', words()), 'told-fold') : words()) : null,
+      item.waiting ? fold(key + ':waiting', 'What was waiting for it', () => scrolls(key + ':w', el('div', { class: 'prose' }, prose(clipped(item.waiting, 20000), addressOf, labelOf))), 'told-fold') : null);
+  };
   const told = (entry, read) => {
     const out = [], rows = [];
     read.items.forEach((item, at) => {
+      if (item.kind === 'handover') return out.push(handover(item, `handover:${entry.n}:${at}`));
       if (item.kind === 'heard') return out.push(heard(item, entry.n, at));
       if (item.kind === 'typed') return out.push(typed(`typed:${entry.n}:${at}`, item.from, item.text));
       if (!rows.length) out.push(rows);   // the list stands where its first notice came
@@ -179,7 +191,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
       session.arriving?.length ? (() => {
         const shownOf = one => {
           const item = one.typed ? null : noticeOf(one.text), key = 'arriving:' + one.id; const mark = item?.urgent ? el('span', { class: 'urgent' }, 'urgent') : null;
-          const shown = one.typed ? typed(key, one.from, one.text) : item.kind === 'heard' ? heard(item, 'arriving', one.id)
+          const shown = one.typed ? typed(key, one.from, one.text) : item.kind === 'handover' ? handover(item, key) : item.kind === 'heard' ? heard(item, 'arriving', one.id)
             : item.more ? fold(key, [icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text))], () => scrolls(key + ':in', el('div', { class: 'notice-more' }, refs(clipped(item.more, 4000)))), 'notice')
             : el('div', { class: 'notice' }, icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text)));
           shown.classList.add(one.waiting ? 'waiting' : 'taken');

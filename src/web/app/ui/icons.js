@@ -31,6 +31,7 @@ const PATHS = {
   session: 'M2.500 3.500h11v9h-11ZM5 6.500 7 8.500 5 10.500M8.500 10.500H11',
   file: 'M4.500 2.500h4.500l3 3v8h-7.500ZM9 2.500v3h3',
   rest: 'M3 4h4.500L3 9.500h4.500M9.500 8h3.500l-3.500 4.500h3.500',
+  handover: 'M2.500 5.500h10l-2.500-2.500M13.500 10.500h-10l2.500 2.500',
 };
 
 /** An icon by name, as an SVG element sized by CSS (`.icon`). */

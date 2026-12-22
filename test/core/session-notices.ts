@@ -46,6 +46,16 @@ assert.deepEqual(toldOf('Carry on with the form.\n\n[Unread in group chats, not 
 assert.equal(toldOf('A list [of things] in brackets is not a note of the company.'), null);
 console.log('PASS the notes the company adds in brackets are read apart');
 console.log('PASS typed words are heard; other text is left as written');
+// A handover is read as the act it is, without the company's standing words on how to write a brief.
+const ASK = 'Write a brief for your successor and give it with handover_give, then stop. Your successor is you, starting fresh.';
+assert.deepEqual(toldOf(`[Handover requested by @manu] Hand your work over to a fresh session of yourself on opus on work. Note: Context is full.\n${ASK}`)!.items,
+  [{ kind: 'handover', what: 'asked', by: '@manu', to: 'opus on work', other: false, text: 'Context is full.' }]);
+assert.deepEqual(toldOf(`[Handover requested by @manu] Hand all your work over to @ada (Ada). ${ASK.replace('your successor', 'the agent taking over your work')}`)!.items[0], { kind: 'handover', what: 'asked', by: '@manu', to: '@ada', other: true, text: '' });
+assert.deepEqual(toldOf('[Handover cancelled by @manu] Do not call handover_give. Carry on with your work in this session.')!.items, [{ kind: 'handover', what: 'cancelled', by: '@manu', text: '' }]);
+assert.deepEqual(toldOf('[Handover] You are taking over from your own previous session (S-12), which handed over to you with the brief below. Its full record can be read with record_read (session S-12) when you need detail the brief leaves out; page it rather than reading it all. Carry on from where it stands.\n\nThe form is half built.\n\n[Waiting for you when the handover happened]\nAnd the label?')!.items,
+  [{ kind: 'handover', what: 'taken', from: 'S-12', text: 'The form is half built.', waiting: 'And the label?' }]);
+assert.deepEqual(toldOf(`[Harness notices: 1 new]\n1. [Handover to you from @ada, requested by @manu] @ada is handing their work over to you. The brief.${STANDING}`)!.items.map(item => [item.kind, item.what, item.from, item.by]), [['handover', 'given', '@ada', '@manu']]);
+console.log('PASS a handover is read as an act: asked, called off, taken up, given');
 // A notice sent as urgent is read as what it is, and marked.
 assert.deepEqual(toldOf(`[Harness notices: 2 new]\n1. (URGENT) @morgan in C-5:77 "Forms": Stop.\n2. (URGENT) T-7 "Form" reopened${STANDING}`)!.items.map(item => [item.kind, item.urgent, item.text]), [['heard', true, 'Stop.'], ['notice', true, 'T-7 "Form" reopened']]);
 console.log('PASS a notice sent as urgent is marked');
