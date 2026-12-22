@@ -364,6 +364,11 @@ try {
   assert.equal(await talk.locator('.session-line').evaluate(node => getComputedStyle(node).position), 'sticky');
   assert.ok(Math.abs((await gap())[0]) < 1, 'the heading stands against the top of what scrolls: ' + await gap());
   await shot('27-earlier-session');
+  // Going elsewhere and back finds the session still chosen, not the chat.
+  await row('Ada').click();
+  await page.locator('button[aria-label="Back"]:not([disabled])').first().click();
+  await talk.locator('.session-line').waitFor();
+  assert.equal(await talk.getByRole('button', { name: 'Session', exact: true }).getAttribute('aria-pressed'), 'true');
   await talk.getByRole('button', { name: 'Chat', exact: true }).click();
   pass('an earlier session of an agent is read by choosing it');
 

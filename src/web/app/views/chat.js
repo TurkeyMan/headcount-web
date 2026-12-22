@@ -65,6 +65,9 @@ function contextFace(person, sample, context, kept) {
   ];
 }
 
+// Which of chat, session and context was last read for each person, so coming back to one finds it as it was left.
+const lastFace = new Map();
+
 export function chatView({ what, sample, life }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
   const personNow = () => what.person ? sample.people.find(p => p.handle === what.person.handle) ?? what.person : null;
@@ -152,7 +155,7 @@ export function chatView({ what, sample, life }) {
     }
   });
   const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
-  const show = name => { face = name; fill(body, faces[name]()); composer.hidden = name === 'Context';
+  const show = name => { face = name; lastFace.set(id, name); fill(body, faces[name]()); composer.hidden = name === 'Context';
     field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
     note.textContent = name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line';
     tray.hidden = name !== 'Chat' || !pictures.length;
@@ -206,12 +209,14 @@ export function chatView({ what, sample, life }) {
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
   const heading = el('h2', { class: 'truncate' }, what.title);
   const faceChoice = what.person ? segments(Object.keys(faces), show) : null, strip = el('div', { class: 'activity-place' });
-  let queued = null;
+  let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
   const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(what.person.handle), drawHead); return queued; };
   const drawHead = () => {
     const person = personNow();
     if (person) heading.textContent = person.name;
     if (faceChoice) faceChoice.hidden = !isAgent();
+    // A link to one post is an ask for the chat; otherwise the view opens on what was last read here.
+    if (recalled && isAgent()) { const name = recalled; recalled = null; if (!wanted && name !== face) { faceChoice.press(name); show(name); } }
     if (isAgent() && !strip.firstChild) strip.append(activityStrip(sample.watch.activity(what.person.handle), life));
     if (!person) return fill(facts, what.subtitle);
     fill(mark, avatar(person, { large: true, warmth: sample.warmthOf(person) }));

@@ -64,9 +64,11 @@ export const skeleton = (...widths) => el('div', {}, widths.map(width => el('spa
 
 /** Buttons that switch between the faces of one thing, in place. onChange gets the chosen name. */
 export function segments(names, onChange) {
+  const press = name => { for (const button of buttons) button.setAttribute('aria-pressed', String(button.textContent === name)); };
   const buttons = names.map((name, index) => el('button', { 'aria-pressed': String(index === 0), onclick: () => {
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.textContent === name));
+    press(name);
     onChange(name);
   } }, name));
-  return el('div', { class: 'segments', role: 'group' }, buttons);
+  // The one pressed can also be set from outside, as when a view comes back as it was left.
+  return Object.assign(el('div', { class: 'segments', role: 'group' }, buttons), { press });
 }
