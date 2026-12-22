@@ -24,6 +24,9 @@ console.log('PASS an action in Headcount reads as words');
 assert.deepEqual(step('mcp__harness__conv_post', { conversation: 'C-1000', message: 'Done.' }), { kind: 'said', group: 'message', to: 'C-1000', text: 'Done.' });
 assert.deepEqual([step('mcp__harness__conv_open', { members: ['riley', 'morgan'], message: 'Hello' }).to, step('mcp__harness__broadcast_notice', { message: 'Runner is down' }).to], ['riley, morgan', 'everyone']);
 assert.equal(step('mcp__harness__conv_read', { conversation: 'C-5' }).kind, 'headcount');
+// A script one program writes to run its actions is code, not a tool with arguments.
+assert.deepEqual(step('exec', 'await tools.harness.whoami({})'), { kind: 'script', group: 'script', code: 'await tools.harness.whoami({})' });
+assert.equal(step('exec', '{"command":"ls"}').kind, 'tool');
 // One program names the tool after a dot, whatever the name of its group ends in.
 for (const name of ['mcp__harness__.conv_post', 'mcp__harness.conv_post', 'harness.conv_post']) assert.deepEqual(step(name, '{"conversation":"C-7","message":"On it."}'), { kind: 'said', group: 'message', to: 'C-7', text: 'On it.' });
 assert.deepEqual(step('mcp__harness__status_update', { text: 'Running the suite', ticket: 'T-431' }), { kind: 'status', group: 'status', why: 'T-431', text: 'Running the suite' });

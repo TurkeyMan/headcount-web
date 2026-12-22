@@ -21,7 +21,14 @@ function gathered(entries) {
   const out = [], calls = [];
   for (const entry of entries) {
     if (entry.kind === 'text') { out.push(entry); continue; }
-    if (entry.kind === 'call') { const step = { kind: 'step', n: entry.n, name: entry.name, input: entry.text ?? '', output: null, live: entry.live, cut: entry.cut }; calls.push(step); out.push(step); continue; }
+    if (entry.kind === 'call') {
+      // What a script ran is recorded between the script and its result, so a step met while one is open is of it.
+      const script = calls.findLast(step => step.name === 'exec' && step.output === null && step.ran !== undefined);
+      const step = { kind: 'step', n: entry.n, name: entry.name, input: entry.text ?? '', output: null, live: entry.live, cut: entry.cut, of: script?.n };
+      if (entry.name === 'exec') step.ran = 0;
+      if (script) script.ran++;
+      calls.push(step); out.push(step); continue;
+    }
     const call = calls.findLast(step => step.output === null && step.name === entry.name);
     if (call) call.output = entry.text ?? ''; else out.push({ kind: 'step', n: entry.n, name: entry.name, input: '', output: entry.text ?? '', live: entry.live });
   }
@@ -135,6 +142,9 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
       () => el('div', {}, is.paths.length > 3 ? el('div', {}, is.paths.slice(3).map(pathOf)) : null, is.patch ? scrolls(key + ':in', el('pre', {}, clipped(is.patch))) : null, result(step)), 'step filed');
     if (is.kind === 'headcount') return fold(key, [icon(is.icon), el('b', {}, is.label), is.subject ? el('span', { class: 'subject' }, refs(is.subject)) : null, el('span', { class: 'truncate' }, is.gist), cut],
       () => el('div', {}, is.fields.length ? fields(is.fields) : null, result(step)), 'step ours');
+    // A script with none after it is not said to have run nothing: one that pauses has its actions recorded later.
+    if (is.kind === 'script') return fold(key, [icon('session'), el('b', {}, 'Script'), el('span', { class: 'faint' }, step.ran ? `ran ${step.ran} ${step.ran === 1 ? 'action' : 'actions'}, shown after it` : step.output === null ? 'running' : null), el('code', { class: 'truncate' }, oneLine(is.code)), cut],
+      () => el('div', {}, scrolls(key + ':in', el('pre', {}, clipped(is.code))), result(step)), 'step script');
     // Words that could not be sent, or a note that was refused, are steps like any other.
     if (APART.has(is.kind)) return fold(key, [icon({ said: 'chats', rest: 'rest', status: 'gauge' }[is.kind]), el('b', {}, { said: 'Not sent', rest: 'Note refused', status: 'Status refused' }[is.kind]), el('span', { class: 'truncate' }, oneLine(is.text))],
       () => el('div', {}, el('pre', {}, clipped(is.text)), result(step)), 'step');
@@ -195,7 +205,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
             for (const step of entry.steps) names.set(step.is.group, (names.get(step.is.group) ?? 0) + 1);
             return [first, fold('steps:' + entry.n, [icon('session'), el('b', {}, 'Actions'), el('span', { class: 'faint' }, String(entry.steps.length)),
               el('span', { class: 'truncate' }, [...names].map(([name, times]) => times > 1 ? `${name} ×${times}` : name).join(', '))],
-              () => el('div', { class: 'step-list' }, entry.steps.map(stepRow)), 'steps')];
+              () => el('div', { class: 'step-list' }, entry.steps.map(step => { const row = stepRow(step); if (step.of !== undefined) row.classList.add('of-script'); return row; })), 'steps')];
           }
           if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
             [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],

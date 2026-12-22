@@ -170,9 +170,13 @@ export const watch = {
   session(handle) {
     const who = person(handle), now = 'S-' + (400 + people.indexOf(who)), before = 'S-' + (300 + people.indexOf(who)), heard = new Set();
     const others = [{ id: now, says: now + ' · ' + (who.state === 'working' ? 'working' : 'idle') }, { id: before, says: before + ' · ended · imported' }];
-    const earlier = { id: before, model: 'GPT-5.1', began: 'yesterday', status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 3, others, entries: [
+    const earlier = { id: before, model: 'GPT-5.1', began: 'yesterday', status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 9, others, entries: [
       { n: 1, kind: 'text', role: 'user', text: 'Pick up where the terminal session left off.' },
       { n: 2, kind: 'text', role: 'assistant', text: 'Carried over from the earlier session: the upload test is flaky because of a shared port.' },
+      { n: 2.1, kind: 'call', name: 'exec', text: 'const out = await tools.exec_command({ cmd: "npm test" });\nawait tools.harness.conv_post({ conversation: "C-91", message: "The port clash is fixed." });' },
+      { n: 2.2, kind: 'call', name: 'exec_command', text: JSON.stringify({ cmd: 'npm test', workdir: '/work/ui' }) }, { n: 2.3, kind: 'result', name: 'exec_command', text: 'Process exited with code 0\nOutput:\nall passed' },
+      { n: 2.4, kind: 'call', name: 'harness.conv_post', text: JSON.stringify({ conversation: 'C-91', message: 'The port clash is fixed.' }) }, { n: 2.5, kind: 'result', name: 'harness.conv_post', text: 'Posted' },
+      { n: 2.6, kind: 'result', name: 'exec', text: 'undefined' },
       { n: 3, kind: 'text', role: 'user', text: '[Handover requested by @manu] Hand your work over to a fresh session of yourself on Opus 5.5 on Claude Max · work. Note: The context is nearly full.\nWrite a brief for your successor and give it with handover_give, then stop. Your successor is you, starting fresh.' }] };
     const current = ({ id: now, model: who.model ?? null, began: '2 hours ago', others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212,
       arriving: [{ id: 1, typed: false, from: null, text: '@ada in C-88:413 "Sign-in flow": Taken the button; the errors are yours.', waiting: false },
