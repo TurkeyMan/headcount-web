@@ -40,8 +40,11 @@
 .session-pick { width: auto; max-width: 320px; height: 24px; padding: 0 6px; font-weight: 700; }
 /* The line that says which session is read stays in sight while the session scrolls under it. */
 .session-line { position: sticky; top: calc(-1 * var(--pad)); z-index: 1; display: flex; align-items: center; gap: 10px; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0; padding: 6px var(--pad); border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: var(--text-small); }
-.session .told { padding: 6px 10px; border-left: 2px solid var(--line-strong, var(--line)); background: var(--panel); }
-.session .told .label { display: block; color: var(--ink-3); font-size: var(--text-small); }
+/* What was typed to the agent stands across from what it says, as a person's turn does in a talk with a model. */
+.session .asked { align-self: flex-end; max-width: min(88%, 640px); padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px 12px 2px 12px; background: var(--raised); }
+.session .asked .label { display: block; color: var(--ink-3); font-size: var(--text-small); }
+.session .asked .prose > :first-child { margin-top: 0; }
+.session .asked .prose > :last-child { margin-bottom: 0; }
 .session pre { margin: 4px 0 0; overflow: auto; max-height: 320px; white-space: pre-wrap; font: var(--text-small)/1.5 var(--font-mono); }
 .session details > summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; color: var(--ink-2); font-size: var(--text-small); }
 .session details.steps { padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
@@ -68,10 +71,34 @@
 .session .sh-operator { color: var(--ink-3); font-weight: 700; }
 .session .sh-comment { color: var(--ink-3); font-style: italic; }
 /* Words sent to someone, and the note left on stopping, stand in the session where they were written. */
-.session .sent, .session .rested { padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accent-soft); }
+.session .sent, .session .heard, .session .rested { padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accent-soft); }
+/* A thread is told by its tone: a thick edge, a tint over the whole post and its name in the same tone. What was
+   heard stands at the edge; what was sent stands in from it, tinted deeper. */
+.session .threaded { position: relative; border-left: 5px solid var(--tone); background: color-mix(in srgb, var(--tone) 9%, var(--panel)); }
+.session .threaded.sent { background: color-mix(in srgb, var(--tone) 20%, var(--panel)); }
+.session .lane-0 { --tone: var(--accent); }
+.session .lane-1 { --tone: var(--working); }
+.session .lane-2 { --tone: var(--waiting); }
+.session .lane-3 { --tone: var(--ink-2); }
+.session .threaded .label b .ref { font-weight: 700; }
+.session .thread-chip { max-width: 26ch; padding: 0 7px; border: 1px solid var(--tone); border-radius: 8px; background: color-mix(in srgb, var(--tone) 28%, transparent); color: var(--ink); font-weight: 600; font-size: var(--text-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session .thread-chip:hover { background: var(--hover); }
+/* Pointing at a post of a thread picks out the rest of it. */
+.session.picking > :not(.same):not(.session-line) { opacity: .4; }
+.session.picking > .same { outline: 2px solid var(--tone); }
+/* Every other notice is a row of one list that stays folded: a mark for what it is about, its first line, the rest behind it. */
+.session details.notices { padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
+.session details.steps > summary > .icon, .session details.notices > summary .icon, .session .notice .icon { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
+.session .notice-list { display: grid; gap: 2px; margin-top: 4px; }
+.session .notice-list > .notice { min-width: 0; }
+.session div.notice { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--text-small); }
+.session .notice-more { margin: 2px 0 6px 21px; max-height: 240px; overflow: auto; white-space: pre-wrap; color: var(--ink-2); font-size: var(--text-small); }
+.session .way { color: var(--tone); font-weight: 800; }
+.session .before p { margin: 0 0 2px; color: var(--ink-2); font-size: var(--text-small); }
+.session details.raw > summary { color: var(--ink-3); font-size: var(--text-tiny); }
 .session .rested { border-left-color: var(--idle, var(--line-strong)); background: var(--panel); }
-.session .sent .label, .session .rested .label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-small); }
-.session .sent .label .icon, .session .rested .label .icon { width: 13px; height: 13px; }
+.session .sent .label, .session .heard .label, .session .rested .label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-small); }
+.session .sent .label .icon, .session .heard .label .icon, .session .rested .label .icon { width: 13px; height: 13px; }
 .session .status-note { display: flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-left: 2px solid var(--working); color: var(--ink-2); font-size: var(--text-small); }
 .session .status-note .icon { flex: none; align-self: center; width: 13px; height: 13px; color: var(--working); }
 .session .under-way { display: flex; align-items: center; gap: 8px; color: var(--working); font-size: var(--text-small); font-weight: 600; }
