@@ -54,10 +54,14 @@ function headcount(action, args) {
  *   { kind: 'said', to, text }                         words sent to someone, to be shown as said
  *   { kind: 'rest', why, text }                        the note left on stopping: why in a word, and what it says
  *   { kind: 'status', why, text }                      a line on where the work stands; why is the ticket it is about
+ *   { kind: 'script', code }                           a script one program writes to run several actions at once; the
+ *       actions it ran follow it as steps of their own
  *   { kind: 'tool', label, gist }                      anything else
  * `group` is the short word a run of such steps is counted under.
  */
 export function stepOf({ name, input }) {
+  // One program runs its actions from a script it writes; the script is code, not arguments.
+  if (name === 'exec' && !parsed(input)) return { kind: 'script', group: 'script', code: String(input ?? '') };
   const args = parsed(input), raw = String(input ?? ''), known = HEADCOUNT.exec(name)?.[1] ?? (BARE.test(name) ? name : null);
   if (known) {
     if (known === 'status_update' && typeof args?.text === 'string') return { kind: 'status', group: 'status', why: args.ticket ? about(args.ticket) : '', text: args.text };

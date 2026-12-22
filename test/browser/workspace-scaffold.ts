@@ -322,19 +322,19 @@ try {
   // Steps stay folded and say what they were: a command by what it was for, an action in Headcount in words.
   const face = talk.locator('.session'), groups = face.locator('details.steps');
   assert.match(await groups.last().locator('> summary').innerText(), /Actions\s*1\s*Headcount/);
-  assert.match(await groups.nth(2).locator('> summary').innerText(), /Actions\s*2\s*shell, Headcount/);
-  await groups.nth(2).locator('> summary').click();
-  const shell = groups.nth(2).locator('details.step.ran'), action = groups.nth(2).locator('details.step.ours');
+  assert.match(await groups.nth(3).locator('> summary').innerText(), /Actions\s*2\s*shell, Headcount/);
+  await groups.nth(3).locator('> summary').click();
+  const shell = groups.nth(3).locator('details.step.ran'), action = groups.nth(3).locator('details.step.ours');
   assert.match(await shell.locator('> summary').innerText(), /Run the layout tests\s*cd ui && npm test/);
   assert.match(await action.locator('> summary').innerText(), /Update ticket\s*T-431\s*The check is in and tested/);
   assert.equal(await action.locator('> summary .ref[data-address="ticket/T-431"]').count(), 1);
-  await groups.nth(0).locator('> summary').click();
   await groups.nth(1).locator('> summary').click();
+  await groups.nth(2).locator('> summary').click();
   await face.locator('details.step.filed .path').nth(1).waitFor();
   assert.deepEqual(await face.locator('details.step.filed .path').allInnerTexts(), ['src/web/core/workspace-layout.js', 'src/web/core/workspace-layout.js']);
   assert.match(await face.locator('.status-note').innerText(), /Running the layout tests\s*T-431/);
   // Words sent to someone, a line on where the work stands and the note left on stopping stand in the session itself, not among the steps.
-  assert.match(await face.locator('.sent').first().innerText(), /→\s*@\w+(, @\w+)*\s*in\s*C-88[\s\S]*The layout check is in\. Saving on change is next/);
+  assert.match(await face.locator('.sent', { hasText: 'The layout check is in' }).first().innerText(), /→\s*@\w+(, @\w+)*\s*in\s*C-88[\s\S]*The layout check is in\. Saving on change is next/);
   // Notices are read apart: a post heard in a chat stands as a post, the rest as a list, and the words the company adds are left out.
   assert.match(await face.locator('.heard').first().innerText(), /←\s*@morgan\s*in\s*C-88:413\s*Planning\s*Good\. Does saving cost anything/);
   // Every other notice is a row of one list that stays folded until asked for, the notes the company adds among them.
@@ -359,7 +359,8 @@ try {
   assert.equal(await face.getByText('Told', { exact: true }).count(), 0);
   // What is heard and sent in one chat shares a lane, another chat takes the next; pointing at one picks out its thread.
   const laneOf = (text: string) => face.locator('.threaded', { hasText: text }).evaluate(node => [...node.classList].find(name => name.startsWith('lane-')));
-  assert.deepEqual([await laneOf('The layout check is in'), await laneOf('Does saving cost anything'), await laneOf('No: it is one small value'), await laneOf('Unrelated: can you look')], ['lane-0', 'lane-0', 'lane-0', 'lane-1']);
+  const lanesOf = [await laneOf('The layout check is in'), await laneOf('Does saving cost anything'), await laneOf('No: it is one small value'), await laneOf('Unrelated: can you look')];
+  assert.ok(lanesOf[0] === lanesOf[1] && lanesOf[1] === lanesOf[2] && lanesOf[3] !== lanesOf[0] && lanesOf.every(lane => /^lane-\d$/.test(lane!)), 'one chat keeps one lane and another takes another: ' + lanesOf);
   await face.locator('.heard', { hasText: 'Does saving cost anything' }).hover();
   assert.deepEqual(await face.locator('.threaded.same').evaluateAll(nodes => nodes.map(node => node.dataset.thread)), ['C-88', 'C-88', 'C-88', 'C-88', 'C-88']);
   // What waits for the agent stands after the record, faint; what it has taken that the record lacks stands in full, and both join their thread.
@@ -385,6 +386,13 @@ try {
   assert.match(await talk.locator('.session .handover.asked > .label').innerText(), /Handover asked by\s*@manu\s*to\s*Opus 5\.5 on Claude Max · work/);
   assert.equal((await talk.locator('.session .handover.asked .prose').innerText()).trim(), 'The context is nearly full.');
   assert.equal(await talk.locator('.session').getByText('Write a brief for your successor').count(), 0);
+  // A script one program wrote says how many actions it ran; those stand under it, and what one of them sent stands in the session.
+  const scripted = talk.locator('.session details.steps', { hasText: 'script' }).first();
+  assert.match(await scripted.locator('> summary').innerText(), /Actions\s*2\s*script, shell/);
+  await scripted.locator('> summary').click();
+  assert.match(await scripted.locator('details.step.script > summary').innerText(), /Script\s*ran 2 actions, shown after it/);
+  assert.equal(await scripted.locator('details.step.ran.of-script > summary code').innerText(), 'npm test');
+  await talk.locator('.session .sent', { hasText: 'The port clash is fixed.' }).waitFor();
   // The heading that chooses the session stays put while the session scrolls under it.
   const gap = () => talk.locator('.session-line').evaluate(node => { const body = node.closest('.view-body')!; body.scrollTop = 1e6; return [node.getBoundingClientRect().top - body.getBoundingClientRect().top, body.scrollTop]; });
   assert.equal(await talk.locator('.session-line').evaluate(node => getComputedStyle(node).position), 'sticky');
