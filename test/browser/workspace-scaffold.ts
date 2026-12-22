@@ -362,6 +362,10 @@ try {
   pass('steps say what they were; what was sent stands in the session; a long result keeps its place');
   await talk.getByLabel('Session').selectOption((await talk.getByLabel('Session').locator('option', { hasText: 'imported' }).getAttribute('value'))!);
   await talk.locator('.session .said', { hasText: 'Carried over from the earlier session' }).waitFor();
+  // A handover asked of the agent is an act with a row of its own, not words typed to it; the standing words on how to write a brief are left out.
+  assert.match(await talk.locator('.session .handover.asked > .label').innerText(), /Handover asked by\s*@manu\s*to\s*Opus 5\.5 on Claude Max · work/);
+  assert.equal((await talk.locator('.session .handover.asked .prose').innerText()).trim(), 'The context is nearly full.');
+  assert.equal(await talk.locator('.session').getByText('Write a brief for your successor').count(), 0);
   // The heading that chooses the session stays put while the session scrolls under it.
   const gap = () => talk.locator('.session-line').evaluate(node => { const body = node.closest('.view-body')!; body.scrollTop = 1e6; return [node.getBoundingClientRect().top - body.getBoundingClientRect().top, body.scrollTop]; });
   assert.equal(await talk.locator('.session-line').evaluate(node => getComputedStyle(node).position), 'sticky');

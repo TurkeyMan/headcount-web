@@ -12,6 +12,27 @@ const MENTIONED = /^(@[a-z0-9][a-z0-9_-]*) mentioned you in (C-\d+):(\d+) "([^"\
 /** The chat a title names when it is between two people, as the other one sees it: "@manu ↔ @steve" from @manu is "@manu". */
 const titleOf = (title, from) => / ↔ /.test(title) ? (title.split(' ↔ ').includes(from) ? '' : title) : title;
 
+// A handover is an act of the company, not words someone said: asked for, called off, taken up by the session that
+// follows, or given to another agent. What the company adds each time on how to write a brief is left out.
+const ASKED = /^\[Handover requested by (@[a-z0-9][a-z0-9_-]*)\] Hand (?:all )?your work over to ([\s\S]*?)\. (?:Note: ([\s\S]*?)\n)?Write a brief for /;
+const CALLED_OFF = /^\[Handover cancelled by (@[a-z0-9][a-z0-9_-]*)\]/;
+const TAKEN = /^\[Handover\] You are taking over from your own previous session \((S-\d+)\)[\s\S]*?Carry on from where it stands\.\s*/;
+const GIVEN = /^\[Handover to you from (@[a-z0-9][a-z0-9_-]*), requested by (@[a-z0-9][a-z0-9_-]*)\]\s*/;
+function handoverOf(text) {
+  const asked = ASKED.exec(text);
+  if (asked) return { kind: 'handover', what: 'asked', by: asked[1], to: asked[2].replace(/^a fresh session of yourself on /, '').replace(/ \([^)]*\)$/, ''), other: /^@/.test(asked[2]), text: (asked[3] ?? '').trim() };
+  const off = CALLED_OFF.exec(text);
+  if (off) return { kind: 'handover', what: 'cancelled', by: off[1], text: '' };
+  const taken = TAKEN.exec(text);
+  if (taken) {
+    const [brief, waiting = ''] = text.slice(taken[0].length).split(/\n\n\[Waiting for you when the handover happened\]\n/);
+    return { kind: 'handover', what: 'taken', from: taken[1], text: brief.trim(), waiting: waiting.trim() };
+  }
+  const given = GIVEN.exec(text);
+  if (given) return { kind: 'handover', what: 'given', from: given[1], by: given[2], text: text.slice(given[0].length).trim() };
+  return null;
+}
+
 /** One notice as the company words it for the agent, with no heading around it. */
 export function noticeOf(text) {
   // The company marks a notice sent as urgent before its words.
@@ -19,6 +40,8 @@ export function noticeOf(text) {
   return urgent ? { ...worded(text.slice(urgent[0].length)), urgent: true } : worded(text);
 }
 function worded(text) {
+  const handover = handoverOf(text);
+  if (handover) return handover;
   const posted = POSTED.exec(text);
   if (posted) return { kind: 'heard', from: posted[1], chat: posted[2], post: posted[3], title: titleOf(posted[4], posted[1]), text: text.slice(posted[0].length).trim() };
   const mentioned = MENTIONED.exec(text);
@@ -64,10 +87,14 @@ function asides(raw) {
  *   { kind: 'notice', about, text, more }                                 any other notice: its first line, the rest,
  *       and what it is about ('tickets', 'pull', 'decision', 'chats' or 'attention')
  *   { kind: 'unread', chats: [{ chat, title, unread }] }                  group chats holding posts not yet read
+ *   { kind: 'handover', what, by?, from?, to?, other?, text, waiting? }  a handover: 'asked' of the agent by someone, to
+ *       a model or (other) another agent, text being their note; 'cancelled'; 'taken' up from the session `from`, text
+ *       being its brief and waiting what was waiting for it; or 'given' by the agent `from`, text being the brief
  * Words with no author, where the company's notes stood beside them, are { kind: 'typed', from: null, text }.
  */
 export function toldOf(text) {
-  const raw = String(text ?? ''), aside = asides(raw), typed = TYPED.exec(aside.text.trimStart());
+  const raw = String(text ?? ''), aside = asides(raw), typed = TYPED.exec(aside.text.trimStart()), handover = handoverOf(aside.text.trimStart());
+  if (handover) return { items: [handover, ...aside.items], raw };
   if (typed) return { items: [{ kind: 'typed', from: typed[1], text: aside.text.trimStart().slice(typed[0].length).trim() }, ...aside.items], raw };
   const items = [];
   // What was told can hold several lists, where more arrived while the first was being read.
