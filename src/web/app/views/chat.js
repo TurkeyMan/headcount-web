@@ -82,7 +82,8 @@ export function chatView({ what, sample, life }) {
     if (!context) { context = sample.watch.context(what.person.handle); life.follow(context, () => { if (face === 'Context') { const top = body.scrollTop; fill(body, faces.Context()); body.scrollTop = top; } }); }
     return context;
   };
-  const speaker = handle => sample.people.find(p => p.handle === handle) ?? { name: handle, handle, kind: 'human' };
+  // Someone of another company is known by their whole name, the company first; no one here is looked up for it.
+  const speaker = handle => String(handle).includes(':') ? { name: '@' + handle, initial: String(handle).split(':')[1][0].toUpperCase(), handle, kind: 'human', afar: true } : sample.people.find(p => p.handle === handle) ?? { name: handle, handle, kind: 'human' };
   const labelOf = reference => reference.startsWith('kb:') ? sample.describe(sample.addressOfRef(reference)).title : reference;
 
   // A message's text, with each picture posted in it shown where its mark stands.
@@ -133,11 +134,16 @@ export function chatView({ what, sample, life }) {
       const key = keys[index], had = drawn.get(key);
       if (had && had.text === message.text) return void messages.append(had.node);   // in order, where it already stands
       const from = message.between ? null : speaker(message.from), node = message.between ? el('p', { class: 'quiet between', dataset: { key } }, 'Posts between these and the latest are not shown.') : el('div', { class: 'message' + (message.sending ? ' sending' : ''), dataset: { key } }, avatar(from),
-        el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('div', { class: 'prose' }, worded(message.text))));
+        el('div', {}, el('div', { class: 'who' }, el('b', {}, from.name), el('time', {}, message.when)), el('div', { class: 'prose' }, message.afar ? prose(message.text, null) : worded(message.text))));
       had?.node.remove();
       messages.append(node);
       drawn.set(key, { text: message.text, node });
     });
+    // What was last sent to another company is said to be on its way, or not to have arrived, until it has.
+    messages.querySelector(':scope > .delivery')?.remove();
+    const delivery = talk.value?.delivery;
+    if (delivery === 'queued' || delivery === 'failed') messages.append(el('p', { class: 'delivery ' + delivery, role: 'status' },
+      delivery === 'queued' ? 'Your last message is on its way to their company.' : 'Your last message has not reached their company yet. Serve keeps trying; there is no need to send it again.'));
     // The post a link pointed at is marked and brought into sight, once the chat has been read.
     if (wanted !== null && talk.value) {
       const post = wanted, made = drawn.get(String(post));

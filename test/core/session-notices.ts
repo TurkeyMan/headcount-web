@@ -56,6 +56,9 @@ assert.deepEqual(toldOf('[Handover] You are taking over from your own previous s
   [{ kind: 'handover', what: 'taken', from: 'S-12', text: 'The form is half built.', waiting: 'And the label?' }]);
 assert.deepEqual(toldOf(`[Harness notices: 1 new]\n1. [Handover to you from @ada, requested by @manu] @ada is handing their work over to you. The brief.${STANDING}`)!.items.map(item => [item.kind, item.what, item.from, item.by]), [['handover', 'given', '@ada', '@manu']]);
 console.log('PASS a handover is read as an act: asked, called off, taken up, given');
+// A post from someone of another company is a post heard, from their whole name.
+assert.deepEqual(toldOf(`[Harness notices: 1 new]\n1. @design:alex in C-9:31 "@design:alex ↔ @hq:riley": See T-4 and @boss.${STANDING}`)!.items.map(item => [item.kind, item.from, item.chat, item.text]), [['heard', '@design:alex', 'C-9', 'See T-4 and @boss.']]);
+console.log('PASS a post from another company is heard from its whole name');
 // A notice sent as urgent is read as what it is, and marked.
 assert.deepEqual(toldOf(`[Harness notices: 2 new]\n1. (URGENT) @morgan in C-5:77 "Forms": Stop.\n2. (URGENT) T-7 "Form" reopened${STANDING}`)!.items.map(item => [item.kind, item.urgent, item.text]), [['heard', true, 'Stop.'], ['notice', true, 'T-7 "Form" reopened']]);
 console.log('PASS a notice sent as urgent is marked');

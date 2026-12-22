@@ -141,7 +141,7 @@ export function liveSettings(client, company, serve = null) {
         page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
           // What a holder may run on is a choice of one model on one account, so the two are chosen together.
           async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts)]); },
-          values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
+          values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), cross_company_send: Boolean(role.cross_company_send), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
             runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off' }; },
           save(values) {
             const before = this.values(), { runs_on, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
@@ -152,6 +152,7 @@ export function liveSettings(client, company, serve = null) {
               { key: 'title', label: 'Title', kind: 'text' },
               { key: 'reports_to', label: 'Answers to', kind: 'choice', options: [{ value: '', label: 'No one' }, ...roles.filter(one => one.slug !== slug).map(one => ({ value: one.slug, label: one.title }))] },
               { key: 'can_manage', label: 'May manage', help: 'Hire, assign, change roles and settle what the company decides.', kind: 'toggle' },
+              { key: 'cross_company_send', label: 'May write to other companies', help: 'Its agents may open a chat with one person of another company on this Serve, and reply in it. Reading what arrives needs no leave.', kind: 'toggle' },
               { key: 'held', label: 'Held by', kind: 'table', columns: [['who', 'Who']], rows: () => role.occupants.map(who => ({ who })),
                 add: { label: 'Add a person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'agent', label: 'an agent' }, { value: 'human', label: 'a person' }] }],
                   async run(made) { await api.staff.hire({ handle: idFrom(made.name, 'name'), name: made.name.trim(), kind: made.kind, position: slug }); await client.watch.state().refresh?.(); } } }] },

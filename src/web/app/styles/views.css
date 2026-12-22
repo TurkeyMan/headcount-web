@@ -88,6 +88,10 @@
 .session.picking > .same { outline: 2px solid var(--tone); }
 /* Every other notice is a row of one list that stays folded: a mark for what it is about, its first line, the rest behind it. */
 .session .step.of-script { margin-left: 16px; border-left: 2px solid var(--line-strong); padding-left: 6px; }
+.ref.afar { cursor: default; font-weight: 600; }
+.message .who .afar, .view .delivery { color: var(--ink-2); }
+.view .delivery { margin: 4px 0 0 44px; font-size: var(--text-small); }
+.view .delivery.failed { color: var(--failed); }
 .session .session-facts { display: inline-flex; align-items: center; gap: 10px; }
 .session .session-start { display: flex; align-items: center; gap: 10px; margin: 18px calc(-1 * var(--pad)) 4px; padding: 6px var(--pad); border-top: 2px solid var(--line-strong); background: var(--panel); color: var(--ink-2); font-size: var(--text-small); }
 .session .session-start { flex-wrap: wrap; row-gap: 2px; white-space: nowrap; }

@@ -165,7 +165,7 @@ export function createLiveCompany({ client, name }) {
     const before = JSON.stringify(readUpTo), beingRead = new Set([...openChats.keys()].map(id => id.startsWith('@') ? directOf(id.slice(1)) : id));
     for (const c of chatRows) if (readUpTo[c.id] === undefined || beingRead.has(c.id) || readUpTo[c.id] > c.messages) readUpTo[c.id] = c.messages;
     if (JSON.stringify(readUpTo) !== before) try { localStorage.setItem(seenKey, JSON.stringify(readUpTo)); } catch { /* counts last while the page does */ }
-    chats = chatRows.map(c => ({ id: c.id, title: c.title, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: c.messages - readUpTo[c.id] }));
+    chats = chatRows.map(c => ({ id: c.id, title: c.title, peer: !!c.cross_company, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: c.messages - readUpTo[c.id] }));
     for (const person of people) person.unread = chats.find(c => c.id === directOf(person.handle))?.unread ?? 0;
   }
   const stops = [
@@ -206,7 +206,10 @@ export function createLiveCompany({ client, name }) {
     return person.dm ? { ...await client.api.conversations.get(person.dm, {}, signal), id: person.dm } : { id: null, messages: [] };
   }, 2500);
   const pictureUrls = new Map();
-  const messagesOf = conversation => ({ messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body })) });
+  // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
+  // since the names and numbers in it are their company's.
+  const messagesOf = conversation => ({ peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
+    messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body, afar: String(message.author).includes(':') })) });
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
@@ -418,7 +421,7 @@ export function createLiveCompany({ client, name }) {
         const person = personOf(id.slice(1)) ?? { handle: id.slice(1), name: id.slice(1), role: '', kind: 'human', state: 'human', tickets: [], prs: [] };
         return { kind: 'chat', icon: 'chats', title: person.name, subtitle: person.role, unread: 0, person };
       }
-      if (kind === 'chat') { const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] }; return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: `${chat.members.length} people`, unread: 0, chat }; }
+      if (kind === 'chat') { const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] }; return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: chat.peer ? `With @${chat.members.find(one => one.includes(':')) ?? 'someone'}, of another company` : `${chat.members.length} people`, unread: 0, chat }; }
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }

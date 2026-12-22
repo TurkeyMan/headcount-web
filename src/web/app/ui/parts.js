@@ -12,7 +12,7 @@ const WARMTH_WORDS = { warm: 'Cache warm: the next turn is cheap', cold: 'Cache 
 export const warmthDot = warmth => WARMTH_WORDS[warmth] ? el('span', { class: 'warmth-dot ' + warmth, role: 'img', 'aria-label': WARMTH_WORDS[warmth], title: WARMTH_WORDS[warmth] }) : null;
 
 /** A person's initial on a disc. An agent's carries its cache warmth as a dot. */
-export const avatar = (person, { large = false, warmth = null } = {}) => el('span', { class: 'avatar' + (large ? ' large' : '') }, person.name[0], warmthDot(warmth));
+export const avatar = (person, { large = false, warmth = null } = {}) => el('span', { class: 'avatar' + (large ? ' large' : '') }, person.initial ?? person.name[0], warmthDot(warmth));
 
 /** A state in words. */
 export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[state] ?? '') }, STATE_WORDS[state] ?? state);
@@ -23,10 +23,18 @@ export const ref = (address, text, post) => el('span', { class: 'ref', role: 'li
 /**
  * Text with the references in it made into links: tickets, chats, one post of a chat ("C-88:412"), decisions, people and articles.
  * addressOf(reference) gives the address one opens; labelOf(reference), when given, the words to show for it.
+ * Someone of another company is written with the company first, "@design:alex": that is one name, and it is not a link,
+ * since no one here answers to it. With no addressOf the text is left as written: words from another company name its
+ * people and tickets, not ours.
  */
 export function linked(text, addressOf, labelOf = reference => reference) {
-  return String(text).split(/(\bC-\d+:\d+\b|\b[TCD]-\d+\b|\bkb:[a-z0-9-]+|(?<![\w@])@[a-z0-9][a-z0-9_-]*)/).map((part, index) => index % 2 ? ref(addressOf(part), labelOf(part), /^C-\d+:(\d+)$/.exec(part)?.[1]) : part);
+  if (!addressOf) return [String(text)];
+  return String(text).split(/((?<![\w@])@[a-z0-9][a-z0-9_-]*:[a-z0-9][a-z0-9_-]*|\bC-\d+:\d+\b|\b[TCD]-\d+\b|\bkb:[a-z0-9-]+|(?<![\w@])@[a-z0-9][a-z0-9_-]*)/).map((part, index) => index % 2 === 0 ? part
+    : AFAR.test(part) ? afar(part) : ref(addressOf(part), labelOf(part), /^C-\d+:(\d+)$/.exec(part)?.[1]));
 }
+const AFAR = /^@([a-z0-9][a-z0-9_-]*):([a-z0-9][a-z0-9_-]*)$/;
+/** The name of someone in another company, whole. */
+export const afar = name => { const [, company, handle] = AFAR.exec(name) ?? []; return el('span', { class: 'ref afar', title: company ? `@${handle} of the company ${company}` : null }, name); };
 
 /** The tickets and pull requests a person has in hand, as references. */
 export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, '#' + id))];
