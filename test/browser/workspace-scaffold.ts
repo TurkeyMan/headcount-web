@@ -342,7 +342,10 @@ try {
   const laneOf = (text: string) => face.locator('.threaded', { hasText: text }).evaluate(node => [...node.classList].find(name => name.startsWith('lane-')));
   assert.deepEqual([await laneOf('The layout check is in'), await laneOf('Does saving cost anything'), await laneOf('No: it is one small value'), await laneOf('Unrelated: can you look')], ['lane-0', 'lane-0', 'lane-0', 'lane-1']);
   await face.locator('.heard', { hasText: 'Does saving cost anything' }).hover();
-  assert.deepEqual(await face.locator('.threaded.same').evaluateAll(nodes => nodes.map(node => node.dataset.thread)), ['C-88', 'C-88', 'C-88']);
+  assert.deepEqual(await face.locator('.threaded.same').evaluateAll(nodes => nodes.map(node => node.dataset.thread)), ['C-88', 'C-88', 'C-88', 'C-88', 'C-88']);
+  // What waits for the agent stands after the record, faint; what it has taken that the record lacks stands in full, and both join their thread.
+  assert.deepEqual(await face.locator('.arriving > *').evaluateAll(nodes => nodes.map(node => [node.className.split(' ')[0], node.classList.contains('waiting')])),
+    [['heard', false], ['arriving-line', false], ['notice', true], ['heard', true]]);
   assert.equal(await face.locator('.sent strong', { hasText: 'Saving on change' }).count(), 1);
   assert.match(await face.locator('.rested').innerText(), /Rested: waiting on\s*@morgan\s*Pushed the layout check; waiting on the review\./);
   assert.equal(await face.getByText('mcp__harness__').count(), 0);

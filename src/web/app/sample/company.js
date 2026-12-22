@@ -173,7 +173,10 @@ export const watch = {
     const earlier = { id: before, status: 'ended', turns: 6, cost: '$0.40', ticket: null, total: 2, others, entries: [
       { n: 1, kind: 'text', role: 'user', text: 'Pick up where the terminal session left off.' },
       { n: 2, kind: 'text', role: 'assistant', text: 'Carried over from the earlier session: the upload test is flaky because of a shared port.' }] };
-    const current = ({ id: now, others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212, entries: [
+    const current = ({ id: now, others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212,
+      arriving: [{ id: 1, typed: false, from: null, text: '@ada in C-88:413 "Sign-in flow": Taken the button; the errors are yours.', waiting: false },
+        { id: 2, typed: false, from: null, text: 'T-431 "Sign-in form" — @morgan: review requested', waiting: true },
+        { id: 3, typed: false, from: null, text: '@morgan in C-88:414 "Sign-in flow": Can it land today?', waiting: true }], entries: [
       { n: 201, kind: 'text', role: 'user', text: 'T-431 is yours. Read it, then say what you will do first.' },
       { n: 202, kind: 'call', name: 'ticket_get', text: '{ "ticket": "T-431" }' }, { n: 203, kind: 'result', name: 'ticket_get', text: 'T-431 [task] Remember the workspace layout…' },
       { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },

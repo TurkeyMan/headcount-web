@@ -4,7 +4,7 @@ import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { linked, skeleton, statePill } from '../ui/parts.js';
 import { prose } from '../ui/prose.js';
-import { toldOf } from './notices.js';
+import { toldOf, noticeOf } from './notices.js';
 import { shellTokens, stepOf } from './steps.js';
 
 const oneLine = text => { const line = String(text ?? '').trim().split('\n')[0]; return line.length > 140 ? line.slice(0, 140) + '…' : line; };
@@ -73,7 +73,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
       long ? fold(key, oneLine(text), () => scrolls(key + ':in', el('div', { class: 'prose' }, prose(clipped(text, 20000), addressOf, labelOf))), 'told-fold') : el('div', { class: 'prose' }, prose(text, addressOf, labelOf)));
   };
   const heard = (item, n, at) => threaded(item.chat, false,
-    [icon('chats'), el('span', { class: 'way', title: 'Heard from' }, '←'), el('b', {}, refs(item.from)), [item.mention ? 'mentioned it in' : 'in', el('span', { class: 'subject' }, refs(item.chat + ':' + item.post)), item.title ? chip(item.chat, item.title) : chip(item.chat, 'thread')]],
+    [icon('chats'), el('span', { class: 'way', title: 'Heard from' }, '←'), el('b', {}, refs(item.from)), [item.mention ? 'mentioned it in' : 'in', el('span', { class: 'subject' }, refs(item.chat + ':' + item.post)), item.title ? chip(item.chat, item.title) : chip(item.chat, 'thread'), item.urgent ? el('span', { class: 'urgent' }, 'urgent') : null]],
     [item.before?.length ? fold(`before:${n}:${at}`, `${item.before.length} ${item.before.length === 1 ? 'post' : 'posts'} before it`, () => el('div', { class: 'before' }, item.before.map(line => el('p', {}, refs(line)))), 'told-fold') : null,
       el('div', { class: 'prose' }, prose(item.text, addressOf, labelOf))]);
   /**
@@ -87,7 +87,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
       if (item.kind === 'typed') return out.push(typed(`typed:${entry.n}:${at}`, item.from, item.text));
       if (!rows.length) out.push(rows);   // the list stands where its first notice came
       if (item.kind === 'unread') return rows.push(...item.chats.map(chat => ({ icon: 'chats', line: [el('span', { class: 'subject' }, refs(chat.chat)), el('span', { class: 'truncate' }, chat.title), el('span', { class: 'faint' }, `${chat.unread} unread, not addressed to it`)] })));
-      rows.push({ icon: item.about, line: el('span', { class: 'truncate' }, refs(item.text)), more: item.more, key: `notice:${entry.n}:${at}` });
+      rows.push({ icon: item.about, line: [item.urgent ? el('span', { class: 'urgent' }, 'urgent') : null, el('span', { class: 'truncate' }, refs(item.text))], more: item.more, key: `notice:${entry.n}:${at}` });
     });
     if (!rows.length) return out;
     const list = () => el('div', { class: 'notice-list' }, rows.map(row => row.more
@@ -130,7 +130,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
     if (session === undefined) { drawn = null; return fill(root, source.error ? el('p', { class: 'quiet' }, 'Could not read the session: ' + source.error.message) : skeleton(70, 92, 55, 84, 40)); }
     if (!session) { drawn = null; return fill(root, el('p', { class: 'quiet' }, 'This agent has not run a session yet.')); }
     // Reading again what has not changed leaves the page as it stands.
-    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others]);
+    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.arriving?.map(one => [one.id, one.waiting])]);
     if (!force && now === drawn) return;
     drawn = now;
     lanes = new Map();
@@ -173,7 +173,25 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
         const read = toldOf(entry.text);
         if (read) return [first, told(entry, read)];
         return [first, typed('told:' + entry.n, null, entry.text)];
-      }));
+      }),
+      // What has not reached the record stands after it: in full once taken, faint while it waits for the agent. An
+      // agent that is not running can have a great many waiting, so the first few stand and the rest go behind a fold.
+      session.arriving?.length ? (() => {
+        const shownOf = one => {
+          const item = one.typed ? null : noticeOf(one.text), key = 'arriving:' + one.id; const mark = item?.urgent ? el('span', { class: 'urgent' }, 'urgent') : null;
+          const shown = one.typed ? typed(key, one.from, one.text) : item.kind === 'heard' ? heard(item, 'arriving', one.id)
+            : item.more ? fold(key, [icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text))], () => scrolls(key + ':in', el('div', { class: 'notice-more' }, refs(clipped(item.more, 4000)))), 'notice')
+            : el('div', { class: 'notice' }, icon(item.about), mark, el('span', { class: 'truncate' }, refs(item.text)));
+          shown.classList.add(one.waiting ? 'waiting' : 'taken');
+          shown.title = one.waiting ? 'Not yet given to the agent' : 'Given to the agent; not yet in its record';
+          return shown;
+        };
+        const waiting = session.arriving.filter(one => one.waiting), rest = waiting.slice(5);
+        return el('div', { class: 'arriving' }, session.arriving.filter(one => !one.waiting).map(shownOf),
+          waiting.length ? el('p', { class: 'arriving-line' }, waiting.length === 1 ? 'One waits for the agent to take it in.' : `${waiting.length}${session.arrivingMore ? ' or more' : ''} wait for the agent to take them in.`) : null,
+          waiting.slice(0, 5).map(shownOf),
+          rest.length ? fold('arriving:rest', `${rest.length} more waiting`, () => el('div', { class: 'arriving' }, rest.map(shownOf)), 'told-fold') : null);
+      })() : null);
     pick(held);
     for (const node of root.querySelectorAll('[data-scroll]')) { const [top, left] = places.get(node.dataset.scroll) ?? [0, 0]; if (top) node.scrollTop = top; if (left) node.scrollLeft = left; }
   };

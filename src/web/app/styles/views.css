@@ -87,6 +87,12 @@
 .session.picking > :not(.same):not(.session-line) { opacity: .4; }
 .session.picking > .same { outline: 2px solid var(--tone); }
 /* Every other notice is a row of one list that stays folded: a mark for what it is about, its first line, the rest behind it. */
+.session .arriving-line { margin: 0; color: var(--ink-3); font-size: 12px; }
+.session .arriving { display: flex; flex-direction: column; gap: 8px; }
+.session .arriving > .notice, .session .arriving > details.notice { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
+.session .arriving > details.notice { display: block; }
+.session .arriving > .waiting { opacity: .45; filter: saturate(.3); transition: opacity .4s, filter .4s; }
+.session .urgent { flex: none; color: var(--failed); font-size: var(--text-tiny); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .session details.notices { padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
 .session details.steps > summary > .icon, .session details.notices > summary .icon, .session .notice .icon { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
 .session .notice-list { display: grid; gap: 2px; margin-top: 4px; }
