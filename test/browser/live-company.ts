@@ -284,9 +284,9 @@ try {
   await agent.getByRole('button', { name: 'Session', exact: true }).click();
   const session = agent.locator('.session');
   await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
-  await session.locator('.told', { hasText: 'Build the form.' }).waitFor();
+  await session.locator('.asked', { hasText: 'Build the form.' }).waitFor();
   const steps = session.locator('details.steps');
-  assert.match(await steps.locator('> summary').innerText(), /2 steps\s*Read ×2/);
+  assert.match(await steps.locator('> summary').innerText(), /Actions\s*2\s*Read ×2/);
   assert.equal(await session.getByText('the errors source').count(), 0, 'steps stay folded until asked for');
   await steps.locator('> summary').click();
   await steps.locator('details.step > summary', { hasText: 'src/errors.js' }).click();
@@ -316,7 +316,7 @@ try {
   assert.match(await session.locator('.under-way').innerText(), /3 earlier entries of it not shown/);
   await session.locator('.said', { hasText: 'Looking at the button now.' }).waitFor();
   const live = session.locator('details.steps').last();
-  assert.match(await live.locator('> summary').innerText(), /1 step\s*shell/);
+  assert.match(await live.locator('> summary').innerText(), /Actions\s*1\s*shell/);
   await live.locator('> summary').click();
   await live.locator('details.step.ran > summary', { hasText: 'npm test' }).waitFor();
   assert.deepEqual(await session.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.className.split(' ')[0]).slice(-3)), ['under-way', 'said', 'steps']);

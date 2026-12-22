@@ -302,8 +302,8 @@ try {
   await talk.getByRole('button', { name: 'Session', exact: true }).click();
   // Steps stay folded and say what they were: a command by what it was for, an action in Headcount in words.
   const face = talk.locator('.session'), groups = face.locator('details.steps');
-  assert.match(await groups.last().locator('> summary').innerText(), /1 step\s*Headcount/);
-  assert.match(await groups.nth(2).locator('> summary').innerText(), /2 steps\s*shell, Headcount/);
+  assert.match(await groups.last().locator('> summary').innerText(), /Actions\s*1\s*Headcount/);
+  assert.match(await groups.nth(2).locator('> summary').innerText(), /Actions\s*2\s*shell, Headcount/);
   await groups.nth(2).locator('> summary').click();
   const shell = groups.nth(2).locator('details.step.ran'), action = groups.nth(2).locator('details.step.ours');
   assert.match(await shell.locator('> summary').innerText(), /Run the layout tests\s*cd ui && npm test/);
@@ -315,7 +315,34 @@ try {
   assert.deepEqual(await face.locator('details.step.filed .path').allInnerTexts(), ['src/web/core/workspace-layout.js', 'src/web/core/workspace-layout.js']);
   assert.match(await face.locator('.status-note').innerText(), /Running the layout tests\s*T-431/);
   // Words sent to someone, a line on where the work stands and the note left on stopping stand in the session itself, not among the steps.
-  assert.match(await face.locator('.sent').innerText(), /Sent to\s*C-88\s*The layout check is in\. Saving on change is next/);
+  assert.match(await face.locator('.sent').first().innerText(), /→\s*@\w+(, @\w+)*\s*in\s*C-88[\s\S]*The layout check is in\. Saving on change is next/);
+  // Notices are read apart: a post heard in a chat stands as a post, the rest as a list, and the words the company adds are left out.
+  assert.match(await face.locator('.heard').first().innerText(), /←\s*@morgan\s*in\s*C-88:413\s*Planning\s*Good\. Does saving cost anything/);
+  // Every other notice is a row of one list that stays folded until asked for, the notes the company adds among them.
+  const notices = face.locator('details.notices');
+  assert.match(await notices.locator('> summary').innerText(), /Notifications\s*3/);
+  assert.equal(await face.getByText('has had no ticket activity').count(), 0);
+  assert.equal(await face.getByText('Unread in group chats').count(), 0);
+  await notices.locator('> summary').click();
+  await notices.locator('.notice').first().waitFor();
+  assert.deepEqual((await notices.locator('.notice-list > .notice').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()),
+    ['T-437 "Cost view by project" has had no ticket activity for 24 hours.', 'C-91 Standup 4 unread, not addressed to it', 'C-92 Release [draft] 1 unread, not addressed to it']);
+  assert.equal(await notices.locator('.notice .ref[data-address="chat/C-91"]').count(), 1);
+  await notices.locator('details.notice > summary').click();
+  await notices.locator('.notice-more', { hasText: 'Check with its assignee and record the next step.' }).waitFor();
+  // A thread is told by a thick edge and a tint in its own tone.
+  assert.equal(await face.locator('.threaded').first().evaluate(node => getComputedStyle(node).borderLeftWidth), '5px');
+  assert.equal(await face.getByText('These are automated notices').count(), 0);
+  // What is typed into the session stands across from what the agent says, as a turn of a talk, with who typed it.
+  assert.match(await face.locator('.asked', { hasText: 'Push it' }).innerText(), /^@riley\s*Good\. Push it when the tests pass\.$/);
+  assert.equal(await face.locator('.asked', { hasText: 'Push it' }).locator('strong').count(), 1);
+  assert.equal(await face.locator('.asked', { hasText: 'T-431 is yours.' }).locator('.label').count(), 0);
+  assert.equal(await face.getByText('Told', { exact: true }).count(), 0);
+  // What is heard and sent in one chat shares a lane, another chat takes the next; pointing at one picks out its thread.
+  const laneOf = (text: string) => face.locator('.threaded', { hasText: text }).evaluate(node => [...node.classList].find(name => name.startsWith('lane-')));
+  assert.deepEqual([await laneOf('The layout check is in'), await laneOf('Does saving cost anything'), await laneOf('No: it is one small value'), await laneOf('Unrelated: can you look')], ['lane-0', 'lane-0', 'lane-0', 'lane-1']);
+  await face.locator('.heard', { hasText: 'Does saving cost anything' }).hover();
+  assert.deepEqual(await face.locator('.threaded.same').evaluateAll(nodes => nodes.map(node => node.dataset.thread)), ['C-88', 'C-88', 'C-88']);
   assert.equal(await face.locator('.sent strong', { hasText: 'Saving on change' }).count(), 1);
   assert.match(await face.locator('.rested').innerText(), /Rested: waiting on\s*@morgan\s*Pushed the layout check; waiting on the review\./);
   assert.equal(await face.getByText('mcp__harness__').count(), 0);

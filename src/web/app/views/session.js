@@ -1,8 +1,10 @@
-// An agent's session as it ran: what it was told, what it said and sent, and the steps between, folded so the words lead.
+// An agent's session as it ran, read as a talk with it: what was typed to it and what it said, as in any program one
+// talks to a model in; what it heard and sent in chats; and the steps between, folded so the words lead. What was heard and sent in each chat is marked as one thread, so several can be followed at once.
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { linked, skeleton, statePill } from '../ui/parts.js';
 import { prose } from '../ui/prose.js';
+import { toldOf } from './notices.js';
 import { shellTokens, stepOf } from './steps.js';
 
 const oneLine = text => { const line = String(text ?? '').trim().split('\n')[0]; return line.length > 140 ? line.slice(0, 140) + '…' : line; };
@@ -40,15 +42,61 @@ function gathered(entries) {
  * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text, live?, cut? }], underWay, others },
  * or null where the agent has never run. Entries marked live are of a turn still running, and `underWay` is
  * { omitted } while there is one. `others` lists every session of the agent as [{ id, says }], and
- * `source.choose(id)` reads another of them. `reveal(path)`, where given, shows a file where it is kept.
+ * `source.choose(id)` reads another of them. `reveal(path)`, where given, shows a file where it is kept, and
+ * `peopleOf(chat)` gives the handles of the others in a chat, or nothing where that is not known.
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
-export function sessionFace(source, { addressOf, labelOf, reveal }) {
+export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf }) {
   const root = el('div', { class: 'session' }), open = new Set();
   let drawn = null;
   const fold = (key, summary, body, kind) => el('details', { class: kind, open: open.has(key) ? '' : null, dataset: { key } },
     el('summary', {}, summary), open.has(key) ? body() : el('div', { dataset: { later: '' } }));
   const refs = text => linked(text, addressOf, labelOf);
+  // Each chat heard from or sent to is a thread. A thread keeps one of a few lanes at the edge, taken as it first
+  // appears, and one tone with it; pointing at any of its posts picks out the rest, and a click on its name holds that.
+  let lanes = new Map(), held = null;
+  const LANES = 4;
+  const threaded = (key, sent, label, body) => {
+    if (!lanes.has(key)) lanes.set(key, lanes.size % LANES);
+    return el('div', { class: (sent ? 'sent' : 'heard') + ' threaded lane-' + lanes.get(key), dataset: { thread: key } }, el('span', { class: 'label' }, label), body);
+  };
+  const chip = (key, says) => el('button', { class: 'thread-chip', type: 'button', title: 'Pick out this thread', dataset: { hold: key } }, says);
+  const pick = key => { for (const node of root.querySelectorAll('[data-thread]')) node.classList.toggle('same', key !== null && node.dataset.thread === key); root.classList.toggle('picking', key !== null); };
+  root.addEventListener('pointerover', event => { if (held === null) pick(event.target.closest?.('[data-thread]')?.dataset.thread ?? null); });
+  root.addEventListener('pointerleave', () => { if (held === null) pick(null); });
+  root.addEventListener('click', event => { const key = event.target.closest?.('[data-hold]')?.dataset.hold; if (key !== undefined) { held = held === key ? null : key; pick(held); } });
+  // What is typed into the session is the other side of what the agent says in it: it stands across from it, as the
+  // person's turn does wherever one talks to a model. Who typed it is named where that is known.
+  const typed = (key, from, text) => {
+    const long = text.length > 1500;
+    return el('div', { class: 'asked', dataset: { key } }, from ? el('span', { class: 'label' }, refs(from)) : null,
+      long ? fold(key, oneLine(text), () => scrolls(key + ':in', el('div', { class: 'prose' }, prose(clipped(text, 20000), addressOf, labelOf))), 'told-fold') : el('div', { class: 'prose' }, prose(text, addressOf, labelOf)));
+  };
+  const heard = (item, n, at) => threaded(item.chat, false,
+    [icon('chats'), el('span', { class: 'way', title: 'Heard from' }, '←'), el('b', {}, refs(item.from)), [item.mention ? 'mentioned it in' : 'in', el('span', { class: 'subject' }, refs(item.chat + ':' + item.post)), item.title ? chip(item.chat, item.title) : chip(item.chat, 'thread')]],
+    [item.before?.length ? fold(`before:${n}:${at}`, `${item.before.length} ${item.before.length === 1 ? 'post' : 'posts'} before it`, () => el('div', { class: 'before' }, item.before.map(line => el('p', {}, refs(line)))), 'told-fold') : null,
+      el('div', { class: 'prose' }, prose(item.text, addressOf, labelOf))]);
+  /**
+   * What the agent was told, where the company wrote it: posts heard and words typed stand in the session, and every
+   * other notice is a row of one folded list, each with its first line and the rest behind it.
+   */
+  const told = (entry, read) => {
+    const out = [], rows = [];
+    read.items.forEach((item, at) => {
+      if (item.kind === 'heard') return out.push(heard(item, entry.n, at));
+      if (item.kind === 'typed') return out.push(typed(`typed:${entry.n}:${at}`, item.from, item.text));
+      if (!rows.length) out.push(rows);   // the list stands where its first notice came
+      if (item.kind === 'unread') return rows.push(...item.chats.map(chat => ({ icon: 'chats', line: [el('span', { class: 'subject' }, refs(chat.chat)), el('span', { class: 'truncate' }, chat.title), el('span', { class: 'faint' }, `${chat.unread} unread, not addressed to it`)] })));
+      rows.push({ icon: item.about, line: el('span', { class: 'truncate' }, refs(item.text)), more: item.more, key: `notice:${entry.n}:${at}` });
+    });
+    if (!rows.length) return out;
+    const list = () => el('div', { class: 'notice-list' }, rows.map(row => row.more
+      ? fold(row.key, [icon(row.icon), row.line], () => scrolls(row.key + ':in', el('div', { class: 'notice-more' }, refs(clipped(row.more, 4000)))), 'notice')
+      : el('div', { class: 'notice' }, icon(row.icon), row.line)),
+      fold('raw:' + entry.n, 'As it was sent', () => scrolls(`raw:${entry.n}:in`, el('pre', {}, clipped(read.raw))), 'told-fold raw'));
+    out[out.indexOf(rows)] = fold('notices:' + entry.n, [icon('attention'), el('b', {}, 'Notifications'), el('span', { class: 'faint' }, String(rows.length))], list, 'notices');
+    return out;
+  };
   // What scrolls inside a step is told apart by where it stands, so it can be put back after a redraw.
   const scrolls = (key, node) => { node.dataset.scroll = key; return node; };
   const copy = (event, path) => {
@@ -85,6 +133,11 @@ export function sessionFace(source, { addressOf, labelOf, reveal }) {
     const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others]);
     if (!force && now === drawn) return;
     drawn = now;
+    lanes = new Map();
+    // Whom a post sent to a chat was for: the others in the chat where the company knows them, else those heard in it here.
+    const heardIn = new Map();
+    for (const entry of session.entries) if (entry.kind === 'text' && entry.role !== 'assistant') for (const item of toldOf(entry.text)?.items ?? []) if (item.kind === 'heard') heardIn.set(item.chat, (heardIn.get(item.chat) ?? new Set()).add(item.from));
+    const forWhom = chat => { const known = peopleOf?.(chat); return (known?.length ? known.map(handle => '@' + String(handle).replace(/^@/, '')) : [...(heardIn.get(chat) ?? [])]).join(', '); };
     const places = new Map([...root.querySelectorAll('[data-scroll]')].map(node => [node.dataset.scroll, [node.scrollTop, node.scrollLeft]]));
     let liveSaid = false;
     const underWay = entry => entry.live && !liveSaid && (liveSaid = true) ? el('p', { class: 'under-way' }, 'This turn is under way.',
@@ -105,22 +158,23 @@ export function sessionFace(source, { addressOf, labelOf, reveal }) {
         if (entry.kind === 'steps') {
           const names = new Map();
           for (const step of entry.steps) names.set(step.is.group, (names.get(step.is.group) ?? 0) + 1);
-          return [first, fold('steps:' + entry.n, [el('b', {}, `${entry.steps.length} ${entry.steps.length === 1 ? 'step' : 'steps'}`),
+          return [first, fold('steps:' + entry.n, [icon('session'), el('b', {}, 'Actions'), el('span', { class: 'faint' }, String(entry.steps.length)),
             el('span', { class: 'truncate' }, [...names].map(([name, times]) => times > 1 ? `${name} ×${times}` : name).join(', '))],
             () => el('div', { class: 'step-list' }, entry.steps.map(stepRow)), 'steps')];
         }
-        if (entry.kind === 'step' && entry.is.kind === 'said') return [first, el('div', { class: 'sent', dataset: { key: 'sent:' + entry.n } },
-          el('span', { class: 'label' }, icon('chats'), 'Sent to ', refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)),
+        if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
+          [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],
           el('div', { class: 'prose' }, prose(entry.is.text, addressOf, labelOf)))];
         if (entry.kind === 'step' && entry.is.kind === 'status') return [first, el('div', { class: 'status-note', dataset: { key: 'status:' + entry.n } },
           icon('gauge'), el('span', {}, refs(entry.is.text)), entry.is.why ? el('span', { class: 'subject' }, refs(entry.is.why)) : null)];
         if (entry.kind === 'step') return [first, el('div', { class: 'rested', dataset: { key: 'rest:' + entry.n } },
           el('span', { class: 'label' }, icon('rest'), 'Rested', entry.is.why ? [': ', refs(entry.is.why)] : null), entry.is.text ? el('div', {}, refs(entry.is.text)) : null)];
         if (entry.role === 'assistant') return [first, el('div', { class: 'said prose', dataset: { key: 'said:' + entry.n } }, prose(entry.text, addressOf, labelOf))];
-        const long = entry.text.length > 500;
-        return [first, el('div', { class: 'told', dataset: { key: 'told:' + entry.n } }, el('span', { class: 'label' }, 'Told'),
-          long ? fold('told:' + entry.n, oneLine(entry.text), () => scrolls(`told:${entry.n}:in`, el('pre', {}, clipped(entry.text))), 'told-fold') : el('pre', {}, entry.text))];
+        const read = toldOf(entry.text);
+        if (read) return [first, told(entry, read)];
+        return [first, typed('told:' + entry.n, null, entry.text)];
       }));
+    pick(held);
     for (const node of root.querySelectorAll('[data-scroll]')) { const [top, left] = places.get(node.dataset.scroll) ?? [0, 0]; if (top) node.scrollTop = top; if (left) node.scrollLeft = left; }
   };
   // A fold is filled when first opened, so a long session costs only what is read.

@@ -102,7 +102,8 @@ export function chatView({ what, sample, life }) {
   let face = 'Chat', session = null;
   // The session is read only once its face is asked for.
   const sessionNow = () => {
-    if (!session) { place.watch((session = sessionFace(sample.watch.session(what.person.handle), { addressOf: sample.addressOfRef, labelOf })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
+    if (!session) { place.watch((session = sessionFace(sample.watch.session(what.person.handle), { addressOf: sample.addressOfRef, labelOf,
+      peopleOf: chat => sample.chats.find(one => one.id === chat)?.members?.filter(handle => String(handle).replace(/^@/, '') !== what.person.handle) })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
     return session;
   };
   const drawSession = () => place.change(() => session.draw());
