@@ -361,6 +361,15 @@ try {
   }
   pass('a session reads as words, with its steps folded; a turn under way follows what is saved; what waits for the agent is faint');
   await shot('l4-live-session');
+  // The session before the one read is fetched from Serve and put above it, each under a line that names it.
+  await session.getByLabel('Session').selectOption('S-' + other);
+  await session.locator('.said', { hasText: 'The errors are tidied.' }).waitFor({ timeout: 15_000 });
+  await session.getByRole('button', { name: new RegExp('Show the session before this: S-' + sid) }).click();
+  await session.locator('.said li', { hasText: 'one button' }).waitFor({ timeout: 15_000 });
+  assert.deepEqual(await session.locator('.session-start').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.session)), ['S-' + sid, 'S-' + other]);
+  assert.ok(await session.locator('.said li', { hasText: 'one button' }).evaluate(node => node.compareDocumentPosition([...document.querySelectorAll('.session-start')].at(-1)!) & Node.DOCUMENT_POSITION_FOLLOWING), 'the earlier one stands above');
+  await shot('l4d-sessions-stacked');
+  pass('an earlier session is read from Serve and stands above the one read');
 
   // The context names the parts of the prompt and reads a memory in full when it is opened.
   h.ctxSet(ada, 'me', 'form-notes', 'The form has **one** field.\n\n- keep it that way', 'What was decided about the form');

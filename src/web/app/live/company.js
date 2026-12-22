@@ -337,7 +337,7 @@ export function createLiveCompany({ client, name }) {
             // A Serve from before notices could be listed has none to give; the session reads the same without them.
             notices: await client.api.sessions.notices(row.id, {}, signal).catch(() => ({})) } : { row: null };
         }, 2500);
-        return Object.assign(shaped(source, ({ row, rows, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+        return Object.assign(shaped(source, ({ row, rows, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
           ticket: row.ticket, total: record.total,
           // A turn still running is read apart from what is saved, and follows it: its entries are known by their own keys.
           entries: [...record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), ...(record.live?.entries ?? []).map(entry => ({ ...entry, n: 'live:' + entry.key, text: entry.text ?? '', live: true, cut: !!entry.truncated }))],
@@ -349,7 +349,15 @@ export function createLiveCompany({ client, name }) {
           arriving: notices.filter(one => one.state === 'waiting' || (one.entry == null && one.live_key == null && !one.compacted && Date.now() - Date.parse(one.received_at) < 120_000))
             .map(one => ({ id: one.id, typed: one.kind === 'typed', from: one.from ?? null, text: (one.urgent && one.kind !== 'typed' ? '(URGENT) ' : '') + (one.text ?? ''), waiting: one.state === 'waiting' })),
           others: rows.map(one => ({ id: one.id, says: [one.id, status(one), one.ticket, one.imported ? 'imported' : null].filter(Boolean).join(' · ') })) } : null),
-          { choose(id) { chosen = id; return source.refresh?.(); } });
+          { choose(id) { chosen = id; return source.refresh?.(); },
+            // An earlier session, read once to be put above the one read: it has ended, so it is not followed.
+            async read(id) {
+              const person = await client.api.staff.get(handle), row = person.sessions.find(one => one.id === id);
+              if (!row) throw new Error('That session is no longer listed');
+              const record = await client.api.sessions.record(id, { tail: 300 });
+              return { id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+                ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), underWay: null };
+            } });
       },
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       /** A change of model waiting on an agent's session, or null: { says, cancel() }. */
