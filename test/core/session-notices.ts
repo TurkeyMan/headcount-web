@@ -46,3 +46,6 @@ assert.deepEqual(toldOf('Carry on with the form.\n\n[Unread in group chats, not 
 assert.equal(toldOf('A list [of things] in brackets is not a note of the company.'), null);
 console.log('PASS the notes the company adds in brackets are read apart');
 console.log('PASS typed words are heard; other text is left as written');
+// A notice sent as urgent is read as what it is, and marked.
+assert.deepEqual(toldOf(`[Harness notices: 2 new]\n1. (URGENT) @morgan in C-5:77 "Forms": Stop.\n2. (URGENT) T-7 "Form" reopened${STANDING}`)!.items.map(item => [item.kind, item.urgent, item.text]), [['heard', true, 'Stop.'], ['notice', true, 'T-7 "Form" reopened']]);
+console.log('PASS a notice sent as urgent is marked');

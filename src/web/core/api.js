@@ -91,6 +91,8 @@ export function createApi({ read, ask, query, change, run }) {
       log: (id, { tail = 400 } = {}, signal) => read(withQuery(`session/${enc(id)}/log`, { tail }), signal),
       /** The provider's record of the session, newest `tail` entries. */
       record: (id, { tail = 400 } = {}, signal) => read(withQuery(`session/${enc(id)}/record`, { tail }), signal),
+      /** What the company has for the session's agent, the newest `limit`: each waiting or received, and where in the record it landed. */
+      notices: (id, { limit = 50 } = {}, signal) => read(withQuery(`session/${enc(id)}/notices`, { limit }), signal),
       input: (session, text, options) => run('session_input', { session, text }, options),
       /** Stops the turn in progress; refused when the session has moved past `expectedTurns`. */
       interrupt: (session, expectedTurns, options) => run('session_interrupt', { session, expected_turns: expectedTurns }, options),

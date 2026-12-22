@@ -319,11 +319,47 @@ try {
   assert.match(await live.locator('> summary').innerText(), /Actions\s*1\s*shell/);
   await live.locator('> summary').click();
   await live.locator('details.step.ran > summary', { hasText: 'npm test' }).waitFor();
-  assert.deepEqual(await session.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.className.split(' ')[0]).slice(-3)), ['under-way', 'said', 'steps']);
+  assert.deepEqual(await session.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.className.split(' ')[0]).filter(name => name !== 'arriving').slice(-3)), ['under-way', 'said', 'steps']);
   await page.unroute(running);
   await session.locator('.under-way').waitFor({ state: 'detached', timeout: 15_000 });
   assert.equal(await session.getByText('Looking at the button now.').count(), 0);
-  pass('a session reads as words, with its steps folded; a turn under way follows what is saved');
+  // What waits for the agent stands faint after the record, and one it has taken that the record lacks stands in full;
+  // once the record holds a notice it is left to the record. Serve's list of them is stood in for here.
+  const listed = (url: URL) => url.pathname.endsWith(`/session/S-${sid}/notices`);
+  let landed = false;
+  await page.route(listed, route => route.fulfill({ json: { session: sid, version: landed ? 'b' : 'a', more: false, notices: [
+    { id: 1, at: '2026-01-01T00:00:00Z', urgent: false, kind: 'notice', from: null, text: 'T-9 "Old" — @morgan: assigned', state: 'received', received_at: '2026-01-01T00:00:01Z', entry: 1, live_key: null },
+    { id: 2, at: '2026-01-01T00:00:02Z', urgent: false, kind: 'notice', from: null, text: '@morgan in C-5:77 "Forms": Is it ready?', state: 'received', received_at: new Date().toISOString(), entry: landed ? 4 : null, live_key: null },
+    { id: 3, at: '2026-01-01T00:00:04Z', urgent: false, kind: 'typed', from: '@operator', text: 'Stop and look at the label.', state: 'waiting', received_at: null, entry: null, live_key: null },
+    { id: 4, at: '2026-01-01T00:00:05Z', urgent: true, kind: 'notice', from: null, text: 'T-7 "Form" — review requested\nBy @morgan.', state: 'waiting', received_at: null, entry: null, live_key: null }] } }));
+  const arriving = session.locator('.arriving');
+  await arriving.locator('.heard.taken', { hasText: 'Is it ready?' }).waitFor({ timeout: 15_000 });
+  assert.deepEqual(await arriving.locator(':scope > *').evaluateAll(nodes => nodes.map(node => [node.className.split(' ')[0], node.classList.contains('waiting')])),
+    [['heard', false], ['arriving-line', false], ['asked', true], ['notice', true]]);
+  assert.ok(Number(await arriving.locator('.asked').evaluate(node => getComputedStyle(node).opacity)) < 0.6, 'what waits is faint');
+  assert.equal(await arriving.getByText('T-9').count(), 0, 'what the record holds is not said twice');
+  assert.equal(await arriving.locator('.notice .urgent').innerText(), 'URGENT');
+  await shot('l4b-arriving');
+  landed = true;
+  await arriving.locator('.heard').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.unroute(listed);
+  await arriving.getByText('Stop and look at the label.').waitFor({ state: 'detached', timeout: 15_000 });
+  // A Serve that lists them gives the real ones: nothing has run here, so what was sent to the agent still waits.
+  const answer = await page.waitForResponse(response => listed(new URL(response.url())), { timeout: 15_000 }), real = answer.ok() ? (await answer.json()).notices : null;
+  if (real?.length) {
+    await arriving.locator('.waiting').first().waitFor({ timeout: 15_000 });
+    // The first few stand; the rest are counted behind a fold, so a long wait is not a wall.
+    const waits = real.filter((one: { state: string }) => one.state === 'waiting').length;
+    assert.equal(await arriving.locator(':scope > .waiting').count(), Math.min(5, waits));
+    assert.match(await arriving.locator('.arriving-line').innerText(), new RegExp('^' + (waits === 1 ? 'One waits' : waits + '( or more)? wait')));
+    if (waits > 5) assert.equal(await arriving.locator('details.told-fold > summary').innerText(), `${waits - 5} more waiting`);
+    await shot('l4c-arriving-real');
+    console.log(`NOTE Serve listed ${real.length} notices for the session; those waiting are shown`);
+  } else {
+    await arriving.waitFor({ state: 'detached', timeout: 15_000 });
+    console.log('NOTE this Serve does not list notices; none are shown');
+  }
+  pass('a session reads as words, with its steps folded; a turn under way follows what is saved; what waits for the agent is faint');
   await shot('l4-live-session');
 
   // The context names the parts of the prompt and reads a memory in full when it is opened.

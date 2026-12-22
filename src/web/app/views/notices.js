@@ -12,7 +12,13 @@ const MENTIONED = /^(@[a-z0-9][a-z0-9_-]*) mentioned you in (C-\d+):(\d+) "([^"\
 /** The chat a title names when it is between two people, as the other one sees it: "@manu ↔ @steve" from @manu is "@manu". */
 const titleOf = (title, from) => / ↔ /.test(title) ? (title.split(' ↔ ').includes(from) ? '' : title) : title;
 
-function noticeOf(text) {
+/** One notice as the company words it for the agent, with no heading around it. */
+export function noticeOf(text) {
+  // The company marks a notice sent as urgent before its words.
+  const urgent = /^\(URGENT\) /.exec(text);
+  return urgent ? { ...worded(text.slice(urgent[0].length)), urgent: true } : worded(text);
+}
+function worded(text) {
   const posted = POSTED.exec(text);
   if (posted) return { kind: 'heard', from: posted[1], chat: posted[2], post: posted[3], title: titleOf(posted[4], posted[1]), text: text.slice(posted[0].length).trim() };
   const mentioned = MENTIONED.exec(text);
@@ -51,6 +57,7 @@ function asides(raw) {
  * Reads what an agent was told. Gives null where it is not something known, to be shown as it was written; else
  *   { items: [...], raw }   raw being the whole of it, for whoever wants it as it was sent
  * An item is
+ * Any of them has urgent: true where it was sent as urgent.
  *   { kind: 'heard', from, chat, post, title, text, mention?, before? }   a post in a chat: from whom, in which chat
  *       (title is empty for a chat between the two of them), and for a mention the posts before it
  *   { kind: 'typed', from, text }                                         words a person typed into the session itself

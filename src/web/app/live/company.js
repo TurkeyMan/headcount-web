@@ -333,13 +333,21 @@ export function createLiveCompany({ client, name }) {
         const source = client.watch.custom(`session-of:${handle}:${++sessionWatches}`, async signal => {
           const person = await client.api.staff.get(handle, signal);
           const row = person.sessions.find(one => one.id === chosen) ?? person.sessions.find(one => one.id === person.active?.session) ?? person.sessions[0];
-          return row ? { row, rows: person.sessions, record: await client.api.sessions.record(row.id, { tail: 300 }, signal) } : { row: null };
+          return row ? { row, rows: person.sessions, record: await client.api.sessions.record(row.id, { tail: 300 }, signal),
+            // A Serve from before notices could be listed has none to give; the session reads the same without them.
+            notices: await client.api.sessions.notices(row.id, {}, signal).catch(() => ({})) } : { row: null };
         }, 2500);
-        return Object.assign(shaped(source, ({ row, rows, record }) => row ? { id: row.id, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+        return Object.assign(shaped(source, ({ row, rows, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
           ticket: row.ticket, total: record.total,
           // A turn still running is read apart from what is saved, and follows it: its entries are known by their own keys.
           entries: [...record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), ...(record.live?.entries ?? []).map(entry => ({ ...entry, n: 'live:' + entry.key, text: entry.text ?? '', live: true, cut: !!entry.truncated }))],
           underWay: record.live ? { omitted: record.live.omitted ?? 0 } : null,
+          // What the record does not show yet: a notice still waiting for the agent, and one it has taken that is not
+          // written down yet. One the record shows, or showed before it was cut short, is left to the record.
+          // Some programs never say where a notice landed; one taken that long ago is in the record already.
+          arrivingMore: !!more,
+          arriving: notices.filter(one => one.state === 'waiting' || (one.entry == null && one.live_key == null && !one.compacted && Date.now() - Date.parse(one.received_at) < 120_000))
+            .map(one => ({ id: one.id, typed: one.kind === 'typed', from: one.from ?? null, text: (one.urgent && one.kind !== 'typed' ? '(URGENT) ' : '') + (one.text ?? ''), waiting: one.state === 'waiting' })),
           others: rows.map(one => ({ id: one.id, says: [one.id, status(one), one.ticket, one.imported ? 'imported' : null].filter(Boolean).join(' · ') })) } : null),
           { choose(id) { chosen = id; return source.refresh?.(); } });
       },
