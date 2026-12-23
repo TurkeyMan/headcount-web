@@ -253,7 +253,9 @@ export function chatView({ what, sample, life }) {
   return el('article', { class: 'view' },
     el('header', { class: 'view-head' }, what.person ? mark : null,
       el('div', { class: 'main' }, heading, facts),
-      faceChoice),
+      faceChoice,
+      // The shell opens a person's settings from here, as it does from their menu.
+      what.person ? el('button', { class: 'icon-button', 'aria-label': `Settings for ${what.person.name}`, title: `Settings for ${what.person.name}`, dataset: { settingsOf: what.person.handle } }, icon('settings')) : null),
     strip,
     body, composer);
 }

@@ -64,12 +64,19 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     bar.classList.remove('insist');
     if (!bar.hidden && !bar.firstChild) fill(bar, barSays,
       el('button', { class: 'button', onclick: () => open(at.page, at.item) }, 'Discard'),
-      el('button', { class: 'button primary', onclick: async event => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        try { await shown.save(clone(draft)); saved = clone(draft); barSays.textContent = 'Changes not saved'; await open(at.page, at.item); }
-        catch (error) { barSays.textContent = 'Not saved: ' + error.message; bar.classList.add('insist'); }
-        button.disabled = false;
+      el('button', { class: 'button primary', onclick: async () => {
+        // Nothing can be changed until the answer is in: a change made meanwhile would be taken for one that was saved.
+        // The window itself still takes a press, which would otherwise count as one outside it and close it.
+        const parts = [...bar.closest('.settings').children];
+        for (const part of parts) part.inert = true;
+        barSays.textContent = 'Saving…';
+        try { await shown.save(clone(draft)); saved = clone(draft); await open(at.page, at.item); }
+        catch (error) {
+          // A page saved in part names the values that were not; the others are no longer changes.
+          if (error.unsaved) for (const key of Object.keys(draft)) if (!error.unsaved.includes(key)) saved[key] = clone(draft[key]);
+          barSays.textContent = error.unsaved ? error.message : 'Not saved: ' + error.message; bar.classList.add('insist');
+        }
+        for (const part of parts) part.inert = false;
       } }, 'Save'));
   };
   const barSays = el('span', {}, 'Changes not saved');
@@ -111,12 +118,12 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     const items = draft[field.key], holder = el('div', { class: 'edit-list' });
     const move = (index, to) => { items.splice(to, 0, ...items.splice(index, 1)); changed(field.key, items); drawList(); };
     const drawList = () => fill(holder,
-      items.length ? el('div', { class: 'edit-list-head' }, field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, column.label)), el('span', { class: 'tools' })) : el('p', { class: 'quiet' }, 'None yet.'),
+      items.length && field.columns.length === 1 ? null : items.length ? el('div', { class: 'edit-list-head' }, field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, column.label)), el('span', { class: 'tools' })) : el('p', { class: 'quiet' }, 'None yet.'),
       items.map((item, index) => el('div', { class: 'edit-list-row' },
         field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, input({ ...column, name: `${column.label} ${index + 1}` }, item, value => { item[column.key] = value; changed(field.key, items); }))),
         el('span', { class: 'tools' },
-          el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} up`, title: 'Move up', disabled: index === 0 ? '' : null, onclick: () => move(index, index - 1) }, '↑'),
-          el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} down`, title: 'Move down', disabled: index === items.length - 1 ? '' : null, onclick: () => move(index, index + 1) }, '↓'),
+          field.anyOrder ? null : [el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} up`, title: 'Move up', disabled: index === 0 ? '' : null, onclick: () => move(index, index - 1) }, '↑'),
+          el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} down`, title: 'Move down', disabled: index === items.length - 1 ? '' : null, onclick: () => move(index, index + 1) }, '↓')],
           el('button', { class: 'icon-button', 'aria-label': `Remove ${index + 1}`, title: 'Remove', onclick: () => { items.splice(index, 1); changed(field.key, items); drawList(); } }, icon('close'))))),
       !field.max || items.length < field.max ? el('button', { class: 'button', onclick: () => { items.push(Object.fromEntries(field.columns.map(column => [column.key, column.options ? option(column.options[0]).value : '']))); changed(field.key, items); drawList(); } }, icon('plus'), field.add ?? 'Add') : null);
     drawList();
@@ -163,7 +170,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
 
   function draw() {
     const page = all.find(one => one.id === at.page);
-    heading.replaceChildren(...(at.item && !alone ? [el('button', { class: 'crumb', onclick: () => open(page.id) }, page.title), el('span', { class: 'faint' }, ' › '), shown.title] : [page.title]));
+    heading.replaceChildren(...(at.item && !alone ? [el('button', { class: 'crumb', onclick: () => open(page.id) }, page.title), el('span', { class: 'faint' }, ' › '), shown.title] : [at.item ? shown.title : page.title]));
     fill(body, el('p', { class: 'about' }, at.item ? null : page.about),
       page.items && !at.item ? el('div', { class: 'item-list' },
         page.items.list().map(item => el('button', { class: 'row tall', onclick: () => open(page.id, item.id) }, el('span', { class: 'text' }, el('span', { class: 'title' }, item.title), el('span', { class: 'detail' }, item.detail)), icon('forward'))),
@@ -186,13 +193,14 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     find.value = '';
     // What has to be read is read first: the page itself, and for one of its items the list it belongs to.
     if (page.load || shown.load) {
-      heading.textContent = item ? page.title : shown.title; bar.hidden = true;
+      heading.textContent = !item ? shown.title : alone ? '' : page.title; bar.hidden = true;
       fill(body, skeleton(40, 80, 65, 30));
       try { if (item && page.load && !page.items.list().length) await page.load(); await shown.load?.(); }
       catch (error) { if (mine === opening) fill(body, el('p', { class: 'quiet' }, 'Could not read this: ' + error.message)); return false; }
       if (mine !== opening) return false;
     }
     saved = shown.values ? shown.values() : {}; draft = clone(saved);
+    barSays.textContent = 'Changes not saved';
     draw();
     body.scrollTop = 0;
     if (key) { const found = body.querySelector(`[data-key="${key}"]`); found?.classList.add('found'); found?.scrollIntoView({ block: 'center' }); }

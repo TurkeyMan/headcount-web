@@ -508,10 +508,10 @@ try {
   await page.keyboard.press('Escape');
   pass('settings are read from Serve and saved to it');
 
-  // A person's own details open from their row, as a window about them alone.
+  // A person's own settings open from their row, as a window about them alone.
   await mode('Team');
   await row('Ada').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Details of Ada…' }).click();
+  await page.getByRole('menuitem', { name: 'Settings for Ada…' }).click();
   const about = page.locator('.settings.alone');
   assert.equal(await about.locator('nav').count(), 0);
   await about.getByLabel('Knows about').fill('forms, sign-in');
@@ -520,6 +520,68 @@ try {
   assert.deepEqual(h.tagsOf('staff', ada.id).sort(), ['forms', 'sign-in']);
   await page.keyboard.press('Escape');
   pass('a person is set up from their row');
+
+  // An agent's settings open from the top of its tab too, and hold the folders it may use. What Serve refuses is said.
+  await row('Ada').click();
+  await page.locator('.view:visible').getByRole('button', { name: 'Settings for Ada' }).click();
+  await about.getByRole('heading', { level: 3, name: 'Ada', exact: true }).waitFor();
+  const shared = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-shared-')));
+  try {
+    const save = about.getByRole('button', { name: 'Save', exact: true }), given = () => h.additionalWorkdirs(operator.id, 'worker', 'ada').configured;
+    await about.getByRole('button', { name: 'Add a folder' }).click();
+    await about.getByLabel('Folder 1').fill(join(shared, 'nowhere'));
+    await save.click();
+    await about.locator('.save-bar', { hasText: 'Not saved: Configured worker directory is unavailable' }).waitFor();
+    await about.getByLabel('Folder 1').fill(shared);
+    await shot('l6-agent-settings');
+    await save.click();
+    await about.locator('.save-bar').waitFor({ state: 'hidden' });
+    assert.deepEqual(given(), [shared]);
+    // Changed elsewhere meanwhile, the list is refused, and what was changed with it is saved and said to be.
+    const other = realpathSync.native(mkdtempSync(join(shared, 'other-')));
+    await about.getByLabel('Knows about').fill('forms, folders');
+    await about.getByRole('button', { name: 'Remove 1' }).click();
+    h.saveAdditionalWorkdirs(operator.id, 'worker', 'ada', [shared, other], h.additionalWorkdirs(operator.id, 'worker', 'ada').version);
+    // Until the answer is in nothing more can be typed, so nothing typed can be taken for saved; a press closes nothing.
+    let answer = () => {};
+    const held = new Promise<void>(done => { answer = done; });
+    const folders = (url: URL) => url.pathname.endsWith('/staff/ada/workdirs');
+    await page.route(folders, async route => { if (route.request().method() !== 'GET') await held; await route.continue(); });
+    await save.click();
+    await about.locator('.save-bar', { hasText: 'Saving…' }).waitFor();
+    const knows = about.getByLabel('Knows about'), place = (await knows.boundingBox())!;
+    await page.mouse.click(place.x + 20, place.y + place.height / 2);
+    await page.keyboard.type('late');
+    assert.equal(await knows.inputValue(), 'forms, folders');
+    answer();
+    await about.locator('.save-bar', { hasText: 'The list of folders was not saved: The folder list changed. Reload before saving. The rest was saved.' }).waitFor();
+    assert.deepEqual(h.tagsOf('staff', ada.id).sort(), ['folders', 'forms']);
+    assert.deepEqual(given(), [shared, other], 'the newer list stands');
+    await page.unroute(folders);
+    // What is typed after it is a change like any other, and goes with the list when both are discarded.
+    await knows.fill('forms, folders, late');
+    // Discarding shows the newer list, beside what was saved.
+    await about.getByRole('button', { name: 'Discard' }).click();
+    await about.getByLabel('Folder 2').waitFor();
+    assert.equal(await about.getByLabel('Folder 2').inputValue(), other);
+    assert.equal(await about.getByLabel('Knows about').inputValue(), 'folders, forms');
+    await about.getByRole('button', { name: 'Remove 2' }).click();
+    assert.match(await about.locator('.save-bar').innerText(), /^Changes not saved/);
+    await save.click();
+    await about.locator('.save-bar').waitFor({ state: 'hidden' });
+    assert.deepEqual(given(), [shared]);
+    // One that has gone stays listed, and is said to be gone.
+    rmSync(shared, { recursive: true });
+    await page.keyboard.press('Escape');
+    await page.locator('.view:visible').getByRole('button', { name: 'Settings for Ada' }).click();
+    await about.getByText('Not found now, and so not given: ' + shared).waitFor();
+    await about.getByRole('button', { name: 'Remove 1' }).click();
+    await save.click();
+    await about.locator('.save-bar').waitFor({ state: 'hidden' });
+    assert.deepEqual(given(), []);
+  } finally { rmSync(shared, { recursive: true, force: true }); }
+  await page.keyboard.press('Escape');
+  pass('an agent is given folders from the settings at the top of its tab');
 
   // A pool keeps its heading while empty, and an agent is added to it by name; what Serve refuses is said.
   await mode('Team');
@@ -605,6 +667,7 @@ try {
   await page.getByRole('menuitem', { name: /Signed in as @operator/ }).waitFor();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  assert.doesNotMatch(await page.locator('#app').innerText(), /null/);
   assert.equal(await page.locator('.shell').count(), 0);
   pass('a change on Serve appears without a reload; signing out leaves the workspace');
 

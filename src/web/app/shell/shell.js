@@ -34,11 +34,13 @@ export function startShell(root, { company, memory, account = null, settings = [
   fill(root, frame);
 
   const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company) });
+  const showSettingsOf = handle => showSettings(state, settings, 'people/' + handle, { alone: true });
+  frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
     const person = company.describe(address).person;
-    // A person is set up from where they stand in the lists: their own details, and for an agent what it runs on.
-    const details = person && settings.some(page => page.id === 'people') ? [{ label: `Details of ${person.name}…`, run: () => showSettings(state, settings, 'people/' + person.handle, { alone: true }) }] : [];
+    // A person is set up from where they are named: their own settings, and for an agent what it runs on.
+    const details = person && settings.some(page => page.id === 'people') ? [{ label: `Settings for ${person.name}…`, run: () => showSettingsOf(person.handle) }] : [];
     const runsOn = person?.kind === 'agent' && company.modelChoices ? [{ label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [];
     // An agent other than the reader can be retired, and deleted with its records; one who has retired is brought back instead.
     const leaves = person?.kind === 'agent' && company.retire && person.handle !== company.company.me.handle ? ['divider',
