@@ -51,7 +51,7 @@ const roleStore = title => kept({
   runsOn: [{ pair: `${models[0].name} on ${accounts[0].name}`, effort: 'high' }, { pair: `${models.find(m => m.maker === 'OpenAI').name} on ${accounts[2].name}`, effort: 'medium' }],
   network: true, shell: false });
 const roles = Object.fromEntries(roleNames.map(title => [slug(title), roleStore(title)]));
-const personStore = p => kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused' });
+const personStore = p => kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused', folders: p.handle === 'steve' ? [{ path: 'D:\\work\\ui' }] : [] });
 const persons = Object.fromEntries(people.map(p => [p.handle, personStore(p)]));
 // Adding to the sample: what is made lasts until the page is loaded again.
 const named = (made, taken) => { const id = slug(made.name ?? ''); if (!id) throw new Error('Give it a name.'); if (taken(id)) throw new Error('That name is taken.'); return id; };
@@ -133,7 +133,7 @@ export const settings = [
         { title: 'Removing it', danger: true, fields: [
           { key: 'clone', label: 'Make a copy', help: 'A new role with the same guidance and choices.', kind: 'action', run: () => {} },
           dangerOf('this role', 'Delete the role', 'Its holders keep their work but lose the role\'s guidance and model choices.')] }] }) } },
-  // A person's own details are opened from where the person stands in the lists, so the page is not among the others.
+  // A person's own settings are opened from where the person stands in the lists, so the page is not among the others.
   { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
     items: { noun: 'person', list: () => people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
       page: id => ({ title: persons[id].values().name, ...persons[id], sections: [
@@ -142,6 +142,8 @@ export const settings = [
           { key: 'role', label: 'Role', kind: 'choice', options: roleNames },
           { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask.', kind: 'text' },
           { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long', max: 2000 }] },
+        ...(people.find(p => p.handle === id)?.kind === 'agent' ? [{ title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
+          { key: 'folders', label: 'Full paths', help: 'On the computer the server runs on.', kind: 'list', max: 64, add: 'Add a folder', anyOrder: true, columns: [{ key: 'path', label: 'Folder' }] }] }] : []),
         { title: 'Stopping and leaving', danger: true, fields: [
           { key: 'paused', label: 'Paused', help: 'They finish the step they are on and wait.', kind: 'toggle' },
           dangerOf('their work', 'Hand over', 'They write a brief for whoever takes over, then retire.'),

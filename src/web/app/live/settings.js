@@ -103,7 +103,8 @@ export function liveSettings(client, company, serve = null) {
   const reachable = slug => (projectForge[slug]?.accounts ?? []).filter(account => account.state !== 'disconnected')
     .flatMap(account => (account.repositories ?? []).map(repo => ({ value: account.id + '|' + repo.id, label: `${repo.name} · through ${forgeName(account)}`, base: repo.base ?? '' })));
   const reaches = one => { const n = one.repositories?.length ?? 0; return n ? `${n} ${n === 1 ? 'repository' : 'repositories'}` : 'no repositories'; };
-  const person = {}, projectPolicy = {};
+  const person = {}, folders = {}, projectPolicy = {};
+  const missing = ({ configured, available }) => { const gone = configured.filter(path => !available.includes(path)); return gone.length ? 'Not found now, and so not given: ' + gone.join(', ') : null; };
   // The short name a new thing is known by is made from what it is called.
   const idFrom = (text, what) => { const id = handleFromName(text ?? ''); if (!id) throw new Error(`Give it a ${what} with a letter or a digit in it.`); return id; };
   // Every model of every account in use, the strongest first, and any the role already names that is no longer offered.
@@ -165,19 +166,39 @@ export function liveSettings(client, company, serve = null) {
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
                 { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] }]; } }) } },
-    // A person's own details are opened from where the person stands in the lists, so the page is not among the others.
+    // A person's own settings are opened from where the person stands in the lists, so the page is not among the others.
     { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
-          async load() { person[handle] = await api.staff.get(handle); },
-          values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '' }),
-          save(values) { const before = this.values(); return api.staff.update({ handle, ...(values.name !== before.name ? { name: values.name } : {}), ...(values.persona !== before.persona ? { persona: values.persona } : {}),
-            ...(values.expertise !== before.expertise ? { expertise: words(values.expertise) } : {}) }); },
+          // The folders are Serve's to show: it keeps them from anyone but a person who manages, and only an agent has any.
+          async load() { [person[handle], folders[handle]] = await Promise.all([api.staff.get(handle), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null]); },
+          values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '',
+            ...(folders[handle] ? { folders: folders[handle].configured.map(path => ({ path })) } : {}) }),
+          async save(values) {
+            const before = this.values(), { expertise, folders: chosen, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
+            // The two are saved apart, so either can be refused alone: what was saved is known from then on, and only the other is left to save.
+            const parts = [
+              expertise === undefined && !Object.keys(rest).length ? null : { about: 'What is said of them', keys: ['name', 'persona', 'expertise'], async save() {
+                const change = { ...rest, ...(expertise !== undefined ? { expertise: words(expertise) } : {}) };
+                await api.staff.update({ handle, ...change });
+                person[handle] = { ...person[handle], ...change };
+              } },
+              !chosen ? null : { about: 'The list of folders', keys: ['folders'], async save() {
+                folders[handle] = await api.folders.set('staff', handle, chosen.map(one => one.path.trim()).filter(Boolean), folders[handle].version);
+              } }].filter(Boolean), refused = [];
+            for (const part of parts) try { await part.save(); } catch (error) { refused.push({ ...part, error }); }
+            if (refused.length === 0) return;
+            if (refused.length === parts.length) throw new Error(refused.map(one => one.error.message).join(' '));
+            throw Object.assign(new Error(`${refused[0].about} was not saved: ${refused[0].error.message} The rest was saved.`), { unsaved: refused[0].keys });
+          },
           sections: () => [{ fields: [
             { key: 'name', label: 'Name', kind: 'text' },
             { key: 'role', label: 'Role', kind: 'info', value: person[handle].positions.map(one => one.title).join(', ') || 'None' },
             { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask, with commas between.', kind: 'text' },
-            { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long' }] }] }) } },
+            { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long' }] },
+            ...(folders[handle] ? [{ title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
+              { key: 'folders', label: 'Full paths', help: 'On the computer the server runs on.', kind: 'list', max: 64, add: 'Add a folder', anyOrder: true, columns: [{ key: 'path', label: 'Folder' }],
+                source: missing(folders[handle]) }] }] : [])] }) } },
     { id: 'accounts', scope: 'Company', title: 'Model accounts', about: 'The sign-ins agents run on. A key or password is never typed here: an account names where the host finds it.',
       async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
       items: { noun: 'account', list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account)].filter(Boolean).join(' · ') })),
