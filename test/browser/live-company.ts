@@ -689,6 +689,45 @@ try {
   assert.equal(h.activeSession(h.staff('carried-over').id)!.import_source, 'held-one');
   pass('a session held elsewhere is brought into a pool');
 
+  // A chat of two opened by itself is with that person all the same, and offers what their own tab does.
+  const held = h.staff('carried-over'), pair = h.openConversation({ by: held.id, title: 'Forms ↔ errors', members: ['operator'], message: 'They read badly.' });
+  await mode('Chats');
+  await row('Forms ↔ errors').click();
+  const two = page.locator('.view:visible');
+  await two.getByText('They read badly.').waitFor();
+  await two.getByRole('heading', { name: 'Forms ↔ errors' }).waitFor();
+  await two.getByRole('button', { name: `Settings for ${held.name}` }).waitFor();
+  await two.getByRole('button', { name: 'Session', exact: true }).click();
+  await two.getByRole('button', { name: 'Chat', exact: true }).click();
+  h.post(Number(String(pair).replace(/\D/g, '')), operator.id, 'I will look.');
+  await two.locator('.message', { hasText: 'I will look.' }).waitFor({ timeout: 15_000 });
+  // Opened again before the company's chats are read, the tab does not know yet whom it is with; it learns that, and
+  // stays with the chat it was opened on though a later one with the same agent is there.
+  h.openConversation({ by: held.id, members: ['operator'], message: 'Something else.' });
+  let letRead = () => {};
+  const chatsRead = new Promise<void>(done => { letRead = done; }), chatList = (url: URL) => url.pathname.endsWith('/conversation-page');
+  await page.route(chatList, async route => { await chatsRead; await route.continue(); });
+  await page.reload();
+  await two.getByText('They read badly.').waitFor({ timeout: 15_000 });
+  await two.getByRole('heading', { name: 'C-' + String(pair).replace(/\D/g, '') }).waitFor();
+  assert.equal(await two.getByRole('button', { name: /^Settings for/ }).count(), 0);
+  letRead();
+  await two.getByRole('heading', { name: 'Forms ↔ errors' }).waitFor({ timeout: 15_000 });
+  await two.getByRole('button', { name: `Settings for ${held.name}` }).waitFor();
+  await two.getByRole('button', { name: 'Context', exact: true }).click();
+  await two.getByRole('button', { name: 'Chat', exact: true }).click();
+  await two.getByText('They read badly.').waitFor();
+  assert.equal(await two.getByText('Something else.').count(), 0);
+  await page.unroute(chatList);
+  // The chat nobody named goes by the one it is with.
+  await mode('Chats');
+  await row('↔ @' + held.handle).or(row(`@${held.handle} ↔`)).first().click();
+  await two.getByRole('heading', { name: held.name, exact: true }).waitFor();
+  await row('Planning').click();
+  await page.locator('.view:visible').getByRole('heading', { name: 'Planning' }).waitFor();
+  assert.equal(await page.locator('.view:visible').getByRole('button', { name: /^Settings for/ }).count(), 0, 'a group is with no one person');
+  pass('a chat of two offers what the tab of its person does');
+
   // Models are ordered strongest first: by kind, then version, then the variant that thinks harder.
   assert.deepEqual(['gemini-3-flash-lite', 'gemini-3-pro-low', 'gemini-2.5-pro', 'gemini-3-flash', 'gemini-3-pro-high', 'claude-haiku-4-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5-mini']
     .map(id => ({ id })).sort(byStrength).map(model => model.id),

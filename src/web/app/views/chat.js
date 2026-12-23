@@ -70,16 +70,18 @@ const lastFace = new Map();
 
 export function chatView({ what, sample, life }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
-  const personNow = () => what.person ? sample.people.find(p => p.handle === what.person.handle) ?? what.person : null;
+  // A chat of two is with a person as well, once the company has been read.
+  const personNow = () => { const person = what.person ?? sample.describe('chat/' + id).person; return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
+  const handleNow = () => personNow().handle;
   // Whether this is an agent is asked each time too: a view restored before the company has been read does not know yet.
-  const isAgent = () => personNow()?.kind === 'agent', id = what.person ? '@' + what.person.handle : what.chat.id;
+  const isAgent = () => personNow()?.kind === 'agent', id = what.chat ? what.chat.id : '@' + what.person.handle;
   const talk = sample.watch.chat(id);
   let wanted = takePoint('chat/' + id), back = [];
   life.until(onPoint(address => { if (address === 'chat/' + id) { wanted = takePoint(address); if (face === 'Chat') drawTalk(); } }));
   let context = null;
   const contextKept = { open: new Set(), shut: new Set(), read: new Map() };
   const contextNow = () => {
-    if (!context) { context = sample.watch.context(what.person.handle); life.follow(context, () => { if (face === 'Context') { const top = body.scrollTop; fill(body, faces.Context()); body.scrollTop = top; } }); }
+    if (!context) { context = sample.watch.context(handleNow()); life.follow(context, () => { if (face === 'Context') { const top = body.scrollTop; fill(body, faces.Context()); body.scrollTop = top; } }); }
     return context;
   };
   // Someone of another company is known by their whole name, the company first; no one here is looked up for it.
@@ -106,8 +108,8 @@ export function chatView({ what, sample, life }) {
   let face = 'Chat', session = null;
   // The session is read only once its face is asked for.
   const sessionNow = () => {
-    if (!session) { place.watch((session = sessionFace(sample.watch.session(what.person.handle), { addressOf: sample.addressOfRef, labelOf, redraw: () => drawSession(),
-      peopleOf: chat => sample.chats.find(one => one.id === chat)?.members?.filter(handle => String(handle).replace(/^@/, '') !== what.person.handle) })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
+    if (!session) { place.watch((session = sessionFace(sample.watch.session(handleNow()), { addressOf: sample.addressOfRef, labelOf, redraw: () => drawSession(),
+      peopleOf: chat => sample.chats.find(one => one.id === chat)?.members?.filter(handle => String(handle).replace(/^@/, '') !== handleNow()) })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
     return session;
   };
   const drawSession = () => place.change(() => session.draw());
@@ -195,7 +197,7 @@ export function chatView({ what, sample, life }) {
   const send = el('button', { class: 'button primary', onclick: async () => {
     const text = field.value.trim(), chat = face === 'Chat';
     const attached = chat ? pictures.map(({ name, data }) => ({ name, data })) : [];
-    const say = chat ? sample.send && (() => sample.send(id, text, attached)) : sample.tell && (() => sample.tell(what.person.handle, text));
+    const say = chat ? sample.send && (() => sample.send(id, text, attached)) : sample.tell && (() => sample.tell(handleNow(), text));
     if (!text && !attached.length || !say) return;
     // The field clears and the message shows before Serve answers, so writing is never held up by the network.
     const kept = chat ? pictures.splice(0) : [], mine = { id: 'sending:' + ++sent, from: sample.company.me.handle, when: 'sending', text: text + (attached.length ? `\n\n*${attached.length === 1 ? 'A picture' : attached.length + ' pictures'} on the way*` : ''), sending: true };
@@ -214,16 +216,20 @@ export function chatView({ what, sample, life }) {
   // The header: who, their state, and what they run on, with model and effort changed in place where the company offers it.
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
   const heading = el('h2', { class: 'truncate' }, what.title);
-  const faceChoice = what.person ? segments(Object.keys(faces), show) : null, strip = el('div', { class: 'activity-place' });
+  const faceChoice = segments(Object.keys(faces), show), strip = el('div', { class: 'activity-place' });
+  // The shell opens a person's settings from here, as it does from their menu.
+  const settings = el('button', { class: 'button' }, icon('settings'), 'Settings');
   let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
-  const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(what.person.handle), drawHead); return queued; };
+  const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(handleNow()), drawHead); return queued; };
   const drawHead = () => {
     const person = personNow();
-    if (person) heading.textContent = person.name;
-    if (faceChoice) faceChoice.hidden = !isAgent();
+    heading.textContent = sample.describe('chat/' + id).title;
+    faceChoice.hidden = !isAgent();
+    mark.hidden = settings.hidden = !person;
+    if (person) { settings.dataset.settingsOf = person.handle; settings.title = `Settings for ${person.name}`; settings.setAttribute('aria-label', settings.title); }
     // A link to one post is an ask for the chat; otherwise the view opens on what was last read here.
     if (recalled && isAgent()) { const name = recalled; recalled = null; if (!wanted && name !== face) { faceChoice.press(name); show(name); } }
-    if (isAgent() && !strip.firstChild) strip.append(activityStrip(sample.watch.activity(what.person.handle), life));
+    if (isAgent() && !strip.firstChild) strip.append(activityStrip(sample.watch.activity(handleNow()), life));
     if (!person) return fill(facts, what.subtitle);
     fill(mark, avatar(person, { large: true, warmth: sample.warmthOf(person) }));
     const model = person.model ? sample.modelOf(person) : null;
@@ -251,11 +257,7 @@ export function chatView({ what, sample, life }) {
   drawHead();
   drawTalk();
   return el('article', { class: 'view' },
-    el('header', { class: 'view-head' }, what.person ? mark : null,
-      el('div', { class: 'main' }, heading, facts),
-      faceChoice,
-      // The shell opens a person's settings from here, as it does from their menu.
-      what.person ? el('button', { class: 'icon-button', 'aria-label': `Settings for ${what.person.name}`, title: `Settings for ${what.person.name}`, dataset: { settingsOf: what.person.handle } }, icon('settings')) : null),
+    el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
     strip,
     body, composer);
 }
