@@ -288,7 +288,7 @@ try {
     await page.reload();
     await page.unroute(`**${api}tool/conv_post`);
     await page.locator('.write-unknowns .card').filter({ hasText: 'conv_post C-3' }).waitFor();
-    await page.getByRole('link', { name: '@operator', exact: true }).waitFor();
+    await page.getByTitle('Account settings and sign out').waitFor();
     await page.goto(base + '#/conversations/C-3/pane');
     await pane('C-3').locator('.message-journal').waitFor();
     assert.equal(await pane('C-3').getByRole('button', { name: 'Send' }).isDisabled(), true, 'lost acknowledgement stays locked after unload');
