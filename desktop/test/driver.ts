@@ -28,7 +28,7 @@ export async function serve(root: string, name: string, ...agents: string[]) {
   const companies = openWebCompanies(h, operator.handle, undefined);
   await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
   const account: Account = await seedFixtureLogin(authDb, [{ company_id: name, staff_id: operator.id }]);
-  return { url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
+  return { h, url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
 }
 
 /** The app on the profile in `folder`, with `given` in its environment. `problems` gathers what goes wrong in any of its pages. */

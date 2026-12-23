@@ -2,11 +2,12 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { giveManners } from './manners.js';
+import { createNotices } from './notices.js';
 import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
 import { createVault, readJson, writeWhole } from './vault.js';
@@ -20,6 +21,8 @@ const web = app.isPackaged ? join(here, '..', 'web') : join(here, '..', '..', 's
 if (!startedByInstaller(process, () => app.quit())) { if (app.requestSingleInstanceLock()) start(); else app.quit(); }
 
 function start() {
+  // The name Windows knows the installed app by; it shows notifications only of a program that says its name.
+  app.setAppUserModelId('com.squirrel.Headcount.Headcount');
   protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
   app.on('window-all-closed', () => app.quit());
   // A page may start itself again and go nowhere else: the app alone moves a window between pages. Nothing opens a page
@@ -52,9 +55,9 @@ async function run() {
   const choose = next => { choices = { ...choices, ...next }; writeWhole(choicesFile, JSON.stringify(choices)); };
 
   const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: host => `${SCHEME}://${host}/app/`,
-    make(options) {
+    make(options, { secondary }) {
       const window = new BrowserWindow({ ...options, show: false, title: 'Headcount', backgroundColor: '#17181a',
-        webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } });
+        webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: secondary } });
       window.once('ready-to-show', () => window.show());
       return window;
     } });
@@ -84,6 +87,18 @@ async function run() {
     // A server that cannot be reached is a request that failed, as in a browser, and not an answer.
     try { return await known.relay.answer(request); } catch { return Response.error(); }
   });
+
+  // What waits on the person, told by the main window. It goes on reading while it is out of sight, or it could not tell.
+  const notices = createNotices({ Notification, inFront: () => BrowserWindow.getFocusedWindow() !== null, open: address => windows.openInMain(address) });
+  app.on('browser-window-focus', () => notices.seen());
+  function waiting(contents, given) {
+    if (!windows.isMain(contents)) return;
+    const { items = null, count = 0, badge = null } = given ?? {};
+    notices.report(items);
+    if (process.platform !== 'win32') return app.setBadgeCount(Number.isInteger(count) ? count : 0);
+    const picture = typeof badge === 'string' && badge.length < 20_000 && badge.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(badge) : null;
+    BrowserWindow.fromWebContents(contents).setOverlayIcon(count > 0 && picture && !picture.isEmpty() ? picture : null, count > 0 ? `${Number(count)} waiting on you` : '');
+  }
 
   // The page may put text on the clipboard. Everything else a web page can ask leave for is refused.
   const allowed = new Set(['clipboard-sanitized-write']);
@@ -137,7 +152,7 @@ async function run() {
     if (left.origin === OWN) await own.stop();
   });
 
-  for (const [name, act] of Object.entries({ 'signed-in': windows.signedIn, 'keep-layout': windows.keep, carry: windows.carry, 'carry-back': windows.carryBack,
+  for (const [name, act] of Object.entries({ waiting, 'signed-in': windows.signedIn, 'keep-layout': windows.keep, carry: windows.carry, 'carry-back': windows.carryBack,
     drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, given) => act(event.sender, given));
   // The app ends once its own server has stopped, which waits for what its agents have in hand. Started again meanwhile,
   // it opens again after that.

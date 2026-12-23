@@ -143,10 +143,11 @@ export function createLiveCompany({ client, name }) {
   // Serve's state changes in ways that draw the same; only a change in what is drawn counts.
   // What cannot be read, or cannot be made sense of, is said in the navigator and leaves the last good picture standing.
   let drawn = '', trouble = new Map();
+  const got = new Set();   // what has been read at least once
   const reading = (name, source, read) => source.subscribe(() => {
     try {
       if (source.error) trouble.set(name, `Not up to date (${name}): ${source.error.message}`); else trouble.delete(name);
-      if (source.value) read(source.value);
+      if (source.value) { read(source.value); got.add(name); }
     } catch (error) { trouble.set(name, `Could not show the ${name}: ${error.message}`); console.error(error); }
     draw();
   });
@@ -154,7 +155,7 @@ export function createLiveCompany({ client, name }) {
   // A session that was not started from a ticket is on none, so without the second its holder would seem idle.
   const UNDER_WAY = ['in progress', 'review', 'blocked'];
   const hands = () => { for (const p of people) p.tickets = [...new Set([...p.bound, ...tickets.filter(t => t.assignee === p.handle && UNDER_WAY.includes(t.status)).map(t => t.id)])]; };
-  const draw = () => { hands(); const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { hands(); const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. A chat met for the first time starts as read, and one that is open is being read.
   const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
@@ -216,6 +217,8 @@ export function createLiveCompany({ client, name }) {
     get people() { return people; }, get retired() { return retired; }, get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
+    /** Whether all that can wait on the reader has been read: until then, nothing waiting only means nothing known. */
+    get ready() { return got.has('company') && got.has('chats'); },
     revision, addressOfRef, ticketOf, pullOf,
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },
