@@ -69,11 +69,11 @@ Both draw from a company of one shape: `app/sample/company.js` describes it, and
 
 ## The desktop app
 
-`desktop/` packs the new interface into an app for Windows. It opens on a page that asks which server to use; signing out and changing server are in the account menu.
+`desktop/` packs the new interface into an app for Windows and Linux. It opens on a page that asks which server to use; signing out and changing server are in the account menu.
 
 - The page runs from the app's own files and asks `/api/...` where it stands. The main process answers by asking the chosen server (`desktop/src/relay.js`) and holds the sign-in, so the page never has a credential. A server needs no entry in `HARNESS_ALLOWED_ORIGINS` for it.
 - Each server has page addresses of its own, so what is kept for one is never read for another.
-- A sign-in to be remembered is encrypted with a key Windows holds for the person. Any other ends when the app closes.
+- A sign-in to be remembered is encrypted with a key the system holds for the person. On Linux that takes a keyring, such as GNOME's; without one nothing is remembered. Any other ends when the app closes.
 - A server on another machine must be reached over HTTPS.
 
 ```sh
@@ -82,10 +82,10 @@ npm ci && npx install-electron
 npm start             # run it from the checkout
 npm test              # the relay on its own
 npm run test:app      # the app against throwaway servers; needs the server checkout below
-npm run make          # the installer, in out/make
+npm run make          # the installer for the system it runs on, in out/make
 ```
 
-CI builds the installer for every pull request and attaches it to the run as `Headcount-Setup`. It is not signed, so Windows warns before running it.
+CI builds both for every pull request and attaches them to the run: `Headcount-Setup` for Windows, and `headcount-desktop-deb` for Debian, Ubuntu and their kin (`sudo apt install ./headcount-desktop.deb`). The Windows installer is not signed, so Windows warns before running it.
 
 ## Local tests
 
