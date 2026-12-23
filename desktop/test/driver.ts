@@ -1,5 +1,5 @@
 // What the tests of the app share: throwaway servers on this machine, and the app started on a profile of its own.
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright';
@@ -63,4 +63,5 @@ export async function team(page: Page, name: string) {
   await page.getByRole('button', { name: 'Team', exact: true }).click();
   await page.locator('.navigator .row', { hasText: name }).first().waitFor();
 }
-export const written = (folder: string): string[] => readdirSync(folder).flatMap(name => { const path = join(folder, name); return statSync(path).isDirectory() ? written(path) : [path]; });
+// Only files: on Linux the profile also holds links and sockets that lead nowhere a test can read.
+export const written = (folder: string): string[] => readdirSync(folder, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));

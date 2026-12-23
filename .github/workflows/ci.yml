@@ -53,8 +53,14 @@ jobs:
           if-no-files-found: ignore
 
   desktop:
-    name: Desktop app for Windows
-    runs-on: windows-2025
+    name: Desktop app for ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Windows, runs-on: windows-2025 }
+          - { system: Linux, runs-on: ubuntu-24.04 }
+    runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 25
     defaults:
       run:
@@ -82,9 +88,27 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: .headcount-server
-      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild electron-winstaller && npm exec -- install-electron
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm exec -- install-electron
         working-directory: desktop
-      - run: npm test && npm run test:app && npm run test:windows
+      - if: matrix.system == 'Windows'
+        run: npm rebuild electron-winstaller
+        working-directory: desktop
+      # A screen with a window manager, and a keyring to keep sign-ins with. Ubuntu lets no program outside a package use
+      # Chromium's sandbox, so that is allowed for the tests and forbidden again before the package is tried.
+      - if: matrix.system == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb openbox dbus-x11 gnome-keyring
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cat > "$RUNNER_TEMP/on-a-desktop" <<'EOF'
+          #!/bin/bash
+          exec xvfb-run -a -s '-screen 0 2560x1440x24' dbus-run-session -- bash -e -c '
+            export XDG_CURRENT_DESKTOP=GNOME
+            echo -n test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            openbox & "$@"' on-a-desktop "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/on-a-desktop"
+          echo "ON_A_DESKTOP=$RUNNER_TEMP/on-a-desktop" >> "$GITHUB_ENV"
+      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
@@ -92,11 +116,27 @@ jobs:
       - run: npm version --no-git-tag-version --allow-same-version 0.1.${{ github.run_number }} && npm run make
         working-directory: desktop
       - name: Install it and open what was installed
+        if: matrix.system == 'Windows'
         working-directory: desktop
         run: |
           out/make/squirrel.windows/x64/Headcount-Setup.exe --silent
           npm run test:installed -- "$(cygpath -m "$LOCALAPPDATA")"/Headcount/app-*/Headcount.exe
+      - name: Install the package and open what was installed
+        if: matrix.system == 'Linux'
+        working-directory: desktop
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          mv out/make/deb/x64/*.deb out/make/headcount-desktop.deb
+          sudo apt-get install -y ./out/make/headcount-desktop.deb
+          $ON_A_DESKTOP npm run test:installed -- /usr/bin/headcount-desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.system == 'Linux'
+        with:
+          name: headcount-desktop-deb
+          path: desktop/out/make/headcount-desktop.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.system == 'Windows'
         with:
           name: Headcount-Setup
           path: desktop/out/make/squirrel.windows/x64/Headcount-Setup.exe

@@ -31,6 +31,7 @@ export default {
   },
   makers: [
     { name: '@electron-forge/maker-squirrel', platforms: ['win32'], config: { name: 'Headcount', setupExe: 'Headcount-Setup.exe', setupIcon: join(here, 'icon.ico'), noMsi: true } },
+    { name: '@electron-forge/maker-deb', platforms: ['linux'], config: { options: { bin: 'Headcount', icon: { scalable: join(here, 'icon.svg') }, categories: ['Office'] } } },
   ],
   plugins: [{
     name: '@electron-forge/plugin-fuses',
