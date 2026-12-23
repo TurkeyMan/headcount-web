@@ -138,6 +138,24 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     return response;
   }
 
+  /**
+   * Asks for a sign-in at `path` and keeps what is granted. Throws SignInFailed with Serve's reason; a throttled one carries
+   * `retryAfter` seconds.
+   */
+  async function begin(path, asked, remember) {
+    remember = remember && canRemember;
+    const response = await anonymous(path, mode === 'token' ? { ...asked, remember, mode } : { ...asked, remember });
+    if (!response.ok) {
+      const wait = Number(response.headers.get('retry-after'));
+      throw new SignInFailed(await errorText(response), response.status, response.status === 429 && Number.isFinite(wait) ? wait : null);
+    }
+    if (mode !== 'token') return;
+    const next = { ...await response.json(), sign_in: newId() };
+    // A remembered sign-in replaces the device's entry, so it waits its turn behind a renewal under way.
+    if (next.refresh_token) await lock('headcount:refresh:' + origin, async () => keep(next));
+    else keep(next);
+  }
+
   return {
     mode, origin,
     /** Whether a sign-in can be remembered here. False in token mode without a lock shared by every window. */
@@ -151,23 +169,13 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     },
     /** True when a credential is held. Always null in cookie mode, where only Serve knows; ask `fetch` instead. */
     hasCredentials: () => mode === 'cookie' ? null : credentials !== null,
+    /** Signs in, or throws SignInFailed. `remember` is ignored where `canRemember` is false. */
+    signIn: ({ login, password, remember = false }) => begin('/api/auth/login', { login, password }, remember),
     /**
-     * Signs in. Throws SignInFailed with Serve's reason; a throttled sign-in carries `retryAfter` seconds.
-     * `remember` is ignored where `canRemember` is false.
+     * Makes the company and first person of a Serve that has neither, and signs them in, or throws SignInFailed. Serve offers
+     * it as `setup` in its status; one that has been set up meanwhile answers 409.
      */
-    async signIn({ login, password, remember = false }) {
-      remember = remember && canRemember;
-      const response = await anonymous('/api/auth/login', mode === 'token' ? { login, password, remember, mode } : { login, password, remember });
-      if (!response.ok) {
-        const wait = Number(response.headers.get('retry-after'));
-        throw new SignInFailed(await errorText(response), response.status, response.status === 429 && Number.isFinite(wait) ? wait : null);
-      }
-      if (mode !== 'token') return;
-      const next = { ...await response.json(), sign_in: newId() };
-      // A remembered sign-in replaces the device's entry, so it waits its turn behind a renewal under way.
-      if (next.refresh_token) await lock('headcount:refresh:' + origin, async () => keep(next));
-      else keep(next);
-    },
+    setUp: ({ company, name, username, password, remember = false }) => begin('/api/auth/setup', { company, name, username, password }, remember),
     /** Ends the session on Serve and forgets the credential. The credential is forgotten even when Serve cannot be reached. */
     async signOut() {
       try { await authorised('/api/auth/logout', { method: 'POST', headers: json, body: '{}' }); }

@@ -25,6 +25,7 @@ function setUp({ available = true, grantAfter = 0, answer = () => json({ said: '
     if (path === '/api/auth/login' && grantAfter) await new Promise(resolve => setTimeout(resolve, grantAfter));   // granted whether or not anyone still waits
     if (path === '/api/auth/login') return body.password !== 'right' ? json({ error: 'Not known' }, 401)
       : json({ token: 'secret-' + ++issued, expires_at: new Date(Date.now() + 3600e3).toISOString(), ...(body.remember ? { refresh_token: 'refresh-' + issued } : {}) });
+    if (path === '/api/auth/setup') return body.company === 'Taken' ? json({ error: 'Set up already' }, 409) : json({ token: 'secret-' + ++issued, refresh_token: 'refresh-' + issued, expires_at: new Date(Date.now() + 3600e3).toISOString() });
     if (path === '/api/auth/refresh') return json({ token: 'secret-' + ++issued, refresh_token: 'refresh-' + issued, expires_at: new Date(Date.now() + 3600e3).toISOString() });
     return answer(url, init);
   };
@@ -53,6 +54,22 @@ test('a wrong password is said as the server said it', async () => {
   const refused = await ask(make(), '/api/auth/login', { login: 'ada', password: 'wrong' });
   assert.equal(refused.status, 401);
   assert.deepEqual(await refused.json(), { error: 'Not known' });
+});
+
+test('setting up a new server is a sign-in like any other', async () => {
+  const { asked, kept, make, ask } = setUp(), relay = make(), words = { company: 'North', name: 'Ada', username: 'ada', password: 'long enough for this', remember: true };
+  const refused = await ask(relay, '/api/auth/setup', { ...words, company: 'Taken' });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: 'Set up already' }]);
+  const done = await ask(relay, '/api/auth/setup', { ...words, mode: 'cookie', other: 1 });
+  assert.equal(done.status, 200);
+  assert.doesNotMatch(await said(done), /secret|refresh/);
+  assert.deepEqual(JSON.parse(asked.at(-1).body), { ...words, mode: 'token' });
+  assert.equal(kept.size, 1);
+  await ask(relay, '/api/state');
+  assert.equal(asked.at(-1).headers.authorization, 'Bearer secret-1');
+  const before = asked.length;
+  assert.equal((await ask(relay, '/api/auth/setup')).status, 404, 'it is only ever posted');
+  assert.equal(asked.length, before);
 });
 
 test('a page cannot ask for a credential to be renewed', async () => {
