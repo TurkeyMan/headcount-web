@@ -11,7 +11,12 @@
  */
 export function keepPlace(scroller) {
   let atEnd = true, height = 0;
-  const end = () => { scroller.scrollTop = scroller.scrollHeight; height = scroller.scrollHeight; };
+  // The wheel and a script can disagree by a pixel on where the end is, as sizes are seldom whole. Someone already there
+  // is left alone, or each redraw would nudge what the wheel had moved.
+  const end = () => {
+    height = scroller.scrollHeight;
+    if (height - scroller.scrollTop - scroller.clientHeight >= 2) scroller.scrollTop = height;
+  };
   // Only the reader's own scrolling says where they want to be: a scroll that comes with a change of height is the
   // content moving under them, not them moving.
   scroller.addEventListener('scroll', () => {
