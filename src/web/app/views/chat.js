@@ -163,7 +163,11 @@ export function chatView({ what, sample, life }) {
     }
   });
   const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
+  // The chat and the session each keep what was typed for them and not sent: it goes to one or the other, never both.
+  const unsent = { Chat: '', Session: '' };
+  let writing = 'Chat';
   const show = name => { face = name; lastFace.set(id, name); fill(body, faces[name]()); composer.hidden = name === 'Context';
+    if (name in unsent && name !== writing) { unsent[writing] = field.value; writing = name; field.value = unsent[name]; }
     field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
     note.textContent = name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line';
     tray.hidden = name !== 'Chat' || !pictures.length;
@@ -175,7 +179,7 @@ export function chatView({ what, sample, life }) {
   // Writing. Where the company can send, the text goes and the field clears; a failure is said beside the button.
   // Enter sends and Shift+Enter breaks the line. Pictures pasted or dropped wait in a tray until sent.
   const pictures = [], tray = el('div', { class: 'tray', hidden: '' });
-  const drawTray = () => { tray.hidden = !pictures.length; fill(tray, pictures.map(one => el('span', { class: 'waiting-picture' }, el('img', { src: one.data, alt: one.name }),
+  const drawTray = () => { tray.hidden = face !== 'Chat' || !pictures.length; fill(tray, pictures.map(one => el('span', { class: 'waiting-picture' }, el('img', { src: one.data, alt: one.name }),
     el('button', { 'aria-label': 'Remove ' + one.name, title: 'Remove', onclick: () => { pictures.splice(pictures.indexOf(one), 1); drawTray(); } }, '×')))); };
   const take = files => {
     const found = [...files].filter(file => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
@@ -195,7 +199,7 @@ export function chatView({ what, sample, life }) {
     ondrop: event => { if (sample.picture && face === 'Chat' && take(event.dataTransfer?.files ?? [])) event.preventDefault(); } });
   const note = el('span', {}, 'Enter sends, Shift+Enter breaks the line');
   const send = el('button', { class: 'button primary', onclick: async () => {
-    const text = field.value.trim(), chat = face === 'Chat';
+    const text = field.value.trim(), to = writing, chat = to === 'Chat';
     const attached = chat ? pictures.map(({ name, data }) => ({ name, data })) : [];
     const say = chat ? sample.send && (() => sample.send(id, text, attached)) : sample.tell && (() => sample.tell(handleNow(), text));
     if (!text && !attached.length || !say) return;
@@ -207,7 +211,7 @@ export function chatView({ what, sample, life }) {
     try { await say(); note.textContent = 'Sent'; await talk.refresh?.(); done(); }
     catch (error) {
       done(); note.textContent = 'Not sent: ' + error.message;
-      if (!field.value) field.value = text;
+      if (to !== writing) unsent[to] ||= text; else if (!field.value) field.value = text;
       if (kept.length && !pictures.length) { pictures.push(...kept); drawTray(); }
     }
   } }, 'Send');
@@ -256,8 +260,22 @@ export function chatView({ what, sample, life }) {
   life.follow(sample.revision, drawHead);
   drawHead();
   drawTalk();
-  return el('article', { class: 'view' },
+  const root = el('article', { class: 'view' },
     el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
     strip,
     body, composer);
+  // Moved to another window, the view takes along what was typed and not sent, for the chat and for the session. Where it
+  // is open there with something unsent of its own, that stays, and what comes goes under what is for the same place.
+  root.addEventListener('packing', event => Object.assign(event.detail, { face, unsent: { ...unsent, [writing]: field.value }, pictures: [...pictures] }));
+  root.addEventListener('unpacking', event => {
+    const { face: from, unsent: come = {}, pictures: more = [] } = event.detail;
+    unsent[writing] = field.value;
+    const idle = !pictures.length && !Object.values(unsent).some(text => text.trim());
+    for (const to of Object.keys(unsent)) if (come[to]?.trim() && come[to] !== unsent[to]) unsent[to] = unsent[to].trim() ? unsent[to] + '\n\n' + come[to] : come[to];
+    field.value = unsent[writing];
+    pictures.push(...more); drawTray();
+    // Session and Context are an agent's; whether this is one may not be known until the company has been read.
+    if (idle && faces[from] && from !== face) { if (isAgent()) { faceChoice.press(from); show(from); } else recalled = from; }
+  });
+  return root;
 }

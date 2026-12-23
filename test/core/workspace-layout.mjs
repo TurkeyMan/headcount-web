@@ -1,7 +1,7 @@
 // The workspace layout: opening, opening beside, tabs, closing, going back, and moving a view to each kind of target.
 import assert from 'node:assert/strict';
 import { activate, addressOf, canGoBack, canGoForward, canMove, canOpenAt, close, emptyLayout, findView, focusedView, focusStack, move, open, openAt, openBeside, openInTab,
-  resizeColumns, resizeRows, restoreLayout, travel, viewAt } from '../../src/web/core/workspace-layout.js';
+  resizeColumns, resizeRows, restoreLayout, travel, viewAt, withTrail } from '../../src/web/core/workspace-layout.js';
 
 /** The layout as a picture: columns separated by " | ", rows by " / ", the shown tab in [brackets], the focused stack starred. */
 const picture = layout => layout.columns.map(column => column.stacks.map(stack =>
@@ -178,6 +178,16 @@ assert.equal(damaged(x => { x.columns[0].stacks = []; }), null);
   assert.ok(restoreLayout(JSON.stringify(t)));
   t = build(() => t, x => close(x, id(x, 'kb/a')), x => travel(x, walker, -1));
   assert.equal(picture(t), '*[kb/a]', 'once it is closed beside, back reaches it');
+}
+// A view that comes from another window brings where it has been.
+{
+  let t = build(x => open(x, 'kb/a'), x => openBeside(x, 'kb/b'));
+  const came = id(t, 'kb/b');
+  t = withTrail(t, came, ['kb/c', 'kb/b', 'kb/d'], 1);
+  assert.equal(picture(travel(t, came, -1)), '[kb/a] | *[kb/c]');
+  assert.equal(picture(travel(t, came, 1)), '[kb/a] | *[kb/d]');
+  assert.equal(withTrail(t, came, ['kb/c'], 0), t, 'a trail to somewhere else is not taken');
+  assert.equal(withTrail(t, came, 'kb/b', 0), t);
 }
 
 console.log('PASS workspace layout: open, beside, tabs, close, travel, move to stack, column and split, restore');

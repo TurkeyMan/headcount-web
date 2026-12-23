@@ -2,12 +2,13 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
 import { CHOOSER, hostOf, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { createRelay } from './relay.js';
 import { createVault, readJson, writeWhole } from './vault.js';
+import { createWindows } from './windows.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The client is packed into the app beside this code; run from a checkout, it is the checkout's own.
@@ -18,7 +19,6 @@ if (!startedByInstaller(process, () => app.quit())) { if (app.requestSingleInsta
 
 function start() {
   protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
-  app.on('second-instance', () => { const [window] = BrowserWindow.getAllWindows(); if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.on('window-all-closed', () => app.quit());
   // A page may start itself again and go nowhere else: the app alone moves a window between pages. Nothing opens a page
   // inside another. A web link opens in the browser.
@@ -41,8 +41,18 @@ async function run() {
   try { if (kept?.current) choices.current = serverOrigin(kept.current); if (kept?.last) choices.last = serverOrigin(kept.last); } catch { /* an address that can no longer be used is asked for again */ }
   const choose = next => { choices = next; writeWhole(choicesFile, JSON.stringify(choices)); };
 
+  const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: host => `${SCHEME}://${host}/app/`,
+    make(options) {
+      const window = new BrowserWindow({ ...options, show: false, title: 'Headcount', backgroundColor: '#17181a',
+        webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } });
+      window.once('ready-to-show', () => window.show());
+      return window;
+    } });
   const vault = createVault({ file: join(app.getPath('userData'), 'sign-ins.json'), safeStorage });
-  const relayTo = origin => ({ host: hostOf(origin), origin, relay: createRelay({ core, origin, vault, newId: randomUUID, fetch: (url, init) => net.fetch(url, init) }) });
+  const relayTo = origin => {
+    const host = hostOf(origin);
+    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, ended: ({ byPerson }) => windows.signedOut(host, byPerson), fetch: (url, init) => net.fetch(url, init) }) };
+  };
   /** The one server pages are served for, { host, origin, relay }, or null while one is being chosen. No other has a way to it. */
   let serving = choices.current ? relayTo(choices.current) : null;
 
@@ -68,7 +78,7 @@ async function run() {
     if (!(chooser && host === CHOOSER && !serving) && !(server && serving && host === serving.host)) throw new Error('Not asked by a page that may');
     return act(event, ...given);
   });
-  handle('server', { chooser: true, server: true }, () => ({ address: serving?.origin ?? null, last: choices.last }));
+  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin ?? null, last: choices.last, window: windows.about(event.sender) }));
   handle('use-server', { chooser: true }, async (event, address) => {
     let origin;
     try { origin = serverOrigin(address); } catch (error) { return { error: error.message }; }
@@ -78,20 +88,21 @@ async function run() {
     if (typeof status?.bootstrapped !== 'boolean') return { error: `Could not reach a Headcount server at ${origin}. Check the address, and that the server is running.` };
     serving = next;
     choose({ current: origin, last: origin });
-    event.sender.loadURL(pageOf(origin));
+    windows.show(pageOf(origin));
     return {};
   });
   // Leaving a server signs out of it, whether or not the page did. The way to it is closed first.
-  handle('leave-server', { server: true }, async event => {
+  handle('leave-server', { server: true }, async () => {
     const left = serving;
     serving = null;
     await left.relay.close();
     choose({ current: null, last: left.origin });
-    event.sender.loadURL(pageOf(null));
+    windows.show(pageOf(null));
   });
 
-  const window = new BrowserWindow({ width: 1440, height: 900, minWidth: 480, minHeight: 360, show: false, title: 'Headcount', backgroundColor: '#17181a',
-    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } });
-  window.once('ready-to-show', () => window.show());
-  window.loadURL(pageOf(choices.current));
+  for (const [name, act] of Object.entries({ 'signed-in': windows.signedIn, 'keep-layout': windows.keep, carry: windows.carry, 'carry-back': windows.carryBack,
+    drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, given) => act(event.sender, given));
+  app.on('second-instance', () => windows.front());
+  app.on('before-quit', () => windows.end());
+  windows.openMain(pageOf(choices.current));
 }

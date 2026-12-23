@@ -1,11 +1,34 @@
 // All that the client's page can ask of the app beyond a web page. Each is one plain question; none carries a credential.
 const { contextBridge, ipcRenderer } = require('electron');
 
+/** Calls `act` with what the app says under `name`; gives a function that stops it. */
+const whenTold = name => act => { const told = (event, given) => act(given); ipcRenderer.on(name, told); return () => ipcRenderer.off(name, told); };
+
 contextBridge.exposeInMainWorld('headcountDesktop', {
-  /** The server this page stands for, or null on the page that asks for one; and the one last used. */
+  /** The server this page stands for, or null on the page that asks for one; the one last used; and which window this is. */
   server: () => ipcRenderer.invoke('server'),
   /** Uses the server at `address`: gives { error } in words, or leaves this page for that server's. */
   useServer: address => ipcRenderer.invoke('use-server', String(address)),
   /** Leaves this server and asks for another. */
   leaveServer: () => ipcRenderer.invoke('leave-server'),
+  // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.
+  /** The main window shows this company; the windows torn off before come back. */
+  signedIn: company => ipcRenderer.invoke('signed-in', company),
+  /** What a torn-off window holds, to be kept. */
+  keepLayout: layout => ipcRenderer.invoke('keep-layout', layout),
+  /** The pointer left the window with a view, or came back with it. */
+  carry: view => ipcRenderer.invoke('carry', view),
+  carryBack: () => ipcRenderer.invoke('carry-back'),
+  /** Puts the view down where the pointer is, in a new window, or in the main one. True once the page there holds it. */
+  drop: view => ipcRenderer.invoke('drop', view),
+  openWindow: view => ipcRenderer.invoke('open-window', view),
+  toMain: view => ipcRenderer.invoke('to-main', view),
+  /** This page is about to take in the view it was given as `landing`. False when it is too late to, and the view stays where it was. */
+  taking: landing => ipcRenderer.invoke('taking', landing),
+  /** This page holds the view it took, or could not take it in. */
+  received: (landing, got) => ipcRenderer.invoke('received', { landing, got }),
+  closeWindow: () => ipcRenderer.invoke('close-window'),
+  /** A view from another window is over this one at { x, y, address, title }, or no longer (null); or has been put down here. */
+  onCarriedOver: whenTold('carried-over'),
+  onLanded: whenTold('landed'),
 });

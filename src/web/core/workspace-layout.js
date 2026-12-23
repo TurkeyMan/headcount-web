@@ -172,6 +172,13 @@ export function travel(layout, viewId, step) {
   return replaceStack(layout, found.stack.id, stack => ({ ...stack, views: stack.views.map(view => view.id === viewId ? { ...view, at } : view) }));
 }
 
+/** Gives a view the trail it had somewhere else, standing at `at` on it. A trail that does not lead to what the view shows is not taken. */
+export function withTrail(layout, viewId, trail, at) {
+  const found = findView(layout, viewId);
+  if (!found || !Array.isArray(trail) || !trail.every(one => typeof one === 'string' && one) || trail[at] !== addressOf(found.view)) return layout;
+  return replaceStack(layout, found.stack.id, stack => ({ ...stack, views: stack.views.map(view => view.id === viewId ? { ...view, trail: [...trail], at } : view) }));
+}
+
 /**
  * Whether a view may be dropped on a target. Targets:
  *   { stack, index? }            join that stack as a tab, at `index` among its tabs (the end when left out)

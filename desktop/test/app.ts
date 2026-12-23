@@ -1,45 +1,18 @@
 // The app itself, driven as a person would: choose a server, sign in, start again remembered, sign out, change server.
-// The servers are throwaway ones on this machine that allow no other origin, as a server is by default.
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _electron, type ElectronApplication, type Page } from 'playwright';
-import { CompanyContext } from '#headcount/company.ts';
-import { registerCompany } from '#headcount/company-registration.ts';
-import { DB } from '#headcount/db.ts';
-import { Harness } from '#headcount/harness.ts';
-import { openWebCompanies } from '#headcount/web-companies.ts';
-import { startWeb } from '#headcount/web.ts';
-import { seedFixtureLogin } from '../../test/fixtures/auth-client.ts';
+import type { Page } from 'playwright';
+import { driveApp, serve, signIn, team, written } from './driver.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-desktop-')));   // a server registers a company only by its folder's full name
 const shots = process.env.SCAFFOLD_SHOTS;   // a folder to save pictures in, when looking at the result by eye
-delete process.env.HARNESS_ALLOWED_ORIGINS;
 
-/** A server with one company of its own, holding one agent. */
-async function serve(name: string, agent: string) {
-  const h = new Harness(new DB(new CompanyContext(join(root, name), name)));
-  h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
-  h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
-  const operator = h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
-  h.hire({ handle: agent.toLowerCase(), name: agent, kind: 'agent', position: 'builder' });
-  registerCompany(h.db, { name: name + ' company', owner: operator.handle });
-  const authDb = join(root, name + '-auth.db');
-  let web!: ReturnType<typeof startWeb>;
-  const companies = openWebCompanies(h, operator.handle, undefined);
-  await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
-  const account = await seedFixtureLogin(authDb, [{ company_id: name, staff_id: operator.id }]);
-  return { url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
-}
-
-const [north, south] = [await serve('north', 'Ada'), await serve('south', 'Bo')];
-const env = { ...process.env } as Record<string, string>;
-for (const name of Object.keys(env)) if (/^(HARNESS|HEADCOUNT|ELECTRON|NODE_OPTIONS)/.test(name)) delete env[name];
+const [north, south] = [await serve(root, 'north', 'Ada'), await serve(root, 'south', 'Bo')];
 /** A server that means harm: beside being chosen, it can only answer with pages and scripts that would tell it they ran. */
 const reached: string[] = [];
 const HARM = `<title>ran</title><script>fetch('/api/ran'); headcountDesktop.leaveServer()</script><img src="/api/seen">`;
@@ -51,27 +24,8 @@ const harmful = createServer((request, response) => {
   response.writeHead(type ? 200 : 401, { 'content-type': type ?? 'application/json' }).end(body ?? '{"error":"Sign in"}');
 });
 await new Promise<void>(resolve => { harmful.listen(0, '127.0.0.1', resolve); });
-let app: ElectronApplication | undefined;
-const problems: string[] = [];
-async function open(): Promise<Page> {
-  app = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: [join(import.meta.dirname, '..'), '--user-data-dir=' + join(root, 'profile')], cwd: join(import.meta.dirname, '..'), env });
-  const page = await app.firstWindow();
-  page.setDefaultTimeout(10_000);
-  page.on('pageerror', error => problems.push(String(error)));
-  page.on('console', message => { if (/Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
-  return page;
-}
-const close = async () => { await app?.close(); app = undefined; };
+const driven = driveApp(join(root, 'profile')), { open, close, problems } = driven;
 const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
-const signIn = async (page: Page, account: { login: string; password: string }, remember: boolean) => {
-  await page.getByLabel('Name').fill(account.login);
-  await page.getByLabel('Password').fill(account.password);
-  if (remember) await page.getByLabel('Remember me on this device').check();
-  await page.getByRole('button', { name: 'Sign in' }).click();
-};
-const team = async (page: Page, name: string) => { await page.getByRole('button', { name: 'Team', exact: true }).click(); await page.locator('.navigator .row', { hasText: name }).first().waitFor(); };
-/** Every file the app has written, to look for a credential in. */
-const written = (folder: string): string[] => readdirSync(folder).flatMap(name => { const path = join(folder, name); return statSync(path).isDirectory() ? written(path) : [path]; });
 
 try {
   let page = await open();
@@ -97,7 +51,7 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['leaveServer', 'server', 'useServer']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'openWindow', 'received', 'server', 'signedIn', 'taking', 'toMain', 'useServer']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');
@@ -113,7 +67,7 @@ try {
   // A page cannot move the app to another server; it can only leave the one it has.
   const left = await page.evaluate(() => location.href);
   assert.match(await page.evaluate(address => (globalThis as any).headcountDesktop.useServer(address).then(() => 'moved', String), south.origin), /Not asked by a page that may/);
-  const has = (url: string) => app!.evaluate(({ net }, url) => net.fetch(url).then(answer => answer.status), url);
+  const has = (url: string) => driven.app.evaluate(({ net }, url) => net.fetch(url).then(answer => answer.status), url);
   assert.equal(await has(left), 200);
   // Signing out and changing server is one choice in the account menu, and all of it is done by the app.
   await page.getByRole('button', { name: 'Account', exact: true }).click();
@@ -157,7 +111,7 @@ try {
   await page.waitForTimeout(300);
   assert.equal(page.url(), home, 'the page stays');
   for (const path of ['page', 'drawing']) {
-    await app!.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows()[0]!.loadURL(url), api + path);
+    await driven.app.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows()[0]!.loadURL(url), api + path);
     await page.waitForTimeout(300);
     assert.equal(page.url(), api + path);
     assert.notEqual(await page.title(), 'ran');

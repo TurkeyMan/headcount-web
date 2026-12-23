@@ -18,13 +18,14 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
 /**
  * core: the client core's { createSession, SignInFailed }. origin: the server this relay speaks to, and the only one. fetch: the network. vault: where a remembered sign-in is
  * kept, { available, getItem, setItem, removeItem }; one that is not available remembers nothing. newId gives a unique id.
+ * ended({ byPerson }) is told when the sign-in ends: by the person signing out, or because the server refused it.
  * Gives { answer(request), close() }, where `request` is a Request whose path is asked of the server. Closing ends what
  * is under way, signs out, and asks, keeps and answers nothing after.
  */
-export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId }) {
+export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId, ended = () => {} }) {
   const held = new Map(), turns = new Map(), signingIn = new Set(), closed = new AbortController();
   /** In use, then parting from the server once nothing else is under way, then over. */
-  let stage = 'open';
+  let stage = 'open', leaving = false;
   const memory = { getItem: key => held.get(key) ?? null, setItem: (key, value) => { held.set(key, value); }, removeItem: key => { held.delete(key); } };
   const untilOver = store => ({ getItem: key => store.getItem(key), removeItem: key => store.removeItem(key), setItem(key, value) { if (stage === 'over') throw new Error('No longer in use'); store.setItem(key, value); } });
   // The app is one process, so taking turns in it is enough to renew a sign-in from one place at a time.
@@ -36,7 +37,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     const signal = AbortSignal.any([stage === 'parting' ? AbortSignal.timeout(PARTING) : closed.signal, ...(init.signal ? [init.signal] : [])]);
     return fetch(url, { ...init, signal, redirect: 'error', credentials: 'omit' });
   };
-  const session = createSession({ fetch: network, origin, mode: 'token', newId, lock: vault.available ? lock : undefined, stores: { session: untilOver(memory), remembered: untilOver(vault) } });
+  const session = createSession({ fetch: network, origin, mode: 'token', newId, onSignedOut: () => ended({ byPerson: leaving || stage !== 'open' }), lock: vault.available ? lock : undefined, stores: { session: untilOver(memory), remembered: untilOver(vault) } });
 
   async function signIn(request) {
     const { login, password, remember } = await request.json();
@@ -56,7 +57,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     const { pathname, search } = new URL(request.url), post = request.method === 'POST';
     if (pathname === '/api/auth/status') { const status = await session.status(); return json({ ...status, remember_allowed: Boolean(status.remember_allowed && session.canRemember) }); }
     if (pathname === '/api/auth/login' && post) return signIn(request);
-    if (pathname === '/api/auth/logout' && post) { await session.signOut(); return json({ ok: true }); }
+    if (pathname === '/api/auth/logout' && post) { leaving = true; try { await session.signOut(); } finally { leaving = false; } return json({ ok: true }); }
     // Renewing is done here when it is due; a page that asked for it would be handed a credential.
     if (pathname === '/api/auth/login' || pathname === '/api/auth/logout' || pathname === '/api/auth/refresh') return json({ error: 'Not asked from here' }, 404);
     const headers = Object.fromEntries(ASKED.filter(name => request.headers.has(name)).map(name => [name, request.headers.get(name)]));

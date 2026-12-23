@@ -1,4 +1,7 @@
 /* The frame: rail, navigator, workspace. */
+/* A window torn off from the main one: its workspace and nothing else. */
+.shell.alone { grid-template-columns: minmax(0, 1fr); }
+.shell.alone > .rail, .shell.alone > .navigator { display: none; }
 .shell { display: grid; grid-template-columns: var(--rail) var(--navigator) minmax(0, 1fr); height: 100%; }
 
 /* Rail: the modes of the navigator, and the way to settings. */

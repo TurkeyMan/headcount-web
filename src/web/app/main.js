@@ -15,6 +15,8 @@ const app = document.getElementById('app');
 // the page it is as if that server hosted it; the page only says which server to use.
 const desktop = globalThis.headcountDesktop ?? null;
 const server = desktop ? await desktop.server() : null;
+/** A window torn off from the main one. It opens the company of the window it came from, and has no sign-in of its own to ask for. */
+const secondary = Boolean(server?.window.secondary);
 /** The server a session is with, as a person would name it. */
 const nameOf = session => session.origin || server?.address || location.origin;
 const SERVE_KEY = 'headcount:serve', COMPANY_KEY = 'headcount:company';
@@ -64,7 +66,7 @@ async function connect(origin) {
   try { status = await session.status(); }
   catch {
     if (desktop) return show(...heading('Could not reach the server', `${server.address} does not answer. It may not be running.`),
-      el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), elsewhere());
+      el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), secondary ? null : elsewhere());
     return askForServe(`Could not reach a Headcount Serve at ${origin}. Check the address, and that the Serve allows this page's address (${location.origin}) in its allowed origins.`, origin);
   }
   if (origin) remembered.set(SERVE_KEY, origin);
@@ -110,7 +112,7 @@ function signIn(session, rememberAllowed, message = '') {
 /** Signed in: choose a company and open it. */
 async function enter(session, user) {
   const { companies } = await loadCompanyRegistry({ fetch: session.fetch, headers: userHeaders(user) });
-  const last = remembered.get(COMPANY_KEY);
+  const last = secondary ? server.window.company : remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
   if (companies.length === 0 || company) return open(session, companies, company);
   show(...heading('Choose a company'), el('div', { class: 'card' },
@@ -123,24 +125,27 @@ const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick
 /** Opens a company in the workspace. The pages before it have their own plain styles; the workspace brings its own. */
 async function open(session, companies, company) {
   stopWatching();
-  if (company) remembered.set(COMPANY_KEY, company.id);
+  if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
   const client = await createCompanyClient({ session, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
     onSignedOut: () => { stopWatching(); connect(session.origin); } });
   const live = createLiveCompany({ client, name: company?.name ?? 'Headcount' });
   // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
   const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');
   const memory = {
-    read(key) { try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
-    write(key, value) { client.memory.set(kept(key), JSON.stringify(value)); },
+    read(key) { if (secondary && key === 'layout') return server.window.layout; try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
+    write(key, value) { if (secondary && key === 'layout') return void desktop.keepLayout(value); client.memory.set(kept(key), JSON.stringify(value)); },
   };
   styles(true);
-  const shell = startShell(app, { company: live.company, memory, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
+  const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,
+    close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded };
+  const shell = startShell(app, { company: live.company, memory, windows, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
     'divider',
     { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } },
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
   ] });
+  if (desktop && !secondary) desktop.signedIn(company?.id ?? null);
   const visibility = () => document.hidden ? client.live.pause() : client.live.resume();
   document.addEventListener('visibilitychange', visibility);
   stopWatching = () => { shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };

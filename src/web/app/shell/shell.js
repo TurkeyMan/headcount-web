@@ -20,9 +20,11 @@ import { setTheme } from './theme.js';
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }.
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
+ * windows, in the desktop app only, is what createWorkspace takes, with { carried, close } besides. A window torn off from
+ * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * Gives { stop() }, which ends the app's hold on the page.
  */
-export function startShell(root, { company, memory, account = null, settings = [] }) {
+export function startShell(root, { company, memory, account = null, settings = [], windows = null }) {
   const state = createStore({ mode: 'attention', theme: 'system', ...memory.read('choices') });
   const layout = createStore(L.restoreLayout(memory.read('layout')) ?? L.emptyLayout());
   state.subscribe(now => memory.write('choices', now));
@@ -31,10 +33,10 @@ export function startShell(root, { company, memory, account = null, settings = [
   const rail = el('nav', { class: 'rail', 'aria-label': 'Modes' });
   const navigator = el('aside', { class: 'navigator', 'aria-label': 'Navigator' });
   const main = el('main', { class: 'workspace', 'aria-label': 'Workspace' });
-  const frame = el('div', { class: 'shell' }, rail, navigator, main);
+  const frame = el('div', { class: 'shell' + (windows?.secondary ? ' alone' : '') }, rail, navigator, main);
   fill(root, frame);
 
-  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company) });
+  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), windows });
   const showSettingsOf = handle => showSettings(state, settings, 'people/' + handle, { alone: true });
   frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
   // An agent's menu also changes its model, from wherever the agent is named.
@@ -82,8 +84,17 @@ export function startShell(root, { company, memory, account = null, settings = [
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
   const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state, settings) });
 
+  // A torn-off window is named after what is looked at in it, so the taskbar tells them apart.
+  const named = () => { const view = L.focusedView(layout.get()); document.title = view ? company.describe(L.addressOf(view)).title : company.company.name; };
+  const stopNaming = [];
+  if (windows?.secondary) {
+    if (windows.carried) workspace.land({ carried: windows.carried, landing: windows.landing });
+    named();
+    stopNaming.push(layout.subscribe(now => { if (now.columns.length === 0) windows.close(); else named(); }), company.revision.subscribe(named));
+  }
+
   setTheme(state.get().theme);
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { stopFollowing(); stopKeys(); workspace.stop(); fill(root); } };
+  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of stopNaming) stopOne(); workspace.stop(); fill(root); } };
 }

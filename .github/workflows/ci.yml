@@ -84,7 +84,7 @@ jobs:
         working-directory: .headcount-server
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild electron-winstaller && npm exec -- install-electron
         working-directory: desktop
-      - run: npm test && npm run test:app
+      - run: npm test && npm run test:app && npm run test:windows
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
