@@ -26,6 +26,8 @@ button { font: inherit; border: 1px solid var(--line); background: var(--surface
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
+.card h2 { margin-top: 0; }
+.place { overflow-wrap: anywhere; }
 .bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; justify-content: space-between; }
 .counts { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }
 .counts li { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; min-width: 8rem; }

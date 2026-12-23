@@ -2,10 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
-import { CHOOSER, hostOf, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
+import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
+import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
 import { createVault, readJson, writeWhole } from './vault.js';
 import { createWindows } from './windows.js';
@@ -35,11 +36,18 @@ async function run() {
   // On Windows and Linux the menu bar would offer a browser's commands, such as reloading the page.
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   const choicesFile = join(app.getPath('userData'), 'servers.json');
-  /** current: the server in use, or null until one is chosen. last: the one used before, offered when asking again. */
-  let choices = { current: null, last: null };
+  const program = ownProgram({ packaged: app.isPackaged, resources: process.resourcesPath, given: process.env.HEADCOUNT_OWN_SERVER });
+  const own = program ? createOwnServer({ program }) : null;
+  /**
+   * current: the server in use, or null until one is chosen. last: the one used before, offered when asking again.
+   * folder: where the app's own server is kept, once the person picked one or used it.
+   */
+  let choices = { current: null, last: null, folder: null };
+  /** A server's address as kept, or null where it can no longer be used, so that it is asked for again. */
+  const usable = address => { try { return !address ? null : address === OWN ? own && OWN : serverOrigin(address); } catch { return null; } };
   const kept = readJson(choicesFile);
-  try { if (kept?.current) choices.current = serverOrigin(kept.current); if (kept?.last) choices.last = serverOrigin(kept.last); } catch { /* an address that can no longer be used is asked for again */ }
-  const choose = next => { choices = next; writeWhole(choicesFile, JSON.stringify(choices)); };
+  if (kept) choices = { current: usable(kept.current), last: usable(kept.last), folder: typeof kept.folder === 'string' ? kept.folder : null };
+  const choose = next => { choices = { ...choices, ...next }; writeWhole(choicesFile, JSON.stringify(choices)); };
 
   const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: host => `${SCHEME}://${host}/app/`,
     make(options) {
@@ -51,10 +59,18 @@ async function run() {
   const vault = createVault({ file: join(app.getPath('userData'), 'sign-ins.json'), safeStorage });
   const relayTo = origin => {
     const host = hostOf(origin);
-    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, ended: ({ byPerson }) => windows.signedOut(host, byPerson), fetch: (url, init) => net.fetch(url, init) }) };
+    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, ended: ({ byPerson }) => windows.signedOut(host, byPerson),
+      fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) }) };
   };
   /** The one server pages are served for, { host, origin, relay }, or null while one is being chosen. No other has a way to it. */
   let serving = choices.current ? relayTo(choices.current) : null;
+  /** The folder of the app's own server: the one it has, else one in the person's own folder that nothing else is in. */
+  function ownFolder() {
+    for (const name of choices.folder ? [] : ['Headcount', 'Headcount server']) try { return folderIn(join(app.getPath('home'), name)); } catch { /* something else is there */ }
+    return choices.folder;
+  }
+  // Its page is opened at once, and what it asks waits for the server. Why one did not start is asked for by the page.
+  if (serving?.origin === OWN) own.start(choices.folder, true).catch(() => {});
 
   const files = createFiles(web);
   protocol.handle(SCHEME, async request => {
@@ -78,7 +94,25 @@ async function run() {
     if (!(chooser && host === CHOOSER && !serving) && !(server && serving && host === serving.host)) throw new Error('Not asked by a page that may');
     return act(event, ...given);
   });
-  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin ?? null, last: choices.last, window: windows.about(event.sender) }));
+  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin === OWN ? 'this computer' : serving?.origin ?? null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender),
+    own: own && { folder: ownFolder(), used: serving?.origin === OWN, before: isOwn(ownFolder()), trouble: own.trouble } }));
+  handle('use-own-server', { chooser: true, server: true }, async () => {
+    const again = serving, folder = ownFolder();
+    if (!own || again && again.origin !== OWN) throw new Error('Not asked by a page that may');
+    if (!folder) return { error: 'Choose a folder to keep it in.' };
+    try { await own.start(folder, again !== null); } catch (error) { return { error: error.message }; }
+    if (serving !== again) { if (serving?.origin !== OWN) await own.stop(); return {}; }   // another was asked for meanwhile, and answered first
+    if (again) return {};
+    serving = relayTo(OWN);
+    choose({ current: OWN, last: OWN, folder });
+    windows.show(pageOf(OWN));
+    return {};
+  });
+  handle('choose-folder', { chooser: true }, async event => {
+    const { canceled, filePaths: [picked] } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title: 'Where to keep your company', defaultPath: ownFolder() ?? app.getPath('home'), buttonLabel: 'Keep it here', properties: ['openDirectory', 'createDirectory'] });
+    if (canceled || !picked) return { folder: ownFolder(), before: isOwn(ownFolder()) };
+    try { choose({ folder: folderIn(picked) }); return { folder: choices.folder, before: isOwn(choices.folder) }; } catch (error) { return { error: error.message }; }
+  });
   handle('use-server', { chooser: true }, async (event, address) => {
     let origin;
     try { origin = serverOrigin(address); } catch (error) { return { error: error.message }; }
@@ -98,11 +132,29 @@ async function run() {
     await left.relay.close();
     choose({ current: null, last: left.origin });
     windows.show(pageOf(null));
+    if (left.origin === OWN) await own.stop();
   });
 
   for (const [name, act] of Object.entries({ 'signed-in': windows.signedIn, 'keep-layout': windows.keep, carry: windows.carry, 'carry-back': windows.carryBack,
     drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, given) => act(event.sender, given));
-  app.on('second-instance', () => windows.front());
+  // The app ends once its own server has stopped, which waits for what its agents have in hand. Started again meanwhile,
+  // it opens again after that.
+  let ending = null, again = false;
+  app.on('second-instance', () => { if (ending) again = true; else windows.front(); });
   app.on('before-quit', () => windows.end());
+  app.on('will-quit', event => {
+    if (!own?.running) return;
+    event.preventDefault();
+    if (ending) return;
+    const telling = setTimeout(sayStopping, 600);
+    ending = own.stop().then(() => { clearTimeout(telling); if (again) app.relaunch(); app.quit(); });
+  });
   windows.openMain(pageOf(choices.current));
+}
+
+/** Says why the app is not gone yet. */
+function sayStopping() {
+  const window = new BrowserWindow({ width: 380, height: 150, resizable: false, minimizable: false, maximizable: false, title: 'Headcount', show: false, webPreferences: { sandbox: true, javascript: false } });
+  window.once('ready-to-show', () => window.show());
+  window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>Headcount</title><meta name="color-scheme" content="light dark"><body style="margin:24px;font:14px/1.5 system-ui,sans-serif;user-select:none"><b>Stopping your server…</b><br>Agents at work are brought to a stop, so they can carry on where they were next time.'));
 }

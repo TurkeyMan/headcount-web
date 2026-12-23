@@ -31,10 +31,11 @@ export async function serve(root: string, name: string, ...agents: string[]) {
   return { url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
 }
 
-/** The app on the profile in `folder`. `problems` gathers what goes wrong in any of its pages. */
-export function driveApp(folder: string) {
+/** The app on the profile in `folder`, with `given` in its environment. `problems` gathers what goes wrong in any of its pages. */
+export function driveApp(folder: string, given: Record<string, string> = {}) {
   const env = { ...process.env } as Record<string, string>, problems: string[] = [], own = join(import.meta.dirname, '..');
   for (const name of Object.keys(env)) if (/^(HARNESS|HEADCOUNT|ELECTRON|NODE_OPTIONS)/.test(name)) delete env[name];
+  Object.assign(env, given);
   let app: ElectronApplication | undefined;
   return {
     problems,

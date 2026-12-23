@@ -17,6 +17,9 @@ export function serverOrigin(typed) {
   throw new Error(url.protocol === 'http:' ? 'Use https:// for a server that is not on this computer, so your password is not sent in the open.' : 'Enter an address that starts with https://.');
 }
 
+/** Stands for the server the app runs itself, whose real address is another at each start. No name can ever lead to it. */
+export const OWN = 'http://own-server.invalid';
+
 export const hostOf = origin => 's-' + createHash('sha256').update(origin).digest('hex').slice(0, 24);
 export const pageOf = origin => `${SCHEME}://${origin ? hostOf(origin) : CHOOSER}/app/`;
 /** The host whose page `url` is, or null where it is no page of the app. What a server answered is never one, though it has the same host. */

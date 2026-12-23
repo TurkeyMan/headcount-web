@@ -75,6 +75,7 @@ Both draw from a company of one shape: `app/sample/company.js` describes it, and
 - Each server has page addresses of its own, so what is kept for one is never read for another.
 - A sign-in to be remembered is encrypted with a key the system holds for the person. On Linux that takes a keyring, such as GNOME's; without one nothing is remembered. Any other ends when the app closes.
 - A server on another machine must be reached over HTTPS.
+- The app can run a server itself (`desktop/src/own-server.js`): it is started with the app on a folder the person chose, and stopped with it. The first page offers this where the program of the server was in `desktop/server` when the app was packed. From a checkout, `HEADCOUNT_OWN_SERVER` gives its path instead, also to `npm run test:own`, which tries it all with the real program.
 
 ```sh
 cd desktop
