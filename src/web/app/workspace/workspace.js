@@ -4,7 +4,7 @@ import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { enableDrag } from './drag.js';
-import { openFind } from '../ui/find.js';
+import { findAgain, openFind } from '../ui/find.js';
 
 const MIN_COLUMN_WIDTH = 360;   // a new column is taken only while every column can be this wide
 const EDGE = 0.22;              // the share of a stack, from each side, that means "a new column here"
@@ -127,14 +127,17 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     travel(event.key === 'ArrowLeft' ? -1 : 1);
   }, whileShown);
 
-  // Ctrl+F, or Cmd+F, finds in the view in use, in place of the browser's own search of the whole page. Where something
-  // lies over the workspace, such as the settings, the key is left alone.
+  // Ctrl+F, or Cmd+F, finds in the view in use, and F3 or Ctrl+G goes on to the next match, or with Shift to the one before,
+  // in place of the browser's own search of the whole page. Where something lies over the workspace, such as the
+  // settings, the keys are left alone.
   addEventListener('keydown', event => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'f' || document.querySelector('.overlay')) return;
+    const held = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
+    const again = (key === 'f3' && !held) || (key === 'g' && held);
+    if (!again && !(key === 'f' && held) || event.altKey || document.querySelector('.overlay')) return;
     const stack = event.target.closest?.('.stack') ?? root.querySelector('.stack.focused') ?? root.querySelector('.stack');
     if (!stack?.querySelector('.view-body')) return;
     event.preventDefault();
-    openFind(stack);
+    if (again) findAgain(stack, event.shiftKey ? -1 : 1); else openFind(stack);
   }, whileShown);
 
   /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */
