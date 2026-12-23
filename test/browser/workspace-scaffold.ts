@@ -398,6 +398,19 @@ try {
   assert.equal(await talk.locator('.session-line').evaluate(node => getComputedStyle(node).position), 'sticky');
   assert.ok(Math.abs((await gap())[0]) < 1, 'the heading stands against the top of what scrolls: ' + await gap());
   await shot('27-earlier-session');
+  // Someone at the end is not moved by a redraw that adds nothing, though the wheel stopped a pixel short; what is added is followed.
+  assert.deepEqual(await page.evaluate(async () => {
+    const { keepPlace } = await import(new URL('/app/ui/scroll.js', location.href).href);
+    const box = document.createElement('div'), content = document.createElement('div');
+    box.style.cssText = 'position:fixed;top:0;height:300px;width:200px;overflow:auto'; content.style.height = '900px';
+    box.append(content); document.body.append(box);
+    const place = keepPlace(box), left = () => box.scrollHeight - box.clientHeight - box.scrollTop, settled = () => new Promise(done => setTimeout(done, 60)), seen: number[] = [];
+    place.toEnd(); seen.push(left());
+    box.scrollTop -= 1; await settled(); place.change(() => {}); await settled(); seen.push(left());
+    place.change(() => { content.style.height = '1200px'; }); await settled(); seen.push(left());
+    place.stop(); box.remove();
+    return seen;
+  }), [0, 1, 0]);
   // Going elsewhere and back finds the session still chosen, not the chat.
   await row('Ada').click();
   await page.locator('button[aria-label="Back"]:not([disabled])').first().click();
