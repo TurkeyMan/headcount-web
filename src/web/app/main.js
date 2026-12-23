@@ -11,6 +11,12 @@ import { liveSettings } from './live/settings.js';
 import { startShell } from './shell/shell.js';
 
 const app = document.getElementById('app');
+// Present where the page runs in the desktop app. The app asks the server on the page's behalf and holds the sign-in, so to
+// the page it is as if that server hosted it; the page only says which server to use.
+const desktop = globalThis.headcountDesktop ?? null;
+const server = desktop ? await desktop.server() : null;
+/** The server a session is with, as a person would name it. */
+const nameOf = session => session.origin || server?.address || location.origin;
 const SERVE_KEY = 'headcount:serve', COMPANY_KEY = 'headcount:company';
 const remembered = { get: key => { try { return browser.storage.getItem(key); } catch { return null; } },
   set: (key, value) => { try { if (value) browser.storage.setItem(key, value); else browser.storage.removeItem(key); } catch {} } };
@@ -31,7 +37,7 @@ const heading = (title, detail) => [el('h1', {}, title), detail ? el('p', { clas
 let stopWatching = () => {};
 
 /** Asks which Serve to use. */
-function askForServe(message, address = remembered.get(SERVE_KEY) ?? '') {
+function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
   const input = el('input', { type: 'url', name: 'serve', required: true, autofocus: true, placeholder: 'https://serve.example', value: address, autocomplete: 'url' });
   const error = el('p', { class: 'error', role: 'alert' }, message ?? '');
   const button = el('button', { class: 'primary', type: 'submit' }, 'Connect');
@@ -41,9 +47,14 @@ function askForServe(message, address = remembered.get(SERVE_KEY) ?? '') {
       let origin;
       try { origin = new URL(input.value.trim()).origin; } catch { error.textContent = 'Enter a full address, such as https://serve.example.'; return; }
       button.disabled = true; error.textContent = '';
-      await connect(origin);
+      if (!desktop) return connect(origin);
+      const refused = await desktop.useServer(origin);
+      if (refused.error) { error.textContent = refused.error; button.disabled = false; }
     } }, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
 }
+
+/** Asks for another Serve. The desktop app signs out of this one first and asks on a page of its own. */
+const elsewhere = () => el('p', {}, el('button', { class: 'link', onclick: () => desktop ? desktop.leaveServer() : askForServe() }, 'Use a different Serve'));
 
 /** Connects to a Serve at `origin`; "" is the server this page itself came from. */
 async function connect(origin) {
@@ -52,12 +63,14 @@ async function connect(origin) {
   let status;
   try { status = await session.status(); }
   catch {
+    if (desktop) return show(...heading('Could not reach the server', `${server.address} does not answer. It may not be running.`),
+      el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), elsewhere());
     return askForServe(`Could not reach a Headcount Serve at ${origin}. Check the address, and that the Serve allows this page's address (${location.origin}) in its allowed origins.`, origin);
   }
   if (origin) remembered.set(SERVE_KEY, origin);
   if (!status.bootstrapped) {
-    return show(...heading('This Serve has no users yet', `Open ${origin || location.origin} in a browser once to create its first user, then come back.`),
-      el('p', {}, el('button', { class: 'link', onclick: () => askForServe() }, 'Use a different Serve')));
+    return show(...heading('This Serve has no users yet', `Open ${nameOf(session)} in a browser once to create its first user, then come back.`),
+      elsewhere());
   }
   try { await enter(session, await loadServeUser(session.fetch)); }
   catch (error) {
@@ -72,7 +85,7 @@ function signIn(session, rememberAllowed, message = '') {
   const remember = el('input', { type: 'checkbox', name: 'remember' });
   const error = el('p', { class: 'error', role: 'alert' }, message);
   const button = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
-  show(...heading('Sign in to Headcount', session.origin || location.origin),
+  show(...heading('Sign in to Headcount', nameOf(session)),
     el('form', { class: 'card', onsubmit: async event => {
       event.preventDefault();
       button.disabled = true; error.textContent = '';
@@ -91,7 +104,7 @@ function signIn(session, rememberAllowed, message = '') {
       el('label', {}, 'Name', login), el('label', {}, 'Password', password),
       rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
       error, el('div', {}, button)),
-    session.origin ? el('p', {}, el('button', { class: 'link', onclick: () => askForServe() }, 'Use a different Serve')) : null);
+    session.origin || desktop ? elsewhere() : null);
 }
 
 /** Signed in: choose a company and open it. */
@@ -122,10 +135,11 @@ async function open(session, companies, company) {
   };
   styles(true);
   const shell = startShell(app, { company: live.company, memory, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
-    { label: `Signed in as @${live.company.company.me.handle}`, hint: session.origin || location.origin, disabled: true },
+    { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
     'divider',
     { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } },
+    ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
   ] });
   const visibility = () => document.hidden ? client.live.pause() : client.live.resume();
   document.addEventListener('visibilitychange', visibility);
@@ -143,8 +157,10 @@ function styles(workspace) {
 }
 
 // When Serve itself hosts this page, use it without asking. Anywhere else, ask for the Serve's address once.
-const stored = remembered.get(SERVE_KEY);
-if (stored) connect(stored);
+// In the desktop app the page's address already says which server it is for, and the app's first page is for none.
+const stored = desktop ? null : remembered.get(SERVE_KEY);
+if (desktop) { if (server.address) connect(''); else askForServe(); }
+else if (stored) connect(stored);
 else {
   let hostedByServe = false;
   try {

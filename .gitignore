@@ -1,6 +1,8 @@
 # Node and build output
 node_modules/
 dist/
+desktop/out/
+desktop/web/
 *.tsbuildinfo
 
 # npm logs

@@ -1,0 +1,198 @@
+// The relay on its own: what reaches the server, what reaches the page, and what never does.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import * as core from '../../src/web/core/session.js';
+import { hostOf, pageHost, pageOf, serverOrigin } from '../src/addresses.js';
+import { createFiles } from '../src/files.js';
+import { startedByInstaller } from '../src/installer.js';
+import { createRelay } from '../src/relay.js';
+import { createVault } from '../src/vault.js';
+
+const ORIGIN = 'https://serve.example';
+const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+/** A server with one user, that remembers each request asked of it. */
+function setUp({ available = true, grantAfter = 0, answer = () => json({ said: 'hello' }) } = {}) {
+  const asked = [], kept = new Map();
+  let issued = 0;
+  const vault = { available, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: key => { kept.delete(key); } };
+  const fetch = async (url, init = {}) => {
+    asked.push({ url, ...init });
+    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) : null;
+    if (path === '/api/auth/status') return json({ bootstrapped: true, remember_allowed: true });
+    if (path === '/api/auth/login' && grantAfter) await new Promise(resolve => setTimeout(resolve, grantAfter));   // granted whether or not anyone still waits
+    if (path === '/api/auth/login') return body.password !== 'right' ? json({ error: 'Not known' }, 401)
+      : json({ token: 'secret-' + ++issued, expires_at: new Date(Date.now() + 3600e3).toISOString(), ...(body.remember ? { refresh_token: 'refresh-' + issued } : {}) });
+    if (path === '/api/auth/refresh') return json({ token: 'secret-' + ++issued, refresh_token: 'refresh-' + issued, expires_at: new Date(Date.now() + 3600e3).toISOString() });
+    return answer(url, init);
+  };
+  let ids = 0;
+  const make = () => createRelay({ core, origin: ORIGIN, fetch, vault, newId: () => 'id-' + ++ids });
+  const ask = (relay, path, body, headers = {}) => relay.answer(new Request('app://page' + path, body === undefined ? { headers } : { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } }));
+  return { asked, kept, make, ask };
+}
+const said = async response => JSON.stringify([...response.headers]) + await response.text();
+
+test('signing in tells the page only that it worked; the credential goes with what it asks after', async () => {
+  const { asked, make, ask } = setUp(), relay = make();
+  const signedIn = await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.equal(signedIn.status, 200);
+  assert.doesNotMatch(await said(signedIn), /secret|refresh/);
+  const answer = await ask(relay, '/api/state?since=4', undefined, { 'x-headcount-user': '7', authorization: 'Bearer forged', cookie: 'a=b', 'x-other': 'no' });
+  assert.deepEqual(await answer.json(), { said: 'hello' });
+  const last = asked.at(-1);
+  assert.equal(last.url, ORIGIN + '/api/state?since=4');
+  assert.deepEqual(last.headers, { 'x-headcount-user': '7', authorization: 'Bearer secret-1' });
+  assert.ok(asked.every(one => one.redirect === 'error' && one.credentials === 'omit' && one.url.startsWith(ORIGIN + '/')));
+});
+
+test('a wrong password is said as the server said it', async () => {
+  const { make, ask } = setUp();
+  const refused = await ask(make(), '/api/auth/login', { login: 'ada', password: 'wrong' });
+  assert.equal(refused.status, 401);
+  assert.deepEqual(await refused.json(), { error: 'Not known' });
+});
+
+test('a page cannot ask for a credential to be renewed', async () => {
+  const { asked, make, ask } = setUp();
+  assert.equal((await ask(make(), '/api/auth/refresh', { refresh_token: 'x' })).status, 404);
+  assert.equal(asked.length, 0);
+});
+
+test('what the server sets for a browser does not reach the page', async () => {
+  const { make, ask } = setUp({ answer: () => json({}, 200, { 'set-cookie': 'headcount_session=1', 'x-inner': '1', 'retry-after': '3' }) });
+  const answer = await ask(make(), '/api/state');
+  assert.deepEqual([...answer.headers.keys()].sort(), ['content-security-policy', 'content-type', 'retry-after', 'x-content-type-options']);
+});
+
+test('what a server answers can be read and never run', async () => {
+  let type = null;
+  const { make, ask } = setUp({ answer: () => new Response('<script>1</script>', { headers: type ? { 'content-type': type } : {} }) }), relay = make();
+  const told = async given => { type = given; const answer = await ask(relay, '/api/x'); assert.equal(await answer.text(), '<script>1</script>'); assert.match(answer.headers.get('content-security-policy'), /default-src 'none'; sandbox/); return answer.headers.get('content-type'); };
+  for (const active of ['text/html', 'Text/HTML; charset=utf-8', 'application/xhtml+xml', 'text/xml', 'text/javascript', 'application/ecmascript', 'text/css', 'application/wasm']) assert.equal(await told(active), 'text/plain; charset=utf-8', active);
+  for (const data of ['application/json', 'text/event-stream; charset=utf-8', 'image/png', 'image/svg+xml', 'text/plain', 'application/octet-stream']) assert.equal(await told(data), data);
+});
+
+test('a relay that is closed signs out, ends what is under way and answers nothing more', async () => {
+  const { asked, kept, make, ask } = setUp({ answer: (url, init) => url.endsWith('/logout') ? json({}) : new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))) });
+  const relay = make();
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  const waiting = assert.rejects(ask(relay, '/api/slow'));
+  await new Promise(resolve => setImmediate(resolve));
+  await relay.close();
+  await waiting;
+  assert.equal(asked.at(-1).url, ORIGIN + '/api/auth/logout');
+  assert.equal(asked.at(-1).headers.authorization, 'Bearer secret-1');
+  assert.equal(kept.size, 0);
+  await assert.rejects(ask(relay, '/api/state'));
+  // One that was never used since the app started forgets what was remembered all the same.
+  await ask(make(), '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.equal(kept.size, 1);
+  await make().close();
+  assert.equal(kept.size, 0);
+});
+
+test('a sign-in under way when the relay closes leaves nothing behind', async () => {
+  // Its words have not all come yet: it is never asked of the server.
+  const { asked, kept, make } = setUp(), relay = make();
+  let finish;
+  const body = new ReadableStream({ start(controller) { finish = () => { controller.enqueue(new TextEncoder().encode(JSON.stringify({ login: 'ada', password: 'right', remember: true }))); controller.close(); }; } });
+  const late = assert.rejects(relay.answer(new Request('app://page/api/auth/login', { method: 'POST', body, duplex: 'half' })), /No longer in use/);
+  await relay.close();
+  finish();
+  await late;
+  assert.ok(!asked.some(one => one.url.endsWith('/login')));
+  assert.equal(kept.size, 0);
+  // The server grants it while the relay closes: it is signed out of.
+  const second = setUp({ grantAfter: 20 }), other = second.make(), granted = second.ask(other, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await other.close();
+  await granted;
+  assert.deepEqual([second.asked.at(-1).url, second.asked.at(-1).headers.authorization], [ORIGIN + '/api/auth/logout', 'Bearer secret-1']);
+  assert.equal(second.kept.size, 0);
+  const before = second.asked.length;
+  await assert.rejects(second.ask(other, '/api/auth/login', { login: 'ada', password: 'right', remember: true }));
+  assert.equal(second.asked.length, before);
+});
+
+test('a remembered sign-in outlives the app and ends with signing out; an ordinary one does neither', async () => {
+  const { asked, kept, make, ask } = setUp();
+  const first = make();
+  await ask(first, '/api/auth/login', { login: 'ada', password: 'right', remember: false });
+  assert.equal(kept.size, 0, 'an ordinary sign-in is written nowhere');
+  await ask(make(), '/api/state');
+  assert.equal(asked.at(-1).headers.authorization, undefined, 'and a new start does not have it');
+  await ask(first, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.equal(kept.size, 1);
+  const again = make();
+  await ask(again, '/api/state');
+  assert.equal(asked.at(-1).headers.authorization, 'Bearer secret-2');
+  assert.equal((await ask(again, '/api/auth/logout', {})).status, 200);
+  assert.equal(kept.size, 0);
+});
+
+test('without encryption nothing is offered to be remembered, or is', async () => {
+  const { kept, make, ask } = setUp({ available: false }), relay = make();
+  assert.equal((await (await ask(relay, '/api/auth/status')).json()).remember_allowed, false);
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.equal(kept.size, 0);
+});
+
+test('two requests that find the sign-in spent renew it once', async () => {
+  const { asked, make, ask } = setUp({ answer: (url, init) => init.headers.authorization === 'Bearer secret-1' ? json({ error: 'spent' }, 401) : json({ ok: true }) });
+  const relay = make();
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  const answers = await Promise.all([ask(relay, '/api/a'), ask(relay, '/api/b')]);
+  assert.deepEqual(answers.map(one => one.status), [200, 200]);
+  assert.equal(asked.filter(one => one.url.endsWith('/refresh')).length, 1);
+});
+
+test('an address is taken only where a password may be sent to it', () => {
+  assert.equal(serverOrigin(' https://serve.example/some/page '), 'https://serve.example');
+  assert.equal(serverOrigin('http://127.0.0.1:4780/'), 'http://127.0.0.1:4780');
+  for (const bad of ['http://serve.example', 'http://localhost.example', 'ftp://serve.example', 'file:///c:/x', 'serve.example', '']) assert.throws(() => serverOrigin(bad), bad);
+  assert.notEqual(hostOf('https://a.example'), hostOf('https://b.example'));
+  assert.equal(pageHost(pageOf('https://a.example') + '?x#y'), hostOf('https://a.example'));
+  for (const not of ['https://a.example/app/', 'app://headcount/api/page', 'app://headcount/app/main.js', 'app://headcount/app', 'about:blank', undefined]) assert.equal(pageHost(not), null, not);
+});
+
+test('only the interface and its core are given as files', async () => {
+  const files = createFiles(join(import.meta.dirname, '..', '..', 'src', 'web'));
+  const page = await files('/app/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/);
+  assert.equal((await files('/core/session.js')).status, 200);
+  for (const path of ['/index.html', '/app/../index.html', '/app/%2e%2e/index.html', '/app/..%2f..%2f..%2fpackage.json', '/app/%', '/app/none.js', '/app/live']) assert.equal((await files(path)).status, 404, path);
+});
+
+test('the vault writes nothing in the open, and leaves no file behind when it is empty', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'headcount-vault-')), file = join(folder, 'in', 'sign-ins.json');
+  const turned = text => [...text].reverse().join('');
+  const safeStorage = { isEncryptionAvailable: () => true, encryptString: text => Buffer.from(turned(text)), decryptString: bytes => turned(bytes.toString()) };
+  try {
+    const vault = createVault({ file, safeStorage });
+    vault.setItem('one', 'a secret');
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /a secret/);
+    assert.equal(createVault({ file, safeStorage }).getItem('one'), 'a secret');
+    vault.removeItem('one');
+    assert.equal(existsSync(file), false);
+    const plain = createVault({ file, safeStorage: { ...safeStorage, getSelectedStorageBackend: () => 'basic_text' } });
+    assert.equal(plain.available, false);
+    assert.throws(() => plain.setItem('one', 'x'));
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('the installer has its shortcuts made and removed, and the app does not open', () => {
+  const ran = [], run = (program, args) => { ran.push(args); return { on: (name, act) => { if (name === 'close') act(); } }; };
+  let ended = 0;
+  const started = word => startedByInstaller({ platform: 'win32', argv: ['Headcount.exe', word], execPath: 'C:\\apps\\app-1\\Headcount.exe' }, () => { ended += 1; }, run);
+  assert.equal(started('--squirrel-install'), true);
+  assert.equal(started('--squirrel-uninstall'), true);
+  assert.equal(started('--squirrel-obsolete'), true);
+  assert.equal(ended, 3);
+  assert.equal(started('--squirrel-firstrun'), false, 'the first start after installing opens the app');
+  assert.equal(started(undefined), false);
+  assert.deepEqual(ran.map(([one]) => one.split('=')[0]), ['--createShortcut', '--removeShortcut']);
+});

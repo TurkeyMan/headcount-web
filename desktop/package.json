@@ -1,0 +1,28 @@
+{
+  "name": "headcount-desktop",
+  "productName": "Headcount",
+  "version": "0.1.0",
+  "description": "Headcount, as an app on your desktop",
+  "author": "Headcount",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --disable-warning=ExperimentalWarning --test test/relay.test.js",
+    "test:app": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/app.ts",
+    "make": "electron-forge make",
+    "test:installed": "node test/installed.js"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "8.1.2",
+    "@electron-forge/maker-squirrel": "8.1.2",
+    "@electron-forge/plugin-fuses": "8.1.2",
+    "@electron/fuses": "2.1.3",
+    "electron": "45.8.2"
+  }
+}

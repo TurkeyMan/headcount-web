@@ -67,6 +67,26 @@ Both draw from a company of one shape: `app/sample/company.js` describes it, and
 - `app/ui` holds the small parts everything else is made of, and `app/styles/tokens.css` names every colour and size once.
 - `app/sample` is the made-up company and the entry that starts the frame on it; `app/live` is the company read from Serve, and `app/main.js` the entry that signs in and starts the frame on it.
 
+## The desktop app
+
+`desktop/` packs the new interface into an app for Windows. It opens on a page that asks which server to use; signing out and changing server are in the account menu.
+
+- The page runs from the app's own files and asks `/api/...` where it stands. The main process answers by asking the chosen server (`desktop/src/relay.js`) and holds the sign-in, so the page never has a credential. A server needs no entry in `HARNESS_ALLOWED_ORIGINS` for it.
+- Each server has page addresses of its own, so what is kept for one is never read for another.
+- A sign-in to be remembered is encrypted with a key Windows holds for the person. Any other ends when the app closes.
+- A server on another machine must be reached over HTTPS.
+
+```sh
+cd desktop
+npm ci && npx install-electron
+npm start             # run it from the checkout
+npm test              # the relay on its own
+npm run test:app      # the app against throwaway servers; needs the server checkout below
+npm run make          # the installer, in out/make
+```
+
+CI builds the installer for every pull request and attaches it to the run as `Headcount-Setup`. It is not signed, so Windows warns before running it.
+
 ## Local tests
 
 Use Node.js 24. Install dependencies in both the web checkout and a separate Headcount server checkout. CI pins the server revision in `.github/workflows/ci.yml`.
