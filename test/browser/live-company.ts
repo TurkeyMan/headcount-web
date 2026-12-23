@@ -261,7 +261,15 @@ try {
   assert.equal(await decision.getByText('There are two places an error can show.').isVisible(), true);
   assert.equal(await decision.getByRole('button', { name: 'Answer' }).isDisabled(), true, 'nothing to send before a choice is made');
   await decision.getByRole('radio', { name: /In a banner/ }).click();
-  await decision.getByLabel('Note').fill('Banners get missed less.');
+  // What it says may change while a note is typed: the box keeps the words, the focus and the place in them.
+  await decision.getByLabel('Note').click();
+  await page.keyboard.type('Banners less.');
+  for (let n = 0; n < 5; n++) await page.keyboard.press('ArrowLeft');
+  h.db.run("UPDATE requests SET working_on='The sign-in form, second try.'");
+  h.updateTicket(ticket, operator.id, { now: 'Trying again' });
+  await decision.getByText('The sign-in form, second try.').waitFor({ timeout: 15_000 });
+  await page.keyboard.type('get missed ');
+  assert.equal(await decision.getByLabel('Note').inputValue(), 'Banners get missed less.');
   await decision.getByRole('button', { name: 'Answer' }).click();
   await decision.getByText('This has been answered or withdrawn.').waitFor({ timeout: 15_000 });
   assert.equal(await row('Where should errors show?').count(), 0, 'Serve no longer lists it as waiting');

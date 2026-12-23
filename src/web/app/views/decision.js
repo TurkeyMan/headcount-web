@@ -1,6 +1,6 @@
 // A decision or a request for help that someone is waiting on: the question, who asks and why, and the answer.
 // The view follows the company: once answered or withdrawn, it says so.
-import { el, fill } from '../ui/dom.js';
+import { el, fill, keepTyping } from '../ui/dom.js';
 import { ref } from '../ui/parts.js';
 import { inline, prose } from '../ui/prose.js';
 
@@ -8,7 +8,18 @@ export function decisionView({ what, sample, life }) {
   const id = what.decision.id, root = el('article', { class: 'view' });
   const chosen = { choice: null }, note = el('textarea', { rows: '3', 'aria-label': 'Note' }), problem = el('p', { class: 'problem', role: 'alert' });
   const text = words => inline(words, sample.addressOfRef);
+  let drawn = null;
 
+  // The company changes often and the decision seldom, so it is drawn again only when it did, with the reader's place and
+  // what they are typing kept.
+  function follow() {
+    const now = JSON.stringify(sample.decisions.find(one => one.id === id) ?? null);
+    if (now === drawn) return;
+    drawn = now;
+    const scrolled = root.querySelector('.view-body')?.scrollTop ?? 0;
+    keepTyping(root, draw);
+    root.querySelector('.view-body').scrollTop = scrolled;
+  }
   function draw() {
     const decision = sample.decisions.find(one => one.id === id);
     if (!decision) return fill(root, el('header', { class: 'view-head' }, el('div', { class: 'main' }, el('h2', {}, what.decision.question))),
@@ -39,7 +50,7 @@ export function decisionView({ what, sample, life }) {
         decision.whyYours ? el('p', { class: 'quiet' }, el('b', {}, 'Why you: '), text(decision.whyYours)) : null,
         options, note, problem, el('div', {}, answer)));
   }
-  life.follow(sample.revision, draw);
-  draw();
+  life.follow(sample.revision, follow);
+  follow();
   return root;
 }

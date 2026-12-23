@@ -26,6 +26,20 @@ export const PLAIN = { autocomplete: 'off', 'data-form-type': 'other', 'data-lpi
 /** Replaces what an element holds. Children are given as they are to `el`. */
 export const fill = (node, ...children) => node.replaceChildren(...only(children));
 
+/**
+ * Runs act(), which draws `root` again, and leaves a box being typed in as it was. A box that is kept across a drawing
+ * still loses the focus, as it is taken out of the page and put back.
+ */
+export function keepTyping(root, act) {
+  const box = root.contains(document.activeElement) && document.activeElement.matches('input, textarea') ? document.activeElement : null;
+  const { selectionStart, selectionEnd, selectionDirection, scrollTop } = box ?? {};
+  act();
+  if (!box?.isConnected || document.activeElement === box) return;
+  box.focus({ preventScroll: true });
+  if (selectionStart != null) box.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  box.scrollTop = scrollTop;
+}
+
 /** Calls `handler` for a key chord such as "Control+k" or "Escape"; gives a function that stops listening. */
 export function onKey(target, chords, { capture = false } = {}) {
   const listener = event => {
