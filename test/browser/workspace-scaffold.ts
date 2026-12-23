@@ -403,8 +403,62 @@ try {
   await page.locator('button[aria-label="Back"]:not([disabled])').first().click();
   await talk.locator('.session-line').waitFor();
   assert.equal(await talk.getByRole('button', { name: 'Session', exact: true }).getAttribute('aria-pressed'), 'true');
+  await talk.locator('.session details.steps:not([open])').first().waitFor();
+  // Ctrl+F finds in the view in use: what matches is counted and marked, also inside a fold that was never opened,
+  // and going to one opens the fold that holds it.
+  const marked = (name: string) => page.evaluate(which => (CSS as any).highlights.get(which)?.size ?? 0, name);
+  const holderOpen = () => page.evaluate(() => { const [range] = (CSS as any).highlights.get('find-current') ?? []; return !!range && !range.startContainer.parentElement.closest('details:not([open])'); });
+  await talk.locator('.session .said').last().click();
+  await page.keyboard.press('Control+f');
+  const find = page.locator('.find-bar');
+  await find.getByLabel('Find in this view').fill('NPM TEST');
+  await find.locator('.find-count', { hasText: /^1 of \d+$/ }).waitFor();
+  assert.equal(await marked('find-current'), 1);
+  assert.equal(await holderOpen(), true);
+  // Going up to a match can read the session before in above it. The reader stays on the words they were on, whatever
+  // number those now have.
+  const standsIn = () => page.evaluate(() => { const [range] = (CSS as any).highlights.get('find-current') ?? []; return range?.startContainer.parentElement?.closest('[data-key]')?.dataset.key ?? null; });
+  const counted = async () => (await find.locator('.find-count').innerText()).split(' of ').map(Number);
+  const stoodIn = await page.evaluate(() => {
+    const field = document.querySelector('.find-bar input') as HTMLInputElement;
+    field.value = 'the'; field.dispatchEvent(new Event('input', { bubbles: true }));
+    const [range] = (CSS as any).highlights.get('find-current');
+    return range.startContainer.parentElement.closest('[data-key]').dataset.key as string;
+  });
+  await page.waitForFunction(() => document.querySelectorAll('.session .session-start').length === 2);
+  await page.waitForFunction(() => { const marks = [...(CSS as any).highlights.get('find')]; return marks.length > 1 && marks.every((range: Range) => range.startContainer.nodeType === 3 && range.startContainer.isConnected) && marks[0].startContainer.parentElement.closest('.session-start, [data-key]').compareDocumentPosition(document.querySelectorAll('.session .session-start')[1]) & Node.DOCUMENT_POSITION_FOLLOWING; });
+  assert.equal(await standsIn(), stoodIn);
+  const [first, all] = await counted();
+  assert.ok(all >= 2, 'a common word is found more than once: ' + all);
+  assert.equal(await marked('find'), all);
+  await page.keyboard.press('Enter');
+  await find.locator('.find-count', { hasText: first + 1 + ' of ' + all }).waitFor();
+  assert.equal(await holderOpen(), true);
+  await page.keyboard.press('Shift+Enter');
+  await find.locator('.find-count', { hasText: first + ' of ' + all }).waitFor();
+  await find.getByLabel('Find in this view').fill('no such words anywhere');
+  await find.locator('.find-count', { hasText: 'None' }).waitFor();
+  assert.equal(await marked('find'), 0);
+  await find.getByLabel('Find in this view').fill('npm test');
+  await find.locator('.find-count', { hasText: /^1 of \d+$/ }).waitFor();
+  await shot('29-find');
+  // Asked for again it is the same bar; Esc puts it away with its marks.
+  await page.keyboard.press('Control+f');
+  assert.equal(await page.locator('.find-bar').count(), 1);
+  await page.keyboard.press('Escape');
+  await find.waitFor({ state: 'detached' });
+  assert.equal(await marked('find'), 0);
   await talk.getByRole('button', { name: 'Chat', exact: true }).click();
-  pass('an earlier session of an agent is read by choosing it');
+  // The same in a chat.
+  await talk.locator('.message').first().waitFor();
+  const word = (await talk.locator('.message .prose').first().innerText()).trim().split(/\s+/)[0];
+  await page.keyboard.press('Control+f');
+  await find.getByLabel('Find in this view').fill(word);
+  await find.locator('.find-count', { hasText: /^1 of \d+$/ }).waitFor();
+  assert.ok(await marked('find') >= 1);
+  await page.keyboard.press('Escape');
+  await find.waitFor({ state: 'detached' });
+  pass('an earlier session of an agent is read by choosing it; words are found in a session and in a chat');
 
   // A link to one post of a chat opens the chat with that post marked.
   await mode('Knowledge');

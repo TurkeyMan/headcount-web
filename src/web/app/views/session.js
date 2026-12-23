@@ -55,22 +55,25 @@ function gathered(entries) {
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
 export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redraw }) {
-  const root = el('div', { class: 'session' }), open = new Set();
+  const root = el('div', { class: 'session', dataset: { findable: '' } }), open = new Set();
+  // While the view is searched every fold is filled, shut or not, so that what is in it can be found.
+  let finding = false;
+  root.addEventListener('finding', event => { finding = !!event.detail; draw(true); });
   let drawn = null;
   const again = () => redraw ? redraw() : draw(true);
   // The sessions before the one read are put above it one at a time, as the reader goes up into them. They have ended,
   // so each is read once: { id, says, session } oldest first.
   let earlier = [], earlierOf = null, fetching = false, unread = null, inView = null;
   const fold = (key, summary, body, kind) => el('details', { class: kind, open: open.has(key) ? '' : null, dataset: { key } },
-    el('summary', {}, summary), open.has(key) ? body() : el('div', { dataset: { later: '' } }));
+    el('summary', {}, summary), open.has(key) || finding ? body() : el('div', { dataset: { later: '' } }));
   const refs = text => linked(text, addressOf, labelOf);
   // Each chat heard from or sent to is a thread. A thread keeps one of a few lanes at the edge, taken as it first
   // appears, and one tone with it; pointing at any of its posts picks out the rest, and a click on its name holds that.
   let lanes = new Map(), held = null;
   const LANES = 4;
-  const threaded = (key, sent, label, body) => {
+  const threaded = (key, sent, label, body, at) => {
     if (!lanes.has(key)) lanes.set(key, lanes.size % LANES);
-    return el('div', { class: (sent ? 'sent' : 'heard') + ' threaded lane-' + lanes.get(key), dataset: { thread: key } }, el('span', { class: 'label' }, label), body);
+    return el('div', { class: (sent ? 'sent' : 'heard') + ' threaded lane-' + lanes.get(key), dataset: at ? { thread: key, key: at } : { thread: key } }, el('span', { class: 'label' }, label), body);
   };
   const chip = (key, says) => el('button', { class: 'thread-chip', type: 'button', title: 'Pick out this thread', dataset: { hold: key } }, says);
   const pick = key => { for (const node of root.querySelectorAll('[data-thread]')) node.classList.toggle('same', key !== null && node.dataset.thread === key); root.classList.toggle('picking', key !== null); };
@@ -88,7 +91,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
     [icon('chats'), el('span', { class: 'way', title: 'Heard from' }, '←'), el('b', {}, refs(item.from)), [item.mention ? 'mentioned it in' : 'in', el('span', { class: 'subject' }, refs(item.chat + ':' + item.post)), item.title ? chip(item.chat, item.title) : chip(item.chat, 'thread'), item.urgent ? el('span', { class: 'urgent' }, 'urgent') : null]],
     [item.before?.length ? fold(`before:${n}:${at}`, `${item.before.length} ${item.before.length === 1 ? 'post' : 'posts'} before it`, () => el('div', { class: 'before' }, item.before.map(line => el('p', {}, refs(line)))), 'told-fold') : null,
       // What someone of another company wrote names their people and tickets, not ours, so it is left as written.
-      el('div', { class: 'prose' }, item.from.includes(':') ? prose(item.text, null) : prose(item.text, addressOf, labelOf))]);
+      el('div', { class: 'prose' }, item.from.includes(':') ? prose(item.text, null) : prose(item.text, addressOf, labelOf))], `heard:${n}:${at}`);
   /**
    * What the agent was told, where the company wrote it: posts heard and words typed stand in the session, and every
    * other notice is a row of one folded list, each with its first line and the rest behind it.
@@ -196,7 +199,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
       const underWay = entry => entry.live && !liveSaid && (liveSaid = true) ? el('p', { class: 'under-way' }, 'This turn is under way.',
         session.underWay?.omitted ? el('span', { class: 'faint' }, `${session.underWay.omitted} earlier ${session.underWay.omitted === 1 ? 'entry' : 'entries'} of it not shown`) : null) : null;
       return [
-        session.total > session.entries.length ? el('p', { class: 'faint' }, `The last ${session.entries.filter(entry => !entry.live).length} of ${session.total} entries.`) : null,
+        session.total > session.entries.length ? el('p', { class: 'faint', dataset: { key: 'last:' + session.id } }, `The last ${session.entries.filter(entry => !entry.live).length} of ${session.total} entries.`) : null,
         // Some programs hand a turn over only once it ends, so a session in its first turn has nothing to show yet.
         session.entries.length === 0 ? el('p', { class: 'quiet' }, session.status === 'working' ? 'It is working on its first turn. With some programs, what a turn did shows here only once the turn ends.' : 'Nothing is recorded for this session yet.') : null,
         gathered(session.entries).map(entry => {
@@ -210,7 +213,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
           }
           if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
             [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],
-            el('div', { class: 'prose' }, prose(entry.is.text, addressOf, labelOf)))];
+            el('div', { class: 'prose' }, prose(entry.is.text, addressOf, labelOf)), 'sent:' + entry.n)];
           if (entry.kind === 'step' && entry.is.kind === 'status') return [first, el('div', { class: 'status-note', dataset: { key: 'status:' + entry.n } },
             icon('gauge'), el('span', {}, refs(entry.is.text)), entry.is.why ? el('span', { class: 'subject' }, refs(entry.is.why)) : null)];
           if (entry.kind === 'step') return [first, el('div', { class: 'rested', dataset: { key: 'rest:' + entry.n } },
