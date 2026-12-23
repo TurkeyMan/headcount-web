@@ -31,7 +31,7 @@ function el(tag, attrs = {}, ...children) {
   node.append(...children.flat().filter(child => child != null && child !== false));
   return node;
 }
-const show = (...nodes) => { app.replaceChildren(...nodes); app.querySelector('[autofocus]')?.focus(); };
+const show = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); app.querySelector('[autofocus]')?.focus(); };
 const heading = (title, detail) => [el('h1', {}, title), detail ? el('p', { class: 'quiet' }, detail) : null];
 
 let stopWatching = () => {};
