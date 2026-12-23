@@ -1,0 +1,66 @@
+// What the tests of the app share: throwaway servers on this machine, and the app started on a profile of its own.
+import { readdirSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { _electron, type ElectronApplication, type Page } from 'playwright';
+import { CompanyContext } from '#headcount/company.ts';
+import { registerCompany } from '#headcount/company-registration.ts';
+import { DB } from '#headcount/db.ts';
+import { Harness } from '#headcount/harness.ts';
+import { openWebCompanies } from '#headcount/web-companies.ts';
+import { startWeb } from '#headcount/web.ts';
+import { seedFixtureLogin } from '../../test/fixtures/auth-client.ts';
+
+// The servers allow no other origin, as a server is by default.
+delete process.env.HARNESS_ALLOWED_ORIGINS;
+export type Account = { login: string; password: string };
+
+/** A server with one company of its own, holding the agents named. */
+export async function serve(root: string, name: string, ...agents: string[]) {
+  const h = new Harness(new DB(new CompanyContext(join(root, name), name)));
+  h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
+  h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
+  const operator = h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
+  for (const agent of agents) h.hire({ handle: agent.toLowerCase(), name: agent, kind: 'agent', position: 'builder' });
+  registerCompany(h.db, { name: name + ' company', owner: operator.handle });
+  const authDb = join(root, name + '-auth.db');
+  let web!: ReturnType<typeof startWeb>;
+  const companies = openWebCompanies(h, operator.handle, undefined);
+  await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
+  const account: Account = await seedFixtureLogin(authDb, [{ company_id: name, staff_id: operator.id }]);
+  return { url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
+}
+
+/** The app on the profile in `folder`. `problems` gathers what goes wrong in any of its pages. */
+export function driveApp(folder: string) {
+  const env = { ...process.env } as Record<string, string>, problems: string[] = [], own = join(import.meta.dirname, '..');
+  for (const name of Object.keys(env)) if (/^(HARNESS|HEADCOUNT|ELECTRON|NODE_OPTIONS)/.test(name)) delete env[name];
+  let app: ElectronApplication | undefined;
+  return {
+    problems,
+    get app() { return app!; },
+    async open(): Promise<Page> {
+      app = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: [own, '--user-data-dir=' + folder], cwd: own, env });
+      const watch = (page: Page) => {
+        page.on('pageerror', error => problems.push(String(error)));
+        page.on('console', message => { if (/Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
+      };
+      app.on('window', watch);
+      const page = await app.firstWindow();
+      watch(page);
+      return page;
+    },
+    async close() { await app?.close(); app = undefined; },
+  };
+}
+export async function signIn(page: Page, account: Account, remember: boolean) {
+  await page.getByLabel('Name').fill(account.login);
+  await page.getByLabel('Password').fill(account.password);
+  if (remember) await page.getByLabel('Remember me on this device').check();
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+export async function team(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  await page.locator('.navigator .row', { hasText: name }).first().waitFor();
+}
+export const written = (folder: string): string[] => readdirSync(folder).flatMap(name => { const path = join(folder, name); return statSync(path).isDirectory() ? written(path) : [path]; });

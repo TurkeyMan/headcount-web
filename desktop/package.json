@@ -16,7 +16,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/relay.test.js",
     "test:app": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/app.ts",
     "make": "electron-forge make",
-    "test:installed": "node test/installed.js"
+    "test:installed": "node test/installed.js",
+    "test:windows": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/windows.ts"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.1.2",

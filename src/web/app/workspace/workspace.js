@@ -3,7 +3,8 @@ import * as L from '../../core/workspace-layout.js';
 import { el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
-import { enableDrag } from './drag.js';
+import { sayRefused } from '../ui/overlay.js';
+import { createMark, enableDrag } from './drag.js';
 import { findAgain, openFind } from '../ui/find.js';
 
 const MIN_COLUMN_WIDTH = 360;   // a new column is taken only while every column can be this wide
@@ -12,9 +13,12 @@ const HALF = 0.28;              // the share of a stack, from top and bottom, th
 
 /**
  * layout: a store holding the layout. describe(address) says what an address is.
- * renderView(address) gives the element that shows it. Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
+ * renderView(address) gives the element that shows it. The element of a view may hold what was typed and not yet sent: it is
+ * asked for with a 'packing' event, whose detail it adds to, and given to the view that takes its place with 'unpacking'.
+ * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
+ * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
-export function createWorkspace({ root, layout, describe, renderView }) {
+export function createWorkspace({ root, layout, describe, renderView, windows = null }) {
   const change = fn => layout.set(fn);
   const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
   const open = address => change(l => L.open(l, address));
@@ -152,6 +156,9 @@ export function createWorkspace({ root, layout, describe, renderView }) {
       to('Move to the column on the right', { stack: neighbour(1) }),
       to('Move to the column on the left', { stack: neighbour(-1) }),
       otherRow ? to('Move to the other row', { stack: otherRow.id }) : to('Split off below', { split: found.stack.id, half: 'bottom' }),
+      ...(windows ? ['divider',
+        { label: 'Move to a window of its own', disabled: windows.secondary && current.columns.length === 1 && current.columns[0].stacks.length === 1 && found.stack.views.length === 1, run: () => sendAway(L.addressOf(found.view), windows.openWindow) },
+        ...(windows.secondary ? [{ label: 'Move to the main window', run: () => sendAway(L.addressOf(found.view), windows.toMain) }] : [])] : []),
       'divider',
       { label: 'Close', run: () => change(l => L.close(l, viewId)) },
       { label: 'Close the other tabs', disabled: found.stack.views.length < 2,
@@ -162,6 +169,7 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     { label: 'Open', run: () => open(address) },
     { label: 'Open beside', hint: 'Ctrl+click', run: () => openBeside(address) },
     { label: 'Open in a new tab', run: () => openInTab(address) },
+    ...(windows ? [{ label: 'Open in a new window', run: async () => { const { title } = describe(address); if (!await windows.openWindow({ address, title })) sayRefused(`${title} was not opened`, 'The new window did not start.'); } }] : []),
   ];
 
   // Resizing: drag the gap between two columns, or between the two rows of a column.
@@ -236,7 +244,53 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     if (onTab) { const view = L.findView(layout.get(), onTab.dataset.view)?.view; return view ? { address: L.addressOf(view), title: describe(L.addressOf(view)).title } : null; }
     return named ? { address: named.dataset.address, title: describe(named.dataset.address).title } : null;
   };
-  enableDrag(document.body, { sourceOf, targetAt, drop: (source, target) => change(l => L.openAt(l, source.address, target)) });
+  // A view that goes to another window goes whole: where it has been, and what was typed in it and not sent.
+  const packed = address => {
+    const view = L.viewAt(layout.get(), address), carried = { address, title: describe(address).title };
+    if (!view) return carried;
+    const typed = {};
+    elementFor(view).dispatchEvent(new CustomEvent('packing', { detail: typed }));
+    return { ...carried, trail: view.trail, at: view.at, typed };
+  };
+  /** Gives a view to another window by `way`, and closes it here once it has a place there. What was not open here is only opened there. */
+  const leaving = new Set();
+  async function sendAway(address, way) {
+    if (leaving.has(address)) return;
+    leaving.add(address);
+    const view = L.viewAt(layout.get(), address), element = view && elementFor(view), carried = packed(address);
+    if (element) element.inert = true;   // what was typed from here on would not go along
+    const got = await way(carried).catch(() => false);
+    leaving.delete(address);
+    if (element) element.inert = false;
+    if (!got) return sayRefused(`${carried.title} was not moved`, 'The other window did not take it in. It is still here as it was.');
+    const left = L.viewAt(layout.get(), address);
+    if (left) change(l => L.close(l, left.id));
+  }
+  /** Takes in a view another window gave, at a point of this one where it can land there, else as a tab of the stack in use. True when it is held here. */
+  function takeIn({ x, y, carried }) {
+    const target = x === undefined ? null : targetAt(x, y, carried)?.target;
+    change(l => {
+      const opened = target ? L.openAt(l, carried.address, target) : L.openInTab(l, carried.address), view = L.viewAt(opened, carried.address);
+      return view && carried.trail ? L.withTrail(opened, view.id, carried.trail, carried.at) : opened;
+    });
+    const view = L.viewAt(layout.get(), carried.address);
+    if (view && carried.typed) elementFor(view).dispatchEvent(new CustomEvent('unpacking', { detail: carried.typed }));
+    return Boolean(view);
+  }
+  /** Takes in what another window gave as `landing`, unless that window has been told meanwhile that it stays there. */
+  async function land({ landing, ...landed }) {
+    if (!await windows.taking(landing)) return;
+    let got = false;
+    try { got = takeIn(landed); } finally { windows.received(landing, got); }
+  }
+  enableDrag(document.body, { sourceOf, targetAt, drop: (source, target) => change(l => L.openAt(l, source.address, target)),
+    outside: windows && { over: source => windows.carry(source), back: () => windows.carryBack(), drop: source => sendAway(source.address, windows.drop) } });
+  let over = null;
+  const noLonger = () => { over?.remove(); over = null; };
+  const stopWindows = windows ? [
+    windows.onCarriedOver(at => { if (!at) return noLonger(); over ??= createMark(); over.show(targetAt(at.x, at.y, at)); }),
+    windows.onLanded(landed => { noLonger(); land(landed); }),
+  ] : [];
 
   draw(layout.get());
   /** Names the tabs again, in place: what a tab stands for may have been read or renamed since it was drawn. */
@@ -250,6 +304,6 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     }
   };
   /** Ends the workspace: its views stop following what they show, and nothing listens any more. */
-  const stop = () => { stopDrawing(); ending.abort(); for (const element of shown.values()) element.dispatchEvent(new Event('gone')); shown.clear(); };
-  return { open, openBeside, openInTab, menuForAddress, retitle, stop };
+  const stop = () => { stopDrawing(); ending.abort(); noLonger(); for (const stopOne of stopWindows) stopOne(); for (const element of shown.values()) element.dispatchEvent(new Event('gone')); shown.clear(); };
+  return { open, openBeside, openInTab, menuForAddress, land, retitle, stop };
 }
