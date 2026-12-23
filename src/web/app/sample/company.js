@@ -246,6 +246,12 @@ export function join(pool, name) {
   const into = pools.find(one => one.id === pool);
   people.push({ handle, name, role: into.title, pool, kind: 'agent', state: 'idle', reportsTo: into.under, unread: 0, doing: 'Just added', tickets: [], prs: [] });
 }
+/** Pauses an agent, or lets it carry on. One at work shows as pausing until it is stopped, as nothing here ends its turn. */
+export function pause(handle, paused, { now = false } = {}) {
+  const who = people.find(p => p.handle === handle);
+  who.state = !paused ? 'idle' : who.state === 'working' && !now ? 'pausing' : 'paused';
+  revision.set(n => n + 1);
+}
 /** Retires an agent: they leave the team for the list of those who have retired. One with a ticket in hand is refused. */
 export function retire(handle) {
   const at = people.findIndex(p => p.handle === handle), who = people[at];

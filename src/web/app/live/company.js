@@ -238,6 +238,8 @@ export function createLiveCompany({ client, name }) {
       await client.api.staff.hire({ handle, name, kind: 'agent', position: pool });
       await client.watch.state().refresh?.();
     },
+    /** Pauses an agent, or lets it carry on. `now` stops a turn that has not ended by itself. */
+    async pause(handle, paused, { now } = {}) { await client.api.staff.pause(handle, paused, { now }); await client.watch.state().refresh?.(); },
     /** Retires an agent for good. Serve refuses while they have work in hand, and says what. */
     async retire(handle) { await client.api.staff.retire(handle); await client.watch.state().refresh?.(); },
     /** Brings back one who has retired, to their pool, without starting a turn. */
