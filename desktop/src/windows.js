@@ -10,7 +10,7 @@ const inside = (point, box) => point.x >= box.x && point.x < box.x + box.width &
 const escaped = words => words.replace(/[&<>"]/g, sign => `&#${sign.charCodeAt(0)};`);
 
 /**
- * file: where to keep them. make(options): a new window on a page of the app. pageFor(host): the address of its page.
+ * file: where to keep them. make(options, { secondary }): a new window on a page of the app. pageFor(host): the address of its page.
  * Every call from a page is by its web contents. `carried` is what a page says of a view: its address and title, and
  * whatever else the page that takes it needs; only its address and title are looked at here.
  */
@@ -30,7 +30,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
   const saveSoon = () => { if (!ending) saving ??= setTimeout(save, 400); };
 
   function add(options, record) {
-    const window = make({ width: 1440, height: 900, minWidth: LEAST.width, minHeight: LEAST.height, ...options }), key = window.webContents.id;
+    const window = make({ width: 1440, height: 900, minWidth: LEAST.width, minHeight: LEAST.height, ...options }, record), key = window.webContents.id;
     const one = { ...record, window };
     open.set(key, one); recent.unshift(one);
     window.on('focus', () => { recent = [one, ...recent.filter(other => other !== one)]; });
@@ -133,6 +133,14 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
       if (mainAt.maximized) one.window.maximize();
       one.window.loadURL(url);
       one.window.webContents.on('did-navigate', (event, to) => { one.host = new URL(to).hostname; one.company = null; });
+    },
+    isMain: contents => open.get(contents.id)?.secondary === false,
+    /** Brings the main window to the front with a view opened in it. */
+    openInMain(address) {
+      const main = [...open.values()].find(one => !one.secondary);
+      if (!main) return;
+      if (main.window.isMinimized()) main.window.restore();
+      main.window.focus(); send(main, 'open-view', address);
     },
     /** Brings the main window to another page of the app. */
     show(url) { [...open.values()].find(one => !one.secondary)?.window.loadURL(url); },

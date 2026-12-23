@@ -15,12 +15,13 @@ import { showPalette } from './palette.js';
 import { pauseItems } from './pause.js';
 import { showSettings } from './settings.js';
 import { setTheme } from './theme.js';
+import { badgeOf, waitingOn } from './waiting.js';
 
 /**
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }.
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
- * windows, in the desktop app only, is what createWorkspace takes, with { carried, close } besides. A window torn off from
+ * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * Gives { stop() }, which ends the app's hold on the page.
  */
@@ -93,8 +94,20 @@ export function startShell(root, { company, memory, account = null, settings = [
     stopNaming.push(layout.subscribe(now => { if (now.columns.length === 0) windows.close(); else named(); }), company.revision.subscribe(named));
   }
 
+  // The app itself tells the person what waits on them while they look elsewhere, and shows how much on the taskbar.
+  const toldApp = [];
+  if (windows && !windows.secondary) {
+    let told = '';
+    const tell = () => {
+      const items = company.ready ? waitingOn(company) : null, count = company.attention.length, now = JSON.stringify([items, count]);
+      if (now !== told) { told = now; windows.waiting({ items, count, badge: badgeOf(count) }); }
+    };
+    toldApp.push(company.revision.subscribe(tell), windows.onOpenView(workspace.open), () => windows.waiting({ items: null, count: 0 }));
+    tell();
+  }
+
   setTheme(state.get().theme);
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of stopNaming) stopOne(); workspace.stop(); fill(root); } };
+  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); fill(root); } };
 }

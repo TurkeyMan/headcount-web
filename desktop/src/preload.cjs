@@ -34,8 +34,12 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   taking: landing => ipcRenderer.invoke('taking', landing),
   /** This page holds the view it took, or could not take it in. */
   received: (landing, got) => ipcRenderer.invoke('received', { landing, got }),
+  /** What waits on the person: { items: [{ address, title, body }], count, badge }, badge being the count as a picture. items is null until that has been read. */
+  waiting: given => ipcRenderer.invoke('waiting', given),
   closeWindow: () => ipcRenderer.invoke('close-window'),
   /** A view from another window is over this one at { x, y, address, title }, or no longer (null); or has been put down here. */
   onCarriedOver: whenTold('carried-over'),
   onLanded: whenTold('landed'),
+  /** The view at an address is to be opened here, as when its notification was clicked. */
+  onOpenView: whenTold('open-view'),
 });

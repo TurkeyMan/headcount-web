@@ -1,5 +1,5 @@
-// The app as a program among others: its menu under the right mouse button, and its keys.
-// No menu reaches the screen of whoever runs this: each is caught as it shows.
+// The app as a program among others: its menu under the right mouse button, its keys, and what it tells the person while
+// they look elsewhere. Nothing reaches the screen of whoever runs this: menus and notifications are caught as they show.
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,17 +8,25 @@ import { driveApp, serve, signIn, team } from './driver.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-manners-')));
-const server = await serve(root, 'north', 'Ada', 'Bo');
+const server = await serve(root, 'north', 'Ada', 'Bo'), { h } = server;
 const driven = driveApp(join(root, 'profile'));
 const until = async (wanted: () => Promise<unknown>, what: string) => { for (let tries = 0; !await wanted(); tries++) { assert.ok(tries < 200, what); await new Promise(done => setTimeout(done, 100)); } };
 
 try {
   let page = await driven.open();
-  await driven.app.evaluate(({ Menu }) => {
-    const caught = (globalThis as any).caught = { menus: [] as string[][] };
+  await driven.app.evaluate(({ Menu, Notification, BrowserWindow }) => {
+    const caught = (globalThis as any).caught = { menus: [] as string[][], told: [] as any[], badge: '', front: true };
     Menu.prototype.popup = function () { caught.menus.push(this.items.map(one => one.type === 'separator' ? '-' : one.role ?? one.label)); };
+    Notification.isSupported = () => true;   // a machine for tests may have nothing that shows them
+    Notification.prototype.show = function () { caught.told.push(this); };
+    BrowserWindow.prototype.setOverlayIcon = function (picture, words) { caught.badge = (picture && !picture.isEmpty() ? 'shown ' : '') + words; };
+    BrowserWindow.getFocusedWindow = () => caught.front ? BrowserWindow.getAllWindows()[0] : null;
   });
-  const caught = () => driven.app.evaluate(() => (globalThis as any).caught as { menus: string[][] });
+  const caught = () => driven.app.evaluate(() => { const { menus, told, badge } = (globalThis as any).caught; return { menus, badge, told: told.map((one: any) => [one.title, one.body]) }; });
+  const ask = (question: string) => h.askDecision({ by: h.staff('ada').id, to: 'operator', working_on: 'I am setting up the first server for the north company, as you asked.', why_yours: 'It decides what every person has to type, so it is yours to say.', situation: 'There are two ways to go and both of them work. The first is what most servers use, the second is free on this machine.', question, options: ['this', 'that'] });
+  // This waits before the app has read anything, while nobody looks: it is counted and not told.
+  ask('Which port?');
+  await driven.app.evaluate(() => { (globalThis as any).caught.front = false; });
   await page.getByLabel('Serve address').fill(server.url);
   await page.getByRole('button', { name: 'Connect' }).click();
   await signIn(page, server.account, true);
@@ -49,6 +57,23 @@ try {
   await page.keyboard.press('Control+w');
   assert.equal(await page.locator('.shell').count(), 1, 'with nothing open it closes nothing');
   pass('Ctrl+W closes the tab in use, and Ctrl with plus, minus and nought zooms');
+
+  await page.locator('.rail .count', { hasText: '1' }).waitFor();
+  if (process.platform === 'win32') await until(async () => (await caught()).badge === 'shown 1 waiting on you', 'the count is not on the taskbar');
+  assert.deepEqual((await caught()).told, [], 'what was there already was told as news');
+  // What comes while the app is in front is only counted; while it is not, it is told as well.
+  await driven.app.evaluate(() => { (globalThis as any).caught.front = true; });
+  ask('Which name?');
+  await page.locator('.rail .count', { hasText: '2' }).waitFor();
+  assert.deepEqual((await caught()).told, []);
+  await driven.app.evaluate(({ BrowserWindow }) => { (globalThis as any).caught.front = false; BrowserWindow.getAllWindows()[0].minimize(); });
+  ask('Which host?');
+  await until(async () => (await caught()).told.length === 1, 'nothing was told while the window was out of sight');
+  assert.deepEqual((await caught()).told, [['Ada needs a decision', 'Which host?']]);
+  await driven.app.evaluate(() => { (globalThis as any).caught.told[0].emit('click'); });
+  await page.locator('.stack.focused').getByText('Which host?').first().waitFor();
+  assert.equal(await driven.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()), false);
+  pass('what comes to wait while the person looks elsewhere is told once, and opens when clicked');
 
   await driven.close();
   page = await driven.open();
