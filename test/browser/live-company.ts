@@ -611,6 +611,34 @@ try {
   assert.equal(h.staff('hal-nine').kind, 'agent');
   pass('an agent is added to a pool by name');
 
+  // An agent is paused and resumed from the menu of its row. One whose turn is still ending can be stopped at once.
+  const choose = async (name: string, item: string) => { await row(name).click({ button: 'right' }); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+  await choose('Hal Nine', 'Pause Hal Nine');
+  await row('Hal Nine').getByText('Paused', { exact: false }).first().waitFor({ timeout: 15_000 });
+  assert.equal(h.staff('hal-nine').status, 'paused');
+  await choose('Hal Nine', 'Resume Hal Nine');
+  await page.waitForFunction(() => !/paused/i.test(document.querySelector('.navigator .row.person[data-address="chat/@hal-nine"]')!.textContent!), null, { timeout: 15_000 });
+  assert.equal(h.staff('hal-nine').status, 'active');
+  const turning = h.activeSession(ada.id)!, was = turning.status;
+  h.db.run("UPDATE sessions SET status='running' WHERE id=?", turning.id);
+  await choose('Ada', 'Pause Ada');
+  await row('Ada').getByText('Pausing', { exact: false }).first().waitFor({ timeout: 15_000 });
+  await choose('Ada', 'Stop Ada now');
+  await page.waitForFunction(() => !document.querySelector('.menu'));
+  for (let n = 0; n < 50 && !h.db.get<{ pause_now: number }>('SELECT pause_now FROM sessions WHERE id=?', turning.id)!.pause_now; n++) await page.waitForTimeout(100);
+  assert.equal(h.db.get<{ pause_now: number }>('SELECT pause_now FROM sessions WHERE id=?', turning.id)!.pause_now, 1);
+  await choose('Ada', 'Resume Ada');
+  h.db.run('UPDATE sessions SET status=? WHERE id=?', was, turning.id);
+  // What Serve refuses is said.
+  await row('Hal Nine').click({ button: 'right' });
+  h.db.run("UPDATE staff SET status='retired' WHERE handle='hal-nine'");
+  await page.getByRole('menuitem', { name: 'Pause Hal Nine', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'there is nothing to pause' }).waitFor({ timeout: 15_000 });
+  h.db.run("UPDATE staff SET status='active' WHERE handle='hal-nine'");
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await row('Hal Nine').waitFor({ timeout: 15_000 });
+  pass('an agent is paused, stopped at once and resumed from its menu');
+
   // An agent is retired from the menu of its row after asking, then deleted with its records.
   await row('Hal Nine').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Retire Hal Nine…' }).click();

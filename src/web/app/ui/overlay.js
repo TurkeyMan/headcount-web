@@ -23,3 +23,9 @@ export function showOverlay(content, { label }) {
   (content.querySelector('[autofocus]') ?? content.querySelector('button, input'))?.focus();
   return close;
 }
+
+/** Says that something was not done, and why. */
+export function sayRefused(title, why) {
+  const close = showOverlay(el('div', { class: 'import' }, el('header', {}, el('h2', {}, title)), el('p', { class: 'refused', role: 'alert' }, why),
+    el('footer', {}, el('button', { class: 'button primary', type: 'button', autofocus: '', onclick: () => close() }, 'Close'))), { label: title });
+}
