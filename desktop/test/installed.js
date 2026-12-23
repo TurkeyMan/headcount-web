@@ -24,5 +24,6 @@ try {
 } finally {
   child.kill();
   await ended;
-  rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  // Windows can hold a file of the profile for a while after the app has ended, which says nothing of the app.
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (error) { console.log('NOTE left behind: ' + error.message); }
 }
