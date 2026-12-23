@@ -71,6 +71,7 @@ async function connect(origin) {
   }
   if (origin) remembered.set(SERVE_KEY, origin);
   if (!status.bootstrapped) {
+    if (status.setup) return setUp(session, status.remember_allowed && session.canRemember);
     return show(...heading('This Serve has no users yet', `Open ${nameOf(session)} in a browser once to create its first user, then come back.`),
       elsewhere());
   }
@@ -104,6 +105,44 @@ function signIn(session, rememberAllowed, message = '') {
       }
     } },
       el('label', {}, 'Name', login), el('label', {}, 'Password', password),
+      rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
+      error, el('div', {}, button)),
+    session.origin || desktop ? elsewhere() : null);
+}
+
+/** A handle made from a person's name: the first word of it, in the letters a handle can have. */
+const handleFrom = name => (name.trim().split(/\s+/)[0] ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9_-]/g, '').replace(/^[-_]+/, '');
+
+/** Asks for what a new server needs: its company, and the person who runs it. */
+function setUp(session, rememberAllowed) {
+  const company = el('input', { type: 'text', name: 'company', required: true, autofocus: true, maxlength: 200, autocomplete: 'organization' });
+  const username = el('input', { type: 'text', name: 'username', required: true, maxlength: 64, pattern: '[a-z0-9][a-z0-9_\\-]*', title: 'Lowercase letters, digits, - and _', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', oninput: () => { chosen = username.value !== ''; } });
+  const name = el('input', { type: 'text', name: 'name', required: true, maxlength: 100, autocomplete: 'name', oninput: () => { if (!chosen) username.value = handleFrom(name.value); } });
+  const password = el('input', { type: 'password', name: 'password', required: true, minlength: 12, maxlength: 256, autocomplete: 'new-password' });
+  const visible = el('input', { type: 'checkbox', name: 'show', onchange: () => { password.type = visible.checked ? 'text' : 'password'; } });
+  const remember = el('input', { type: 'checkbox', name: 'remember', checked: true });
+  const error = el('p', { class: 'error', role: 'alert' });
+  const button = el('button', { class: 'primary', type: 'submit' }, 'Set up');
+  let chosen = false;   // a username the person typed is theirs, and no longer follows the name
+  show(...heading('Set up Headcount', 'This server is new. Name your company and make your own sign-in; you will be the one who runs it.'),
+    el('form', { class: 'card', onsubmit: async event => {
+      event.preventDefault();
+      button.disabled = true; error.textContent = '';
+      try {
+        await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: rememberAllowed && remember.checked });
+      } catch (failure) {
+        if (failure instanceof SignInFailed && failure.status === 409) return signIn(session, rememberAllowed, 'This server has been set up already. Sign in to it.');
+        button.disabled = false;
+        error.textContent = failure.message || 'Could not set up the server.';
+        return;
+      }
+      // It is done and cannot be done twice. Whatever fails from here on is for the connection to say and try again.
+      await connect(session.origin);
+    } },
+      el('label', {}, 'Company', company), el('label', {}, 'Your name', name),
+      el('label', {}, 'Username', username, el('small', { class: 'quiet' }, 'What you sign in with, and what agents call you.')),
+      el('label', {}, 'Password', password, el('small', { class: 'quiet' }, 'At least 12 characters.')),
+      el('label', { class: 'inline' }, visible, 'Show the password'),
       rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
       error, el('div', {}, button)),
     session.origin || desktop ? elsewhere() : null);

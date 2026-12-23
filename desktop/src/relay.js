@@ -39,10 +39,11 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
   };
   const session = createSession({ fetch: network, origin, mode: 'token', newId, onSignedOut: () => ended({ byPerson: leaving || stage !== 'open' }), lock: vault.available ? lock : undefined, stores: { session: untilOver(memory), remembered: untilOver(vault) } });
 
-  async function signIn(request) {
-    const { login, password, remember } = await request.json();
+  /** Signs in by `way`, the session's signIn or setUp, with what the page asks it with. */
+  async function signIn(request, way) {
+    const { remember, ...asked } = await request.json();
     if (closed.signal.aborted) throw new Error('No longer in use');
-    const signing = session.signIn({ login, password, remember: remember === true });
+    const signing = way({ ...asked, remember: remember === true });
     signingIn.add(signing);
     try { await signing; }
     catch (error) {
@@ -56,10 +57,11 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     if (closed.signal.aborted) throw new Error('No longer in use');
     const { pathname, search } = new URL(request.url), post = request.method === 'POST';
     if (pathname === '/api/auth/status') { const status = await session.status(); return json({ ...status, remember_allowed: Boolean(status.remember_allowed && session.canRemember) }); }
-    if (pathname === '/api/auth/login' && post) return signIn(request);
+    if (pathname === '/api/auth/login' && post) return signIn(request, session.signIn);
+    if (pathname === '/api/auth/setup' && post) return signIn(request, session.setUp);
     if (pathname === '/api/auth/logout' && post) { leaving = true; try { await session.signOut(); } finally { leaving = false; } return json({ ok: true }); }
     // Renewing is done here when it is due; a page that asked for it would be handed a credential.
-    if (pathname === '/api/auth/login' || pathname === '/api/auth/logout' || pathname === '/api/auth/refresh') return json({ error: 'Not asked from here' }, 404);
+    if (['/api/auth/login', '/api/auth/setup', '/api/auth/logout', '/api/auth/refresh'].includes(pathname)) return json({ error: 'Not asked from here' }, 404);
     const headers = Object.fromEntries(ASKED.filter(name => request.headers.has(name)).map(name => [name, request.headers.get(name)]));
     const response = await session.fetch(pathname + search, { method: request.method, headers, signal: request.signal,
       ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.text() }) });
