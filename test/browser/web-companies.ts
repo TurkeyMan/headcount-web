@@ -112,6 +112,7 @@ try {
       const img = page.locator('img.att').first();
       await img.waitFor();
       assert.equal(await img.getAttribute('src'), `/api/company/${id}/attachment/1`);
+      await img.evaluate((node: HTMLImageElement) => node.decode());   // the element is there before its picture is
       assert.ok(await img.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth === 1));
     }
     pass('same local attachment and conversation IDs render from the selected company only');
