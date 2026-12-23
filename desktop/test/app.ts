@@ -51,7 +51,7 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'openWindow', 'received', 'server', 'signedIn', 'taking', 'toMain', 'useServer']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'openWindow', 'received', 'server', 'signedIn', 'taking', 'toMain', 'useOwnServer', 'useServer']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');

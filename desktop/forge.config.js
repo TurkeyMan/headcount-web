@@ -1,4 +1,5 @@
 // How the app is packed and made into an installer.
+import { existsSync } from 'node:fs';
 import { cp, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,9 @@ export default {
     appBundleId: 'com.headcount.desktop',
     asar: true,
     icon: join(here, 'icon'),
-    ignore: [/^\/test($|\/)/, /^\/out($|\/)/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
+    // The program of the server the app can run itself, with the libraries it needs, where it was put here before packing.
+    extraResource: existsSync(join(here, 'server')) ? [join(here, 'server')] : [],
+    ignore: [/^\/test($|\/)/, /^\/out($|\/)/, /^\/server($|\/)/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
   },
   hooks: {
     // The client goes into the app as it stands: the new interface and the core under it.

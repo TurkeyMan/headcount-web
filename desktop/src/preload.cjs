@@ -5,10 +5,17 @@ const { contextBridge, ipcRenderer } = require('electron');
 const whenTold = name => act => { const told = (event, given) => act(given); ipcRenderer.on(name, told); return () => ipcRenderer.off(name, told); };
 
 contextBridge.exposeInMainWorld('headcountDesktop', {
-  /** The server this page stands for, or null on the page that asks for one; the one last used; and which window this is. */
+  /**
+   * The server this page stands for, or null on the page that asks for one; the one last used; which window this is; and
+   * `own`, where the app can run a server itself: { folder, used, before, trouble }.
+   */
   server: () => ipcRenderer.invoke('server'),
   /** Uses the server at `address`: gives { error } in words, or leaves this page for that server's. */
   useServer: address => ipcRenderer.invoke('use-server', String(address)),
+  /** Runs the app's own server and uses it, as useServer does. On its own page, starts it again. */
+  useOwnServer: () => ipcRenderer.invoke('use-own-server'),
+  /** Asks the person for the folder to keep that server in. Gives { folder, before }, or { error } in words. */
+  chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   /** Leaves this server and asks for another. */
   leaveServer: () => ipcRenderer.invoke('leave-server'),
   // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.

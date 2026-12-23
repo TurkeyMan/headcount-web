@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
@@ -20,6 +20,11 @@ try {
   await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor({ timeout: 20_000 });
   assert.equal(page.url(), 'app://headcount/app/');
   console.log('PASS the packed app opens and asks which server to use');
+  // Not started here: it would keep its company in the folder of whoever runs this.
+  if (existsSync(join(dirname(realpathSync(program)), 'resources', 'server'))) {
+    await page.getByRole('heading', { name: 'On this computer' }).waitFor();
+    console.log('PASS it offers to run the server packed with it');
+  }
   await browser.close();
 } finally {
   child.kill();

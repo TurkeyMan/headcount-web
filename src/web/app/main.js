@@ -42,8 +42,10 @@ let stopWatching = () => {};
 function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
   const input = el('input', { type: 'url', name: 'serve', required: true, autofocus: true, placeholder: 'https://serve.example', value: address, autocomplete: 'url' });
   const error = el('p', { class: 'error', role: 'alert' }, message ?? '');
-  const button = el('button', { class: 'primary', type: 'submit' }, 'Connect');
-  show(...heading('Connect to Headcount', 'Enter the address of the Headcount Serve you work with.'),
+  const own = desktop && server.own;
+  const button = el('button', { class: own && !address ? '' : 'primary', type: 'submit' }, 'Connect');
+  show(...heading('Connect to Headcount', own ? 'Your company can live on this computer, or on a server you already have.' : 'Enter the address of the Headcount Serve you work with.'),
+    own ? onThisComputer(own, !address) : null,
     el('form', { class: 'card', onsubmit: async event => {
       event.preventDefault();
       let origin;
@@ -52,7 +54,43 @@ function askForServe(message, address = (desktop ? server.last : remembered.get(
       if (!desktop) return connect(origin);
       const refused = await desktop.useServer(origin);
       if (refused.error) { error.textContent = refused.error; button.disabled = false; }
-    } }, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
+    } }, own ? el('h2', {}, 'On another server') : null, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
+  if (own && !address) app.querySelector('.own button.primary')?.focus();
+}
+
+/** The app's own server, as one to choose. `first`: it is what most people here will want. */
+function onThisComputer(own, first) {
+  const error = el('p', { class: 'error', role: 'alert' }), place = el('span', { class: 'place' }, own.folder ?? '');
+  let { before } = own;   // a company is kept there already
+  const named = () => { button.textContent = before ? 'Open' : 'Start'; };
+  const button = el('button', { class: first ? 'primary' : '', disabled: !own.folder, onclick: async () => {
+    button.disabled = true; button.textContent = 'Starting…'; error.textContent = '';
+    const refused = await desktop.useOwnServer().catch(failure => ({ error: failure.message }));
+    if (refused.error) { error.textContent = 'It did not start: ' + refused.error; button.disabled = false; named(); }
+  } });
+  named();
+  return el('section', { class: 'card own' }, el('h2', {}, 'On this computer'),
+    el('p', {}, 'Headcount runs here while the app is open. Closing the app stops it.'),
+    el('p', { class: 'quiet' }, 'Kept in ', place, ' ', el('button', { class: 'link', onclick: async () => {
+      const picked = await desktop.chooseFolder();
+      error.textContent = picked.error ?? '';
+      if (picked.folder) { place.textContent = picked.folder; before = picked.before; button.disabled = false; named(); }
+    } }, 'Change folder…')),
+    error, el('div', {}, button));
+}
+
+/** The page of the app's own server, which is not running and says why. */
+async function ownStopped() {
+  const { own } = await desktop.server();
+  const error = el('p', { class: 'error', role: 'alert' }, own.trouble ?? '');
+  const button = el('button', { class: 'primary', autofocus: true, onclick: async () => {
+    button.disabled = true; button.textContent = 'Starting…'; error.textContent = '';
+    const refused = await desktop.useOwnServer().catch(failure => ({ error: failure.message }));
+    if (!refused.error) return connect('');
+    error.textContent = refused.error; button.disabled = false; button.textContent = 'Start it again';
+  } }, 'Start it again');
+  show(...heading('Your server is not running', `It keeps your company in ${own.folder}. What it writes as it runs is in server.log there.`),
+    el('div', { class: 'card' }, error, button), secondary ? null : elsewhere());
 }
 
 /** Asks for another Serve. The desktop app signs out of this one first and asks on a page of its own. */
@@ -65,6 +103,7 @@ async function connect(origin) {
   let status;
   try { status = await session.status(); }
   catch {
+    if (desktop && server.own?.used) return ownStopped();
     if (desktop) return show(...heading('Could not reach the server', `${server.address} does not answer. It may not be running.`),
       el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), secondary ? null : elsewhere());
     return askForServe(`Could not reach a Headcount Serve at ${origin}. Check the address, and that the Serve allows this page's address (${location.origin}) in its allowed origins.`, origin);

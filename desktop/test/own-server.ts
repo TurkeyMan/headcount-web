@@ -1,0 +1,97 @@
+// The app running a server of its own: started from its first page, set up, stopped with the app and there again after.
+// Needs the real program of the server, whose path is given in HEADCOUNT_OWN_SERVER.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
+import { driveApp, written } from './driver.ts';
+
+const program = process.env.HEADCOUNT_OWN_SERVER, shots = process.env.SCAFFOLD_SHOTS;
+assert.ok(program && existsSync(program), 'HEADCOUNT_OWN_SERVER must lead to the program of the server');
+const pass = (name: string) => console.log('PASS ' + name);
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-own-app-')));
+const driven = driveApp(join(root, 'profile'), { HEADCOUNT_OWN_SERVER: program });
+const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+const folder = join(root, 'my companies', 'Headcount'), log = () => readFileSync(join(folder, 'server.log'), 'utf8');
+const address = () => /^Headcount is answering at (\S+)/m.exec(log())![1];
+const answers = (url: string) => fetch(url + '/api/auth/status').then(() => true, () => false);
+const until = async (wanted: () => unknown, what: string) => { for (let tries = 0; !await wanted(); tries++) { assert.ok(tries < 200, what); await new Promise(done => setTimeout(done, 50)); } };
+const pickFolder = (path: string | null) => driven.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: !path, filePaths: path ? [path] : [] }); }, path);
+
+try {
+  let page = await driven.open();
+  await page.getByRole('heading', { name: 'On this computer' }).waitFor();
+  mkdirSync(join(root, 'theirs')); writeFileSync(join(root, 'theirs', 'auth.db'), '');
+  await pickFolder(join(root, 'theirs'));
+  await page.getByRole('button', { name: 'Change folder…' }).click();
+  await page.getByRole('alert').getByText('holds the data of another server').waitFor();
+  mkdirSync(join(root, 'my companies')); writeFileSync(join(root, 'my companies', 'letter.txt'), '');
+  await pickFolder(join(root, 'my companies'));
+  await page.getByRole('button', { name: 'Change folder…' }).click();
+  await page.getByText(folder).waitFor();
+  await shot(page, 'o1-choose');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('heading', { name: 'Set up Headcount' }).waitFor();
+  await page.getByLabel('Company').fill('North Works');
+  await page.getByLabel('Your name').fill('Zoë Quill');
+  await page.locator('input[name=password]').fill('long enough for this');
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await page.locator('.company-mark[title="North Works"]').waitFor();
+  await shot(page, 'o2-workspace');
+  const first = address();
+  assert.ok(await answers(first));
+  pass('a server started from the first page is set up, and the workspace opens');
+
+  // Closing the window ends the app, and the server with it, in its own time.
+  const ended = new Promise(done => driven.app.process().once('exit', done));
+  await driven.app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.close(); }).catch(() => {});
+  await ended;
+  assert.equal(await answers(first), false, 'the server is gone when the app is');
+  page = await driven.open();
+  await page.locator('.company-mark[title="North Works"]').waitFor();
+  assert.match(log(), /previous exit: clean/i);
+  pass('closing the app stops the server; opened again, it is there and signed in');
+
+  // The app ends at once, as in a crash: the server stops by itself, and the next start waits for it.
+  const second = address(), crashed = new Promise(done => driven.app.process().once('exit', done));
+  process.kill(await driven.app.evaluate(() => process.pid), 'SIGKILL');   // on Windows the process the driver knows is a shell around it
+  await crashed;
+  // What is left of it holds on to the profile for a moment.
+  await new Promise(done => setTimeout(done, 1500));
+  page = await driven.open();
+  await page.locator('.company-mark[title="North Works"]').waitFor({ timeout: 60_000 });
+  await until(async () => !await answers(second) || second === address(), 'the server of the app that is gone still runs');
+  pass('after a crash there is still only one server');
+
+  // One that cannot start says why on its page, and starts from there once it can.
+  await driven.close();
+  const settings = join(folder, 'headcount-app.conf'), good = readFileSync(settings, 'utf8');
+  writeFileSync(settings, good + 'port = nothing\nmax_agents = none\n');
+  page = await driven.open();
+  await page.getByRole('heading', { name: 'Your server is not running' }).waitFor();
+  await page.getByText(folder).waitFor();
+  await shot(page, 'o3-not-running');
+  assert.notEqual((await page.getByRole('alert').innerText()).trim(), '');
+  await page.getByRole('button', { name: 'Start it again' }).click();
+  await page.getByRole('button', { name: 'Start it again', disabled: false }).waitFor();
+  writeFileSync(settings, good);
+  await page.getByRole('button', { name: 'Start it again' }).click();
+  await page.locator('.company-mark[title="North Works"]').waitFor();
+  pass('a server that does not start says why, and starts once it can');
+
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sign out and change server…' }).click();
+  await page.getByRole('heading', { name: 'On this computer' }).waitFor();
+  const last = address();
+  await until(async () => !await answers(last), 'leaving the server did not stop it');
+  assert.equal(existsSync(join(root, 'profile', 'sign-ins.json')), false);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  pass('leaving it stops it, and it can be opened again');
+  for (const file of written(join(root, 'profile'))) { let text = ''; try { text = readFileSync(file, 'latin1'); } catch { continue; } assert.ok(!text.includes('long enough for this'), 'the password is in ' + file); }
+  assert.deepEqual(driven.problems, []);
+} catch (error) { console.error(error); if (existsSync(join(folder, 'server.log'))) console.error(log()); process.exitCode = 1; } finally {
+  await driven.close();
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+}
