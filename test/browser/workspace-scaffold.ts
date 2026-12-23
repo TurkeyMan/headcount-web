@@ -451,6 +451,14 @@ try {
   assert.equal(await holderOpen(), true);
   await page.keyboard.press('Shift+Enter');
   await find.locator('.find-count', { hasText: first + ' of ' + all }).waitFor();
+  // The browser's keys for the next match go on in the same search, wherever the reader is, and the browser's own stays away.
+  await page.evaluate(() => { (window as any).left = []; addEventListener('keydown', event => { if (!event.defaultPrevented) (window as any).left.push(event.key); }); });
+  await talk.locator('.session .said').last().click();
+  for (const [key, at] of [['F3', first + 1], ['Shift+F3', first], ['Control+g', first + 1], ['Control+Shift+G', first]] as const) {
+    await page.keyboard.press(key);
+    await find.locator('.find-count', { hasText: at + ' of ' + all }).waitFor();
+  }
+  assert.deepEqual(await page.evaluate(() => (window as any).left.filter((key: string) => !['Shift', 'Control'].includes(key))), []);
   await find.getByLabel('Find in this view').fill('no such words anywhere');
   await find.locator('.find-count', { hasText: 'None' }).waitFor();
   assert.equal(await marked('find'), 0);
@@ -463,6 +471,9 @@ try {
   await page.keyboard.press('Escape');
   await find.waitFor({ state: 'detached' });
   assert.equal(await marked('find'), 0);
+  await page.keyboard.press('F3');
+  await find.getByLabel('Find in this view').waitFor();
+  await page.keyboard.press('Escape');
   await talk.getByRole('button', { name: 'Chat', exact: true }).click();
   // The same in a chat.
   await talk.locator('.message').first().waitFor();

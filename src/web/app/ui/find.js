@@ -4,7 +4,7 @@
 import { el, fill } from './dom.js';
 import { icon } from './icons.js';
 
-let shut = null;   // one view is searched at a time
+let shut = null, steps = null;   // one view is searched at a time: how to stop, and how to go on to another match
 
 /** Whether the browser can paint ranges; without it what is found is still counted and gone to. */
 const paints = () => typeof Highlight === 'function' && !!globalThis.CSS?.highlights;
@@ -28,6 +28,9 @@ export function placesOf(scope, words) {
   }
   return found;
 }
+
+/** Goes to the next match, or the one before, in the view being searched. With nothing to look for yet, the bar is opened over `stack`. */
+export function findAgain(stack, by) { if (steps) steps(by); else openFind(stack); }
 
 /**
  * Opens the bar over `stack`, the part of the workspace holding one view, or goes to it if it is open there already.
@@ -95,10 +98,11 @@ export function openFind(stack) {
     unpaint();
     tell(false);
     bar.remove();
-    if (shut === close) shut = null;
+    if (shut === close) shut = steps = null;
     fill(count);
   }
   shut = close;
+  steps = by => { if (field.value) step(by); else field.focus(); };
   field.addEventListener('input', () => { at = 0; stood = null; read(); goTo(at); });
   stack.append(bar);
   tell(true);
