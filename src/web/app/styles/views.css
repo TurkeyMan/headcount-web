@@ -1,7 +1,7 @@
 /* What a view looks like inside: a header that says what is true now, then the body. These are placeholders shaped like the real thing. */
 .view { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
 .view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px var(--pad); border-bottom: 1px solid var(--line); flex: none; }
-.view-head .main { flex: 1 1 220px; min-width: 0; }
+.view-head .main { flex: 1 1 min(340px, 100% - 48px); min-width: 0; }
 .view-head h2 { font-size: var(--text-large); font-weight: 800; line-height: 1.2; }
 .view-head .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; color: var(--ink-2); font-size: var(--text-small); }
 .view-body { flex: 1; padding: var(--pad); }
