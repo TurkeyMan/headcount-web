@@ -2,10 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell } from 'electron';
 import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
+import { giveManners } from './manners.js';
 import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
 import { createVault, readJson, writeWhole } from './vault.js';
@@ -24,6 +25,7 @@ function start() {
   // A page may start itself again and go nowhere else: the app alone moves a window between pages. Nothing opens a page
   // inside another. A web link opens in the browser.
   app.on('web-contents-created', (event, contents) => {
+    giveManners(contents, { Menu, clipboard });
     contents.on('will-attach-webview', attaching => attaching.preventDefault());
     contents.on('will-navigate', leaving => { if (!pageHost(leaving.url) || pageHost(leaving.url) !== pageHost(contents.getURL())) leaving.preventDefault(); });
     contents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });

@@ -144,6 +144,14 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
     if (again) findAgain(stack, event.shiftKey ? -1 : 1); else openFind(stack);
   }, whileShown);
 
+  // Ctrl+W, or Cmd+W, closes the view in use. In a browser the key is the browser's.
+  if (windows) addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== 'w' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    const view = L.focusedView(layout.get());
+    if (view && !document.querySelector('.overlay')) change(l => L.close(l, view.id));
+  }, whileShown);
+
   /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */
   function menuForView(viewId) {
     const current = layout.get(), found = L.findView(current, viewId);

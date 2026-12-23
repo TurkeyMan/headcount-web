@@ -108,7 +108,7 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/on-a-desktop"
           echo "ON_A_DESKTOP=$RUNNER_TEMP/on-a-desktop" >> "$GITHUB_ENV"
-      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows
+      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows && $ON_A_DESKTOP npm run test:manners
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
