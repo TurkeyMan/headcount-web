@@ -1,5 +1,5 @@
 // How the app is packed and made into an installer.
-import { cp, rm } from 'node:fs/promises';
+import { cp, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
@@ -21,8 +21,17 @@ export default {
       await rm(join(here, 'web'), { recursive: true, force: true });
       for (const part of ['app', 'core']) await cp(join(here, '..', 'src', 'web', part), join(here, 'web', part), { recursive: true });
     },
+    // Electron comes with parts the app has no use for: Chromium's own words in some fifty languages, where the app has only
+    // English, and the shader compiler of WebGPU.
+    async packageAfterExtract(config, folder) {
+      const words = join(folder, 'locales');
+      for (const name of await readdir(words)) if (!/^en-(GB|US)\.pak$/.test(name)) await rm(join(words, name));
+      for (const name of ['dxcompiler.dll', 'dxil.dll']) await rm(join(folder, name), { force: true });
+    },
   },
-  makers: [{ name: '@electron-forge/maker-squirrel', platforms: ['win32'], config: { name: 'Headcount', setupExe: 'Headcount-Setup.exe', setupIcon: join(here, 'icon.ico'), noMsi: true } }],
+  makers: [
+    { name: '@electron-forge/maker-squirrel', platforms: ['win32'], config: { name: 'Headcount', setupExe: 'Headcount-Setup.exe', setupIcon: join(here, 'icon.ico'), noMsi: true } },
+  ],
   plugins: [{
     name: '@electron-forge/plugin-fuses',
     config: {
