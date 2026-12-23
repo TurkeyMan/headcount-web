@@ -78,6 +78,7 @@ try {
     assert.equal(cookie.path, '/');
     assert.doesNotMatch(await page.evaluate(() => document.cookie), /headcount_session/);
     assert.equal(await (await context.request.get(web.url + '/assets/external.css')).text(), 'body {}');
+    await page.getByRole('combobox', { name: 'Company', exact: true }).locator('option').first().waitFor({ state: 'attached' });
     assert.deepEqual(await page.getByRole('combobox', { name: 'Company', exact: true }).locator('option').allInnerTexts(), ['Primary fixture']);
     assert.equal((await context.request.get(web.url + '/c/secondary/')).status(), 404);
     await page.getByRole('link', { name: '@operator' }).click();
