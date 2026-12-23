@@ -1,6 +1,6 @@
 // Draws the workspace from its layout and turns what the person does there into changes to the layout.
 import * as L from '../../core/workspace-layout.js';
-import { el, fill } from '../ui/dom.js';
+import { el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { enableDrag } from './drag.js';
@@ -59,12 +59,12 @@ export function createWorkspace({ root, layout, describe, renderView }) {
     // its top. So where each was is put back: at its end if it was there, and otherwise where it stood.
     const scrolled = [...root.querySelectorAll('.scroll')].filter(node => node.scrollTop > 0)
       .map(node => ({ node, top: node.scrollTop, atEnd: node.scrollHeight - node.scrollTop - node.clientHeight < 40 }));
-    fill(root, current.columns.flatMap((column, index) => [
+    keepTyping(root, () => fill(root, current.columns.flatMap((column, index) => [
       index > 0 ? el('div', { class: 'splitter vertical', dataset: { before: String(index) } }) : null,
       el('div', { class: 'column', style: `flex: ${column.size} 1 0`, dataset: { column: column.id } }, column.stacks.flatMap((stack, row) => [
         row > 0 ? el('div', { class: 'splitter horizontal', dataset: { rows: column.id } }) : null,
         stackElement(stack, stack.id === current.focus)])),
-    ]));
+    ])));
     for (const { node, top, atEnd } of scrolled) if (node.isConnected) node.scrollTop = atEnd ? node.scrollHeight : top;
   }
   const emptyState = () => el('div', { class: 'workspace-empty' }, el('h2', {}, 'Nothing open'), el('ul', {},

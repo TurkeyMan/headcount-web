@@ -1,6 +1,6 @@
 // The navigator: what can be opened, one list per mode. Every row names an address and behaves as any link does.
 // Rows are kept short so the lists stay usable when the company is large.
-import { PLAIN, el, fill } from '../ui/dom.js';
+import { PLAIN, el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { avatar, inHand, meter, modelBadge, stateTone } from '../ui/parts.js';
@@ -163,9 +163,8 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
 
   function drawNow() {
     const scrolled = root.querySelector('.navigator-body')?.scrollTop ?? 0, first = sample.attention[0];
-    const typing = root.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null;
     if (!view.adding) view.form = null;
-    fill(root,
+    keepTyping(root, () => fill(root,
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
         el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
       // What waits on the person is in sight from every mode.
@@ -174,9 +173,8 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       el('div', { class: 'navigator-body scroll' }, lists[mode]()),
       // So is how much of each account is used.
       el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
-      sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null);
+      sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null));
     root.querySelector('.navigator-body').scrollTop = scrolled;
-    if (typing?.isConnected) typing.focus();
   }
   return { draw };
 }
