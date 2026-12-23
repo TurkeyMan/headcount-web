@@ -425,6 +425,8 @@ try {
     const [range] = (CSS as any).highlights.get('find-current');
     return range.startContainer.parentElement.closest('[data-key]').dataset.key as string;
   });
+  // Whether the match itself lies near enough to the top to ask for it depends on how it is laid out, so the view is taken there.
+  await talk.locator('.view-body').evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event('scroll')); });
   await page.waitForFunction(() => document.querySelectorAll('.session .session-start').length === 2);
   await page.waitForFunction(() => { const marks = [...(CSS as any).highlights.get('find')]; return marks.length > 1 && marks.every((range: Range) => range.startContainer.nodeType === 3 && range.startContainer.isConnected) && marks[0].startContainer.parentElement.closest('.session-start, [data-key]').compareDocumentPosition(document.querySelectorAll('.session .session-start')[1]) & Node.DOCUMENT_POSITION_FOLLOWING; });
   assert.equal(await standsIn(), stoodIn);
