@@ -243,6 +243,8 @@ export function createLiveCompany({ client, name, files = null }) {
 
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
   const pullOf = id => pulls.get(id) ?? null;
+  /** The outcome of a change to a ticket. Either way the ticket is read again: a change whose answer was lost may have been made. */
+  const thenRead = (id, change) => change.finally(() => { if (id) client.watch.ticket(id).refresh?.(); ticketPage.refresh?.(); });
 
   /** A ticket as Serve gives it, as { ticket, detail } (see sample/ticket-detail.js for the detail). */
   function ticketShape(t) {
@@ -252,12 +254,13 @@ export function createLiveCompany({ client, name, files = null }) {
     return { ticket: ticketFrom(t), detail: {
       priority: t.priority, owner: bare(t.owner), label: t.label, tags: t.tags, parent: seen(t.parent), created: ago(t.created_at), updated: ago(t.updated_at),
       brief: t.brief ? t.brief.split(/\n{2,}/).flatMap(block => block.startsWith('## ') && block.includes('\n') ? [block.slice(0, block.indexOf('\n')), block.slice(block.indexOf('\n') + 1)] : [block]) : [],
-      items: t.items.map(item => ({ kind: item.kind, text: item.text, state: item.state, outcome: item.outcome ?? undefined })),
+      items: t.items.map(item => ({ id: item.id, kind: item.kind, text: item.text, state: item.state, outcome: item.outcome ?? undefined })),
       criteria: review?.criteria.map(criterion => ({ id: criterion.id, text: criterion.text })) ?? [],
       rounds: review ? [{ round: review.round, reviewer: bare(review.reviewer), verdict: review.result ? VERDICT[review.result.verdict] ?? 'pending' : 'pending',
         when: review.submitted_at ? ago(review.submitted_at) : '', note: review.result?.summary ?? 'With the reviewer.',
         findings: (review.result?.findings ?? []).map(finding => ({ text: `${finding.priority} · ${finding.location}: ${finding.change}`, fixed: false })) }] : [],
       prs: t.code_refs.filter(reference => reference.pr_url).map(reference => pullFrom(reference.pr_url.split('/').pop(), reference.pr_url, reference.title)),
+      code: t.code_refs, may: { code: !!t.can_edit_code_refs },
       dependsOn: t.depends_on.map(seen), blocks: [], subs,
       waiting: wait ? { address: addressOfRef(wait.chat ?? wait.ref), text: `@${holder.handle} is waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}${wait.title ? ': ' + wait.title : ''}` } : undefined,
       result: t.result || undefined,
@@ -516,6 +519,23 @@ export function createLiveCompany({ client, name, files = null }) {
         memories: [...person.context.personal.map(memory => ({ scope: 'Personal', from: '@' + bare(handle), key: memory.key, summary: memory.summary })),
           ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: 'Role: ' + position.title, from: position.slug, key: memory.key, summary: memory.summary }))),
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
+    },
+
+    /** Making and changing tickets, for the forms in shell/ticket-forms.js. People go by their handles here, and a status by Serve's word for it. */
+    ticketWork: {
+      projects: async () => (given => given.projects ?? given)(await client.api.projects.list()).map(project => ({ value: project.slug, label: project.name })),
+      async read(id) {
+        const t = await client.api.tickets.get(id);
+        return { title: t.title, now: t.now, status: t.status, assignee: bare(t.assignee), priority: t.priority, project: t.project?.replace(/^P:/, ''), brief: t.brief, result: t.result, label: t.label, kind: t.kind,
+          owner: bare(t.owner), due: t.due_at, tags: t.tags, issue: t.forge_issue?.issue_url, may: { code: !!t.can_edit_code_refs } };
+      },
+      /** Gives the id of the new ticket. */
+      create: async ticket => /^T-\d+/.exec(await thenRead(null, client.api.tickets.create(ticket)))?.[0],
+      change: (id, changes) => thenRead(id, client.api.tickets.update({ ticket: id, ...changes })),
+      addItem: (id, item) => thenRead(id, client.api.tickets.addItem({ on: id, ...item })),
+      setItem: (id, item, changes) => thenRead(id, client.api.tickets.setItem({ item, ...changes })),
+      saveCode: (id, code, fields) => thenRead(id, code ? client.api.tickets.updateCodeRef({ ticket: id, reference: code.id, version: code.version, ...fields }) : client.api.tickets.addCodeRef({ ticket: id, ...fields })),
+      removeCode: (id, code) => thenRead(id, client.api.tickets.removeCodeRef(id, code.id, code.version)),
     },
 
     /**
