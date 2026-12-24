@@ -150,7 +150,7 @@
 .memory-does { display: flex; gap: 12px; margin-top: 6px; }
 .memories { display: grid; justify-items: start; gap: 2px; }
 .memories > .memory { width: 100%; min-width: 0; }
-.memories > .button, .memory-scope ~ .button { margin-top: 8px; }
+.memories > .act, .memory-scope ~ .button { margin-top: 8px; }
 .fold > .prompt-part, .fold > .button, .fold > .memory, .fold > .memory-scope, .fold > .fact-grid, .fold > .quiet { margin-left: 16px; }
 .fold[open] .memory > summary { margin-bottom: 0; font-weight: 400; }
 .messages { display: flex; flex-direction: column; gap: 14px; }

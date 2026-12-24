@@ -8,6 +8,7 @@ import { handleFromName } from '../../core/staff.js';
 import { asks } from './ask.js';
 import { byStrength } from './company.js';
 import { keepMemories, memoryAdder, memoryRow } from '../views/memories.js';
+import { showMemoryImport } from '../shell/memory-import.js';
 import { runningPage } from './running.js';
 import { updatesPage } from './updates.js';
 
@@ -62,8 +63,10 @@ export function liveSettings(client, company, serve = null) {
   // What is remembered by a person, for a role or on a project. A server that keeps some from this person tells nothing of them.
   const memories = {}, kept = keepMemories();
   const readMemories = async from => { kept.read.clear(); memories[from] = await company.memoryWork.list(from).catch(() => null); };
-  const memoriesOf = (from, scope, help) => !memories[from] ? [] : [{ fields: [{ key: 'memories', label: 'Memories', help, kind: 'part', draw: changed => el('div', { class: 'memories' },
-    memories[from].length ? memories[from].map(one => memoryRow(company, { from, scope, key: one.key, summary: one.summary }, kept, changed)) : el('p', { class: 'quiet' }, 'None.'), memoryAdder(company, [{ from, scope }], changed)) }] }];
+  let claudeRead = false;   // whether what Claude Code remembers can be brought in here
+  const memoriesOf = (from, scope, help, title = null) => !memories[from] ? [] : [{ fields: [{ key: 'memories', label: 'Memories', help, kind: 'part', draw: changed => el('div', { class: 'memories' },
+    memories[from].length ? memories[from].map(one => memoryRow(company, { from, scope, key: one.key, summary: one.summary }, kept, changed)) : el('p', { class: 'quiet' }, 'None.'), el('span', { class: 'act' }, memoryAdder(company, [{ from, scope }], changed),
+      title && claudeRead ? el('button', { class: 'button', type: 'button', onclick: event => showMemoryImport(company, { from, title }, { from: event.currentTarget, then: changed }) }, 'Import from Claude Code…') : null)) }] }];
   const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
   let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
   const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
@@ -357,6 +360,8 @@ export function liveSettings(client, company, serve = null) {
           async load() {
             [projects, projectPolicy[slug], projectForge[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')),
               api.forge.prPolicy(slug).catch(() => null), api.forge.project(slug).catch(() => null), readMemories('P:' + slug)]);
+            const { claude } = company.memoryWork;
+            claudeRead = claude.offered && (await claude.accounts().catch(() => [])).length > 0;
           },
           values: () => { const project = projectOf(slug); return { name: project.name, lead: project.lead ?? '', status: project.status, health: project.health, now: project.now ?? '',
             ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}), ...(projectForge[slug] ? { gate: projectForge[slug].ci_gate.enabled } : {}) }; },
@@ -387,7 +392,7 @@ export function liveSettings(client, company, serve = null) {
                   ...linkFields], run: made => linkTo(slug, reachable(slug), made) } },
               { key: 'gate', label: 'A change waits for its checks', help: 'A ticket of this project is not signed off until the checks GitHub runs on its pull request have passed.', kind: 'toggle',
                 source: projectForge[slug].ci_gate.active ? null : 'Checks are not being read at the moment' }] }] : []),
-            ...memoriesOf('P:' + slug, 'Project: ' + projectOf(slug).name, 'Those who work on it see the line of each, and open those they need.')] }) } },
+            ...memoriesOf('P:' + slug, 'Project: ' + projectOf(slug).name, 'Those who work on it see the line of each, and open those they need.', projectOf(slug).name)] }) } },
     { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
       { title: 'Company', about: 'Given to everyone.',
         async load() { [guidance, roles, projects] = await Promise.all([api.guidance.company(), api.roles.list().then(given => listOf(given, 'positions')), api.projects.list().then(given => listOf(given, 'projects'))]);

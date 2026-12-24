@@ -452,13 +452,16 @@ export function createLiveCompany({ client, name, files = null }) {
         return Array.isArray(answer) ? { sessions: answer, refreshing: false, error: null }
           : { sessions: answer.sessions, refreshing: !!answer.refreshing && !answer.refresh_error, error: answer.refresh_error ?? null };
       },
-      async run(role, name, account, session) {
+      /** What Claude Code remembers of the folder of a session: { scope, scopes, rows }, compared with what is in `scope`, or in the first of them. */
+      memories: (role, account, session, scope) => client.api.sessionImport.memories({ account, cwd: session.cwd, position: role, ...(scope ? { scope } : {}) }),
+      /** Gives the handle of the new agent, and why the memories, { scope, keys }, did not come with it if they did not. */
+      async run(role, name, account, session, memories) {
         const handle = handleFromName(name);
         if (!handle) throw new Error('The name needs a letter or a digit to make a handle from.');
         const made = await client.api.sessionImport.run({ position: role, name, handle, account,
-          id: session.id, profile: session.profile, cwd: session.cwd, launch: session.launch });
+          id: session.id, profile: session.profile, cwd: session.cwd, launch: session.launch, ...(memories ? { memories } : {}) });
         await state.refresh?.();
-        return bare(made.worker);
+        return { handle: bare(made.worker), missed: made.memories?.error ?? null };
       },
     },
 
@@ -470,6 +473,14 @@ export function createLiveCompany({ client, name, files = null }) {
       /** was: the `at` it was read with, or null where there is to be none yet. Serve refuses with code 'VERSION_CHANGED' where that is no longer so. */
       save: ({ from, was, ...memory }) => client.api.memory.set({ scope: from, ...memory, expected_updated_at: was ?? '' }),
       delete: (from, key) => client.api.memory.delete(from, key),
+      /** What Claude Code remembers of folders on the server's computer, to be brought into a project. A folder is { folder, path, count }, with a path where the project works in it. */
+      claude: {
+        get offered() { return !!state.value?.can_import_session; },
+        accounts: async () => (await client.api.sessionImport.accounts()).filter(one => one.provider === 'claude'),
+        folders: async (account, from) => (await client.api.claudeMemories.folders(account, from.replace(/^P:/, ''))).folders,
+        preview: async (account, folder, from) => (await client.api.claudeMemories.preview(account, folder, from)).rows,
+        take: (account, folder, from, keys) => client.api.claudeMemories.import(account, folder, from, keys),
+      },
     },
 
     /** Says a chat is open and being read, by its id or "@handle"; gives the function that says it no longer is. */
