@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
-import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverOrigin } from './addresses.js';
+import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { giveManners } from './manners.js';
@@ -134,16 +134,22 @@ async function run() {
     if (canceled || !picked) return { folder: ownFolder(), before: isOwn(ownFolder()) };
     try { choose({ folder: folderIn(picked) }); return { folder: choices.folder, before: isOwn(choices.folder) }; } catch (error) { return { error: error.message }; }
   });
-  handle('use-server', { chooser: true }, async (event, address) => {
+  handle('use-server', { chooser: true }, async (event, address, exact) => {
     let origin;
     try { origin = serverOrigin(address); } catch (error) { return { error: error.message }; }
-    const next = relayTo(origin);
-    const status = await next.relay.answer(new Request(origin + '/api/auth/status')).then(answer => answer.json(), () => null);
+    const ask = async origin => {
+      const next = relayTo(origin);
+      return { next, status: await next.relay.answer(new Request(origin + '/api/auth/status')).then(answer => answer.json(), () => null) };
+    };
+    let { next, status } = await ask(origin);
+    // The web client may be there, which knows where its server is. What says nothing may be either, so an exact address is kept.
+    const named = status?.bootstrapped === undefined || status.silent && !exact ? await serverNamedAt(origin, (url, init) => net.fetch(url, init)) : null;
+    if (named && named !== origin) ({ next, status } = await ask(named));
     if (serving) return {};   // another was asked for meanwhile, and answered first
-    if (typeof status?.bootstrapped !== 'boolean') return { error: `Could not reach a Headcount server at ${origin}. Check the address, and that the server is running.` };
+    if (typeof status?.bootstrapped !== 'boolean') return { error: `Could not reach a Headcount server at ${next.origin}${next.origin === origin ? '' : `, where ${origin} says it is`}. Check the address, and that the server is running.` };
     serving = next;
-    choose({ current: origin, last: origin });
-    windows.show(pageOf(origin));
+    choose({ current: next.origin, last: next.origin });
+    windows.show(pageOf(next.origin));
     return {};
   });
   /** The folders an agent's session works in, asked of the server itself, so that a page cannot name others. */

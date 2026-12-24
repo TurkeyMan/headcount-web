@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as core from '../../src/web/core/session.js';
-import { hostOf, pageHost, pageOf, serverOrigin } from '../src/addresses.js';
+import { hostOf, pageHost, pageOf, serverNamedAt, serverOrigin } from '../src/addresses.js';
 import { createFiles } from '../src/files.js';
 import { startedByInstaller } from '../src/installer.js';
 import { createRelay } from '../src/relay.js';
@@ -227,6 +227,18 @@ test('an address is taken only where a password may be sent to it', () => {
   assert.notEqual(hostOf('https://a.example'), hostOf('https://b.example'));
   assert.equal(pageHost(pageOf('https://a.example') + '?x#y'), hostOf('https://a.example'));
   for (const not of ['https://a.example/app/', 'app://headcount/api/page', 'app://headcount/app/main.js', 'app://headcount/app', 'about:blank', undefined]) assert.equal(pageHost(not), null, not);
+});
+
+test('a web client names its server, and only one that a person could have named there', async () => {
+  const asked = [], says = (body, status) => (url, init) => { asked.push([url, init.redirect, init.credentials]); return Promise.resolve(typeof body === 'string' ? new Response(body, { status }) : json(body, status)); };
+  const named = (address, from = 'https://name.example') => serverNamedAt(from, says({ address }));
+  assert.equal(await named('https://name.example:4780'), 'https://name.example:4780');
+  assert.deepEqual(asked, [['https://name.example/app/server.json', 'error', 'omit']]);
+  assert.equal(await named('http://127.0.0.1:4780', 'http://127.0.0.1:80'), 'http://127.0.0.1:4780');
+  for (const bad of ['http://name.example:4780', 'http://127.0.0.1:4780', 'file:///c:/x', '', undefined]) assert.equal(await named(bad), null, bad);
+  assert.equal(await serverNamedAt('https://name.example', says('<!doctype html>')), null);
+  assert.equal(await serverNamedAt('https://name.example', says({ address: 'https://name.example:4780' }, 404)), null);
+  assert.equal(await serverNamedAt('https://name.example', () => Promise.reject(new Error('net::ERR_FAILED'))), null);
 });
 
 test('only the interface and its core are given as files', async () => {

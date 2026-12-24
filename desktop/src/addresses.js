@@ -17,6 +17,19 @@ export function serverOrigin(typed) {
   throw new Error(url.protocol === 'http:' ? 'Use https:// for a server that is not on this computer, so your password is not sent in the open.' : 'Enter an address that starts with https://.');
 }
 
+/**
+ * The server that the web client at `origin` says is its own, or null where none is said. One name can so stand for both,
+ * though the server is at another port or place. It is believed only where a person could have typed what it says, and
+ * nobody but this computer names a server on this computer. `fetch` is the network.
+ */
+export async function serverNamedAt(origin, fetch) {
+  try {
+    const answer = await fetch(origin + '/app/server.json', { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const named = answer.ok ? serverOrigin((await answer.json()).address) : null;
+    return named?.startsWith('https:') || origin.startsWith('http:') ? named : null;
+  } catch { return null; }
+}
+
 /** Stands for the server the app runs itself, whose real address is another at each start. No name can ever lead to it. */
 export const OWN = 'http://own-server.invalid';
 

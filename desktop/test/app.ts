@@ -134,7 +134,13 @@ try {
     net.fetch = async (url: any, init: any) => {
       const { origin, pathname, search } = new URL(url);
       if (origin === 'https://nowhere.example') throw new Error('net::ERR_NAME_NOT_RESOLVED');
-      if (origin !== 'https://quiet.example') return before.call(net, url, init);
+      // The web client of the same company, at a name of its own. It answers its own files and no more.
+      if (origin === 'https://name.example') return pathname === '/app/server.json' ? new Response('{"address":"https://quiet.example:4780"}') : new Response('Not found', { status: 404 });
+      if (origin === 'https://lost.example') return pathname === '/app/server.json' ? new Response('{"address":"https://nowhere.example"}') : new Response('Not found', { status: 404 });
+      // A server that says nothing, with a file beside it that names another.
+      if (origin === 'https://both.example' && pathname === '/app/server.json') return new Response('{"address":"https://quiet.example:4780"}');
+      if (origin !== 'https://both.example' && !origin.startsWith('https://quiet.example')) return before.call(net, url, init);
+      if (pathname === '/api/auth/login') ((globalThis as any).signIns ??= []).push(origin);
       if ((globalThis as any).offline && pathname.endsWith('/status')) throw new Error('net::ERR_INTERNET_DISCONNECTED');
       if ((globalThis as any).stalled) return new Promise(() => {});
       if (!init.headers?.authorization && !/\/auth\/(login|refresh)$/.test(pathname)) throw new Error('net::ERR_EMPTY_RESPONSE');
@@ -144,8 +150,30 @@ try {
   await page.getByLabel('Serve address').fill('https://nowhere.example');
   await page.getByRole('button', { name: 'Connect' }).click();
   await page.getByRole('alert').filter({ hasText: 'Could not reach a Headcount server at https://nowhere.example' }).waitFor();
-  await page.getByLabel('Serve address').fill('https://quiet.example');
+  await page.getByLabel('Serve address').fill('lost.example');
   await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Could not reach a Headcount server at https://nowhere.example, where https://lost.example says it is' }).waitFor();
+  await page.getByLabel('Serve address').fill('quiet.example');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByText('https://quiet.example', { exact: true }).waitFor();
+  await page.getByText('One on the internet says nothing before you sign in.').waitFor();
+  await page.getByRole('button', { name: 'Use a different Serve' }).click();
+  // An address given in full is the server meant, whatever a file there names. A name alone leads to the one named.
+  for (const [typed, meant] of [['https://both.example', 'https://both.example'], ['both.example:443', 'https://both.example'], ['both.example', 'https://quiet.example:4780']] as const) {
+    await page.getByLabel('Serve address').fill(typed);
+    await page.getByRole('button', { name: 'Connect' }).click();
+    await page.getByText(meant, { exact: true }).waitFor();
+    await signIn(page, north.account, false);
+    await team(page, 'Ada');
+    assert.deepEqual(await driven.app.evaluate(() => (globalThis as any).signIns.splice(0)), [meant], 'the password goes to ' + meant);
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByText('Sign out and change server…').click();
+    await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  }
+  // The name people know may be the web client's, which says where its server is.
+  await page.getByLabel('Serve address').fill('name.example');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByText('https://quiet.example:4780', { exact: true }).waitFor();
   await page.getByText('One on the internet says nothing before you sign in.').waitFor();
   await signIn(page, north.account, true);
   await team(page, 'Ada');
@@ -184,7 +212,7 @@ try {
   await page.getByRole('button', { name: 'Account', exact: true }).click();
   await page.getByText('Sign out and change server…').click();
   await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
-  pass('a server that says nothing before a sign-in is signed in to, a sign-in ended elsewhere is said, and an address with no server at once');
+  pass('a server that says nothing before a sign-in is signed in to, also by the name of its web client; a sign-in ended elsewhere is said, and an address with no server at once');
 
   // What a server answers is never a page of the app: a page cannot go to it, and one shown all the same runs nothing.
   await page.getByLabel('Serve address').fill(`http://127.0.0.1:${(harmful.address() as AddressInfo).port}`);
