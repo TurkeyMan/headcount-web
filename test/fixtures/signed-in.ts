@@ -45,6 +45,8 @@ export async function signedIn(prepare: (h: Harness, me: SignedIn['me']) => void
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
     page.on('pageerror', error => problems.push(String(error)));
     await page.goto(files.origin + '/app/');
+    // A page that does not start says why at once, in place of a wait for what never comes.
+    await page.getByLabel('Serve address').waitFor({ timeout: 15_000 }).catch(error => { throw problems.length ? new Error('The page did not start: ' + problems.join('\n')) : error; });
     await page.getByLabel('Serve address').fill(web!.url);
     await page.getByRole('button', { name: 'Connect' }).click();
     await page.getByLabel('Name').fill(login.login);

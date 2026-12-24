@@ -310,3 +310,12 @@ button.mark:hover { border-color: var(--accent); }
 .prose table { border-collapse: collapse; font-size: var(--text-small); }
 .prose th, .prose td { padding: 3px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .prose th { background: var(--panel); font-weight: 650; }
+
+/* Notices: one under the other, those not read yet in full ink with a mark before them. */
+.notice-list { max-width: 900px; margin: 0; padding: 0; list-style: none; }
+.notice-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.notice-row time { color: var(--ink-3); font-size: var(--text-small); }
+.notice-row p { overflow-wrap: anywhere; white-space: pre-line; }
+.notice-row.unread { color: var(--ink); }
+.notice-row .urgent { color: var(--failed); font-weight: 650; }
+.unread-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }

@@ -79,7 +79,7 @@ export function createLiveCompany({ client, name, files = null }) {
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
   let sessionWatches = 0;
-  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '', full = null;
+  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '', full = null, allRoles = [], unread = null;
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -123,7 +123,8 @@ export function createLiveCompany({ client, name, files = null }) {
   const readRetired = async ({ again = false } = {}) => { away.wanted = true; if (again && !away.reading && away.asOf !== asOf) away.tried = null; await lookForRetired(); };
 
   function readState(s) {
-    me = s.me;
+    me = s.me; unread = s.unread ?? null;
+    allRoles = s.org.map(role => ({ id: role.slug, title: role.title }));
     // A server that runs no agents, or an older one, does not say how many it can run at a time.
     full = s.places?.taken >= s.places?.of ? `${s.places.taken} of ${s.places.of} agents working` : null;
     const active = s.staff.filter(p => p.status !== 'retired');
@@ -191,7 +192,7 @@ export function createLiveCompany({ client, name, files = null }) {
   // A session that was not started from a ticket is on none, so without the second its holder would seem idle.
   const UNDER_WAY = ['in progress', 'review', 'blocked'];
   const hands = () => { for (const p of people) p.tickets = [...new Set([...p.bound, ...tickets.filter(t => t.assignee === p.handle && UNDER_WAY.includes(t.status)).map(t => t.id)])]; };
-  const draw = () => { hands(); const now = JSON.stringify([people, full, retired, retiredCount, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { hands(); const now = JSON.stringify([people, full, allRoles, unread, retired, retiredCount, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. What is there the first time starts as read, and so does an older chat that comes into the list later. A chat
   // made since has a higher number than any known before and starts as unread; that of a decision does not, as the
@@ -306,6 +307,8 @@ export function createLiveCompany({ client, name, files = null }) {
   };
   const chatFacts = conversation => conversation.id ? { about: { title: conversation.title, agenda: conversation.agenda ?? '', tags: conversation.tags ?? [], members: conversation.members.map(bare), concluded: conversation.status === 'concluded', summary: conversation.summary ?? '' } } : {};
   const seenChats = new Map();
+  const NOTICES = 60, MOST_UNREAD = 50;   // as many as Serve gives, and as far as it counts those not read
+  const noticeList = () => client.watch.custom('notices', signal => client.api.attention.inbox({}, signal), 15000);
   const thenReadChat = (id, change) => change.finally(() => { if (id) client.watch.conversation(id).refresh?.(); chatPage.refresh?.(); });
   // The chats that were concluded are read when they are asked for, a page at a time.
   const ended = { rows: [], next: null, more: false, failed: false, read: false };
@@ -325,7 +328,10 @@ export function createLiveCompany({ client, name, files = null }) {
     get retiredFailed() { return trouble.has('retired'); },
     /** The handle of the person with a number, retired or not, or null where neither the state nor the retired read so far has them. */
     handleOf: number => (state.value?.staff.find(one => one.id === number) ?? away.rows.find(one => one.id === number))?.handle ?? null,
-    get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
+    get pools() { return pools; }, get roles() { return allRoles; },
+    /** How many notices the reader has not read, older ones than those listed too, or null where the server does not say. It counts no further than MOST_UNREAD. */
+    get unreadNotices() { return unread; }, NOTICES, MOST_UNREAD,
+    get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
     /** Whether all that can wait on the reader has been read: until then, nothing waiting only means nothing known. */
@@ -545,6 +551,9 @@ export function createLiveCompany({ client, name, files = null }) {
                 ticket: row.ticket, total: record.total, folders, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), underWay: null };
             } });
       },
+      /** What was sent to the reader, newest first: [{ id, text, at, when, read, urgent, announced, afar, chat }]. Reading it marks nothing. */
+      notices: () => shaped(noticeList(), rows => rows.map(one => ({ id: one.id, text: one.body, at: new Date(one.created_at).toLocaleString(), when: ago(one.created_at), read: !!one.read, urgent: !!one.urgent,
+        announced: one.type === 'notice.broadcast', afar: !!one.cross_company, chat: one.origin?.type === 'conversation' ? 'C-' + one.origin.id : null }))),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       /** The turn an agent is in, or null: { key, of, session, turns, stopping }. The key is that turn's alone. */
       turn: handle => shaped(client.watch.staff(handle), person => {
@@ -567,6 +576,10 @@ export function createLiveCompany({ client, name, files = null }) {
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
     },
 
+    /** Marks every notice as read. */
+    readNotices: () => client.api.attention.markInboxRead().finally(() => Promise.all([state.refresh?.(), noticeList().refresh?.()])),
+    /** Tells many at once: { message, recipients, delivery, ticket? }, where a recipient is "@handle", "@[role]" or "#T-1" for those who follow it. */
+    announce: notice => client.api.attention.broadcast(notice),
     /** Chats that were concluded: { rows, more, failed, read }, once read(further) has asked for them. */
     concluded: { get now() { return ended; }, read: readConcluded },
     /** What can be done with a chat besides talking in it. open gives the id of the new one. */
@@ -670,6 +683,7 @@ export function createLiveCompany({ client, name, files = null }) {
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
+      if (kind === 'notices') return { kind: 'notices', icon: 'attention', title: 'Notices' };
       if (kind === 'decision') { const decision = seenDecisions.get(id) ?? { id, question: id }; return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
     },
