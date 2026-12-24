@@ -1,6 +1,8 @@
 // A ticket. What is true now comes first: where it is, what holds it up, and a row of tiles that sum up the rest.
 // Every detail is below in a section that folds, open only where something is still to do. A tile opens its section.
+// Proof of what was run is a section too, each run unfolding to the end of its log.
 // In a wide pane the facts and what the ticket is tied to stand in a column at the side.
+import { showPicture } from '../ui/picture-viewer.js';
 import { showCode, showItem, showItemMenu, showStatuses, showTicket } from '../shell/ticket-forms.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
@@ -14,6 +16,7 @@ const KINDS = [['scope', 'Scope'], ['risk', 'Risks'], ['consideration', 'Conside
 const SHOWN_LOG = 3;   // the lines of the log shown before "show all"
 
 const settled = item => item.state !== 'open';
+const lasted = seconds => seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /** How much of something is done, as a short bar. */
@@ -32,6 +35,22 @@ function itemGroup(title, items, fold, change) {
     el('div', { class: 'group-head' }, el('span', { class: 'group-title' }, title), el('span', { class: 'faint' }, `${closed.length}/${items.length}`), progress(closed.length, items.length)),
     open.length ? el('ul', { class: 'items' }, open.map(item => itemRow(item, change))) : null,
     closed.length ? fold('settled:' + title, open.length ? `${closed.length} settled` : `All ${closed.length} settled`, el('ul', { class: 'items' }, closed.map(item => itemRow(item, change)))) : null);
+}
+
+/** A run kept as proof: what was run and how it ended; the end of its log, all that was kept of it, and its picture, one step away. */
+function runRow(run, proof, fold) {
+  const log = el('pre', { class: 'run-log' }, run.tail || 'It wrote nothing.');
+  const whole = run.cut && proof ? el('button', { class: 'link add', onclick: async () => {
+    whole.disabled = true;
+    try { log.textContent = await proof.log(run.id); whole.remove(); } catch { whole.disabled = false; whole.textContent = 'The log could not be read. Try again'; }
+  } }, 'Show all of the log that was kept') : null;
+  const picture = run.picture && proof ? el('img', { class: 'picture', alt: 'What it looked like', title: 'Click to look closer', role: 'button', tabindex: '0',
+    onclick: () => picture.src && showPicture([{ src: picture.src, name: picture.alt }], 0), onkeydown: event => { if (event.key === 'Enter') picture.click(); } }) : null;
+  if (picture) proof.picture(run.id).then(url => { picture.src = url; }, () => picture.replaceWith(el('span', { class: 'faint' }, 'The picture could not be read')));
+  return el('div', { class: 'run' },
+    fold('run:' + run.id, [el('span', { class: 'pill ' + (run.code ? 'failed' : 'working') }, run.code ? 'exit ' + run.code : 'passed'), el('code', { class: 'truncate', title: run.command }, run.command), el('time', { class: 'faint' }, run.when)],
+      el('p', { class: 'quiet' }, `@${run.by} ran this in ${run.cwd}. It took ${lasted(run.took)}.`), run.note ? el('p', {}, run.note) : null, whole, log, picture),
+    run.proves ? el('div', { class: 'proves quiet' }, 'Shows: ' + run.proves) : null);
 }
 
 /**
@@ -89,11 +108,12 @@ function ticketParts({ ticket, detail }, sample, folded) {
 
   const items = detail.items, openItems = items.filter(item => !settled(item));
   const groups = KINDS.map(([kind, title]) => ({ kind, title, items: items.filter(item => item.kind === kind) })).filter(group => group.items.length);
+  const { runs = [], links = [], folders = [], signedOff } = detail, failing = runs.filter(run => run.code).length;
   const last = detail.rounds.at(-1), unfixed = last?.findings.filter(finding => !finding.fixed).length ?? 0;
   const pulls = detail.prs.map(pullOf).filter(Boolean);
   const holding = detail.dependsOn.filter(id => ticketOf(id)?.status !== 'done');
   const subsDone = detail.subs.filter(id => ticketOf(id)?.status === 'done').length;
-  const tied = detail.dependsOn.length + detail.blocks.length + detail.subs.length + (detail.parent ? 1 : 0);
+  const tied = detail.dependsOn.length + detail.blocks.length + detail.subs.length + links.length + (detail.parent ? 1 : 0) + (detail.from ? 1 : 0);
 
   const tiles = [
     ...groups.filter(group => group.kind !== 'consideration').map(group => {
@@ -121,8 +141,8 @@ function ticketParts({ ticket, detail }, sample, folded) {
         ticket.now ? el('div', { class: 'now-line' }, el('b', {}, 'Now'), text(ticket.now)) : null,
         detail.waiting ? el('div', { class: 'held-line', role: 'link', tabindex: '0', dataset: { address: detail.waiting.address } }, el('b', {}, 'Held up'), detail.waiting.text) : null,
         tiles.some(Boolean) ? el('div', { class: 'tiles' }, tiles) : null,
-        section('brief', 'Brief', detail.brief.find(line => !line.startsWith('## ')) ?? '', ticket.status === 'open',
-          el('div', { class: 'prose' }, prose(detail.brief.join('\n\n'), sample.addressOfRef))),
+        detail.brief.length ? section('brief', 'Brief', detail.brief.find(line => !line.startsWith('## ')) ?? '', ticket.status === 'open',
+          el('div', { class: 'prose' }, prose(detail.brief.join('\n\n'), sample.addressOfRef))) : null,
         items.length || work ? section('items', 'Items', openItems.length ? `${openItems.length} open of ${items.length}` : items.length ? `all ${items.length} settled` : 'none yet', openItems.length > 0,
           groups.map(group => itemGroup(group.title, group.items, fold, changeItem)), work ? add('Add an item', () => showItem(sample, ticket.id, null, { others })) : null) : null,
         detail.rounds.length || detail.criteria.length ? section('review', 'Review',
@@ -133,6 +153,10 @@ function ticketParts({ ticket, detail }, sample, folded) {
             round.findings.length ? el('ul', { class: 'items' }, round.findings.map(finding => itemRow({ state: finding.fixed ? 'done' : 'open', text: finding.text, outcome: finding.fixed ? 'Fixed.' : undefined }))) : null)).reverse(),
           detail.criteria.length ? fold('criteria', `Every round checks ${plural(detail.criteria.length, 'criterion', 'criteria')}`,
             el('dl', { class: 'criteria' }, detail.criteria.map(criterion => [el('dt', {}, criterion.id), el('dd', {}, criterion.text)]))) : null) : null,
+        runs.length ? section('proof', 'Proof', `${plural(runs.length, 'run')}` + (failing ? `, ${failing} failed` : ''), false, runs.map(run => runRow(run, sample.proof, fold))) : null,
+        signedOff ? section('signed', 'Signed off', `${signedOff.reviewed ? 'after review' : 'without review'} by @${signedOff.by}`, false,
+          el('p', {}, signedOff.reviewed ? 'Approved in an independent review, by ' : 'Signed off without an independent review, by ', person(signedOff.by), `, ${signedOff.when}.`), signedOff.reason ? el('p', {}, text(signedOff.reason)) : null,
+          signedOff.heads.map(head => el('p', {}, el('a', { href: head.pr, target: '_blank', rel: 'noopener noreferrer' }, head.pr.replace('https://github.com/', '').replace('/pull/', '#')), ' at ', el('code', { title: head.head }, head.head.slice(0, 10))))) : null,
         detail.result ? section('result', 'Result', detail.result, true, el('p', {}, text(detail.result))) : null,
         detail.log.length ? section('log', 'Log', `${detail.log[0].when}: ${detail.log[0].text}`, false,
           detail.log.slice(0, SHOWN_LOG).map(logLine),
@@ -145,8 +169,14 @@ function ticketParts({ ticket, detail }, sample, folded) {
           detail.parent ? [el('div', { class: 'group-title' }, 'Under'), ticketRow(detail.parent)] : null,
           detail.dependsOn.length ? [el('div', { class: 'group-title' }, 'Depends on'), detail.dependsOn.map(ticketRow)] : null,
           detail.blocks.length ? [el('div', { class: 'group-title' }, 'Holds up'), detail.blocks.map(ticketRow)] : null,
-          detail.subs.length ? [el('div', { class: 'group-title' }, `Sub-tickets · ${subsDone}/${detail.subs.length} done`), detail.subs.map(ticketRow)] : null) : null,
+          detail.subs.length ? [el('div', { class: 'group-title' }, `Sub-tickets · ${subsDone}/${detail.subs.length} done`), detail.subs.map(ticketRow)] : null,
+          detail.from ? [el('div', { class: 'group-title' }, 'Found while doing'), ticketRow(detail.from)] : null,
+          links.length ? [el('div', { class: 'group-title' }, 'Linked'), links.map(link => el('div', { class: 'tied', title: [link.title, link.note].filter(Boolean).join('\n') }, /^(T-|C-|D-|kb:)/.test(link.ref) ? ref(sample.addressOfRef(link.ref), link.ref.startsWith('kb:') ? 'Article' : link.ref) : el('span', { class: 'faint' }, link.ref),
+            el('span', { class: 'truncate' }, link.title || link.note || '')))] : null) : null,
         section('facts', 'Facts', '', true, el('dl', { class: 'fact-grid' },
           fact('Assignee', ticket.assignee ? person(ticket.assignee) : null), fact('Owner', detail.owner ? person(detail.owner) : null), fact('Project', ticket.project), fact('Priority', detail.priority),
+          fact('Kind', detail.kind), fact('Due', detail.due ? el('span', { class: detail.due < new Date().toLocaleDateString('sv') && !['done', 'cancelled', 'signed off'].includes(ticket.status) ? 'late' : '' }, detail.due) : null), fact('Milestone', detail.milestone),
+          fact('Spent', detail.spend ? el('span', { title: detail.spend.more }, detail.spend.says) : null),
+          fact('Issue', detail.issue ? el('a', { href: detail.issue.url, target: '_blank', rel: 'noopener noreferrer' }, detail.issue.name) : null), fact('Folders', folders.map(folder => el('code', { class: 'folder' }, folder))),
           fact('Label', detail.label), fact('Tags', detail.tags.map(tag => el('span', { class: 'pill' }, tag))), fact('Created', detail.created), fact('Updated', detail.updated))))))];
 }
