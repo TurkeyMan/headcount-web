@@ -199,11 +199,32 @@ try {
     assert.equal(await page.evaluate(() => document.querySelector('[data-held]')!.scrollTop), 120, 'the view keeps its place');
   }
   pass('dragging a gap resizes only the two panes beside it');
+  // The arrows do the same, one press after another, and stop where a pane would get too narrow.
+  const second = page.locator('.workspace > .splitter').nth(1), start = await widths(), says = async () => Number(await second.getAttribute('aria-valuenow')), said = await says();
+  await second.focus();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  const wider = await widths();
+  assert.ok(Math.abs(wider[0] - start[0]) <= 1 && Math.abs(wider[1] - start[1] - 64) <= 2 && Math.abs(wider[2] - start[2] + 64) <= 2, `${start} then ${wider}`);
+  assert.ok(await says() > said);
+  assert.equal(await page.evaluate(() => document.querySelector('[data-held]')!.scrollTop), 120, 'the view keeps its place');
+  const styled = () => page.locator('.workspace > .column').evaluateAll(all => all.map(node => node.getAttribute('style'))), shares = await styled();
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('Shift');
+  assert.deepEqual([await widths(), await styled()], [wider, shares], 'any other key does nothing');
+  for (let press = 0; press < 40; press++) await page.keyboard.press('ArrowLeft');
+  assert.ok(Math.abs((await widths())[1] - 220) <= 2, 'it stops at the least width');
+  assert.ok(await second.evaluate(node => node === document.activeElement), 'the gap keeps the focus');
+  while ((await widths())[1] < start[1]) await page.keyboard.press('ArrowRight');
+  pass('the arrows move a gap as well');
 
   // Docking by drag: onto the lower half splits a column into two rows; onto a tab strip joins it; to an edge makes a column.
   await drag(tab('T-437'), page.locator('.stack', { has: tab('T-428') }).locator('.view-host'), 0.5, 0.9);
   assert.equal(await picture(), '[Riley] | [T-425] | [T-428] / *[T-437]');
   await shot('3-split');
+  const upper = async () => (await page.locator('.stack', { has: tab('T-428') }).boundingBox())!.height, high = await upper();
+  await page.locator('.splitter.horizontal').focus();
+  await page.keyboard.press('ArrowUp');
+  assert.ok(Math.abs(await upper() - high + 32) <= 2);
+  await page.keyboard.press('ArrowDown');
   await drag(tab('T-425'), page.locator('.stack', { has: tab('Riley') }).locator('.tabs'), 0.9, 0.5);
   assert.equal(await picture(), '*Riley [T-425] | [T-428] / [T-437]');
   await drag(tab('T-425'), page.locator('.stack', { has: tab('T-428') }).locator('.view-host'), 0.95, 0.5);

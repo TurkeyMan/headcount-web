@@ -8,7 +8,7 @@
 .splitter.vertical { width: 1px; cursor: col-resize; }
 .splitter.horizontal { height: 1px; cursor: row-resize; }
 .splitter::after { content: ""; position: absolute; inset: -3px; }   /* easier to catch than a line */
-.splitter:hover, .splitter.dragging { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.splitter:hover, .splitter.dragging, .splitter:focus-visible { outline: 0; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 /* The tab strip doubles as the stack's title bar. The pane in use has its bar in reverse. */
 .tabs { display: flex; align-items: stretch; height: var(--bar); flex: none; background: var(--panel); border-bottom: 1px solid var(--line-strong); color: var(--ink-2); }
