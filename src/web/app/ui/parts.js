@@ -20,10 +20,10 @@ export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[stat
 /** A reference that opens `address`. It behaves as every other thing that names an address does. */
 export const ref = (address, text, post) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: post ? { address, post } : { address } }, text);
 
-/** What to write to name the thing at `address`, or one post of a chat: "T-425", "@riley", "C-88", "C-88:412", "kb:deploy-process", "D-14", "#23". */
+/** What to write to name the thing at `address`, or one post of a chat: "T-425", "@riley", "C-88", "C-88:412", "kb:deploy-process", "D-14", "#23". Null for a view of the whole company, such as "notices/all". */
 export const idOf = (address, post) => {
   const [kind, ...rest] = address.split('/'), id = rest.join('/');
-  return kind === 'kb' ? 'kb:' + id : kind === 'pr' ? '#' + id : post ? `${id}:${post}` : id;
+  return kind === 'kb' ? 'kb:' + id : id === 'all' ? null : kind === 'pr' ? '#' + id : post ? `${id}:${post}` : id;
 };
 
 /**

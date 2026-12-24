@@ -117,6 +117,8 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
     attention: () => [
       section('Waiting on you', sample.attention.length),
       sample.attention.map(item => row({ address: item.address, title: item.title, detail: item.detail, lead: el('span', { class: 'kind ' + item.kind }, icon(KIND_ICON[item.kind])) })),
+      // What was only sent to them stands apart from what waits on them.
+      sample.unreadNotices == null ? null : [section('Sent to you'), row({ address: 'notices/all', title: 'Notices', detail: sample.unreadNotices ? null : 'All read', trailing: count(sample.unreadNotices < sample.MOST_UNREAD ? sample.unreadNotices : sample.MOST_UNREAD + '+'), lead: el('span', { class: 'kind' }, icon('attention')) })],
     ],
     team: () => {
       // The retired may be read only once they are asked for; how many there are is always known.

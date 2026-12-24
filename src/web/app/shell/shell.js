@@ -17,6 +17,7 @@ import { pauseItems } from './pause.js';
 import { showSettings } from './settings.js';
 import { setTheme } from './theme.js';
 import { showNewChat } from './chat-forms.js';
+import { showAnnounce } from './announce.js';
 import { showHandOver, showWorker } from './team-forms.js';
 import { showTicket } from './ticket-forms.js';
 import { badgeOf, waitingOn } from './waiting.js';
@@ -80,6 +81,8 @@ export function startShell(root, { company, memory, account = null, settings = [
     ...(newChat ? [{ title: 'New chat', group: 'Do', run: newChat }] : []),
     ...(newTicket ? [{ title: 'New ticket', group: 'Do', run: newTicket }] : []),
     ...(company.teamWork && company.pools.length ? [{ title: 'Start a worker', group: 'Do', run: () => startWorker() }] : []),
+    ...(company.unreadNotices == null ? [] : [opens({ title: 'Notices', group: 'Go to', address: 'notices/all' })]),
+    ...(company.announce ? [{ title: 'Announce something', group: 'Do', run: () => showAnnounce(company) }] : []),
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ], company.search && ((words, show) => company.search(words, (rows, busy) => show(rows.map(opens), busy))));
 

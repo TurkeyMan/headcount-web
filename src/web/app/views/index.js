@@ -4,10 +4,11 @@ import { createLifetime } from '../ui/follow.js';
 import { articleView } from './article.js';
 import { chatView } from './chat.js';
 import { decisionView } from './decision.js';
+import { noticesView } from './notice-list.js';
 import { pullView } from './pull.js';
 import { ticketView } from './ticket.js';
 
-const VIEWS = { chat: chatView, ticket: ticketView, article: articleView, decision: decisionView, pull: pullView };
+const VIEWS = { chat: chatView, ticket: ticketView, article: articleView, decision: decisionView, pull: pullView, notices: noticesView };
 
 /**
  * The element that shows `address`. A view follows what it shows through `life` and so stays current;
