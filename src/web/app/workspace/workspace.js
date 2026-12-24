@@ -18,10 +18,12 @@ const HALF = 0.28;              // the share of a stack, from top and bottom, th
  * asked for with a 'packing' event, whose detail it adds to, and given to the view that takes its place with 'unpacking'.
  * What it gives up later, such as a message that could not be sent, it hands back with a 'returned' event of the same detail.
  * It tells of a message being sent with 'sending', whose detail is a promise of the end of it.
+ * empty(), when given, makes what stands in the workspace while nothing is open, or gives null for the usual hints. It is asked
+ * again with retitle(), and an element it gives twice is left as it is.
  * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
  * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
-export function createWorkspace({ root, layout, describe, renderView, windows = null }) {
+export function createWorkspace({ root, layout, describe, renderView, empty = null, windows = null }) {
   const change = fn => layout.set(fn);
   const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
   const open = address => change(l => L.open(l, address));
@@ -87,7 +89,7 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
   }
   function draw(current) {
     forget(current);
-    if (current.columns.length === 0) return fill(root, emptyState());
+    if (current.columns.length === 0) return drawEmpty();
     // A view keeps its element as the frame is rebuilt around it, but an element taken out and put back is scrolled to
     // its top. So where each was is put back: at its end if it was there, and otherwise where it stood.
     const scrolled = [...root.querySelectorAll('.scroll')].filter(node => node.scrollTop > 0)
@@ -99,6 +101,11 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
         stackElement(stack, stack.id === current.focus)])),
     ])));
     for (const { node, top, atEnd } of scrolled) if (node.isConnected) node.scrollTop = atEnd ? node.scrollHeight : top;
+  }
+  let hints = null;
+  function drawEmpty() {
+    const stands = empty?.() ?? (hints ??= emptyState());
+    if (stands.parentNode !== root || root.childNodes.length > 1) { fill(root, stands); stands.querySelector('[autofocus]')?.focus(); }
   }
   const emptyState = () => el('div', { class: 'workspace-empty' }, el('h2', {}, 'Nothing open'), el('ul', {},
     el('li', {}, 'Click anything on the left to open it here.'),
@@ -344,6 +351,7 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
   draw(layout.get());
   /** Names the tabs again, in place: what a tab stands for may have been read or renamed since it was drawn. */
   const retitle = () => {
+    if (layout.get().columns.length === 0) return drawEmpty();
     for (const tabElement of root.querySelectorAll('.tab')) {
       const found = L.findView(layout.get(), tabElement.dataset.view);
       if (!found) continue;

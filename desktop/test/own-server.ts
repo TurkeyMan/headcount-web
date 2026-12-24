@@ -11,7 +11,9 @@ const program = process.env.HEADCOUNT_OWN_SERVER, shots = process.env.SCAFFOLD_S
 assert.ok(program && existsSync(program), 'HEADCOUNT_OWN_SERVER must lead to the program of the server');
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-own-app-')));
-const driven = driveApp(join(root, 'profile'), { HEADCOUNT_OWN_SERVER: program });
+// No one is signed in to a model for the server it starts, whoever is on this machine.
+for (const maker of ['claude', 'codex']) mkdirSync(join(root, maker));
+const driven = driveApp(join(root, 'profile'), { HEADCOUNT_OWN_SERVER: program, CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex') });
 const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
 const folder = join(root, 'my companies', 'Headcount'), log = () => readFileSync(join(folder, 'server.log'), 'utf8');
 const address = () => /^Headcount is answering at (\S+)/m.exec(log())![1];
@@ -53,6 +55,19 @@ try {
   assert.match(log(), /previous exit: clean/i);
   pass('closing the app stops the server; opened again, it is there and signed in');
 
+  // A company with no agents offers to add the first, and says what is wrong with a sign-in it cannot use.
+  await page.getByRole('heading', { name: 'Add your first agent' }).waitFor();
+  await page.getByLabel('Name', { exact: true }).fill('Ada');
+  await page.getByRole('radio', { name: /^Codex/ }).click();
+  await page.locator('.sign-in-help').getByRole('button', { name: 'Check again' }).waitFor({ timeout: 60_000 });
+  assert.equal(await page.getByRole('button', { name: 'Add Ada' }).isDisabled(), true);
+  await shot(page, 'o3-first-agent');
+  // Once there is an agent, here added past the form as no sign-in works, the form is gone.
+  await page.evaluate(async () => { for (const [tool, given] of Object.entries({ position_define: { slug: 'assistant', title: 'Assistant', reports_to: 'director' }, staff_hire: { handle: 'ada', name: 'Ada', kind: 'agent', position: 'assistant' } }))
+    await fetch('/api/company/north-works/tool/' + tool, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(given) }); });
+  await page.getByRole('heading', { name: 'Nothing open' }).waitFor();
+  pass('a new company offers to add its first agent');
+
   // The app ends at once, as in a crash: the server stops by itself, and the next start waits for it.
   const second = address(), crashed = new Promise(done => driven.app.process().once('exit', done));
   process.kill(await driven.app.evaluate(() => process.pid), 'SIGKILL');   // on Windows the process the driver knows is a shell around it
@@ -70,8 +85,8 @@ try {
   writeFileSync(settings, good + 'port = nothing\nmax_agents = none\n');
   page = await driven.open();
   await page.getByRole('heading', { name: 'Your server is not running' }).waitFor();
-  await page.getByText(folder).waitFor();
-  await shot(page, 'o3-not-running');
+  await page.getByText('It keeps your company in').filter({ hasText: folder }).waitFor();
+  await shot(page, 'o4-not-running');
   assert.notEqual((await page.getByRole('alert').innerText()).trim(), '');
   await page.getByRole('button', { name: 'Start it again' }).click();
   await page.getByRole('button', { name: 'Start it again', disabled: false }).waitFor();

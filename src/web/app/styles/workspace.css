@@ -32,6 +32,8 @@
 
 .workspace-empty { margin: auto; max-width: 380px; text-align: center; color: var(--ink-2); }
 .workspace:has(.workspace-empty) { background: var(--ground); }
+.workspace-first { display: grid; margin: auto; padding: 16px; }
+.workspace:has(> .workspace-first) { background: var(--ground); }
 .workspace-empty h2 { margin-bottom: 10px; color: var(--ink); font-size: var(--text-large); font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
 .workspace-empty li { margin-top: 6px; }
 

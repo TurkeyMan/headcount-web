@@ -7,6 +7,7 @@ import { createStore } from '../ui/store.js';
 import { renderView } from '../views/index.js';
 import { enableLinks } from '../workspace/links.js';
 import { createWorkspace } from '../workspace/workspace.js';
+import { hireForm, showHire } from './hire.js';
 import { showImport } from './import.js';
 import { showLeave } from './leave.js';
 import { showModelPicker } from './model-picker.js';
@@ -37,7 +38,15 @@ export function startShell(root, { company, memory, account = null, settings = [
   const frame = el('div', { class: 'shell' + (windows?.secondary ? ' alone' : '') }, rail, navigator, main);
   fill(root, frame);
 
-  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), windows });
+  // A company with no agents has nothing to open, so its workspace offers to add the first. The form is made once and kept.
+  let first = null;
+  /** Opens the chat with an agent just added, ready to be written to. */
+  const meet = handle => { workspace.open('chat/@' + handle); main.querySelector('.stack.focused .composer textarea')?.focus(); };
+  const empty = () => {
+    if (!company.ready || !company.hiring?.offered || company.people.some(p => p.kind === 'agent')) return first = null;
+    return first ??= el('div', { class: 'workspace-first' }, hireForm(company, { first: true, then: meet }));
+  };
+  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), empty, windows });
   const showSettingsOf = handle => showSettings(state, settings, 'people/' + handle, { alone: true });
   frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
   // An agent's menu also changes its model, from wherever the agent is named.
@@ -77,7 +86,8 @@ export function startShell(root, { company, memory, account = null, settings = [
   }
   const list = createNavigator(navigator, { sample: company,
     isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
-    onImport: pool => showImport(company, pool, { then: handle => workspace.open('chat/@' + handle) }) });
+    onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
+    onImport: pool => showImport(company, pool, { then: meet }) });
 
   state.subscribe((now, before) => { setTheme(now.theme); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
