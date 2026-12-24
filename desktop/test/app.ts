@@ -52,10 +52,26 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'onOpenView', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'onOpenView', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'tone', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');
+
+  // The window is named after the company, and its bar goes with the colours chosen in the page.
+  const tone = () => driven.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const choose = async (theme: string) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByLabel('Theme').selectOption({ label: theme });
+    await page.keyboard.press('Escape');
+  };
+  assert.equal(await page.title(), 'north company – Headcount');
+  assert.equal(await tone(), 'system');
+  await choose('Amber (dark, warm)');
+  assert.equal(await tone(), 'dark');
+  await shot(page, 'd2-amber');
+  await choose('Paper (light, warm)');
+  assert.equal(await tone(), 'light');
+  pass('the window is named after the company, and its bar goes with the colours of the page');
 
   // A file an agent worked on is shown in its folder, as the server is on this computer; one it was not given to work on is not.
   await driven.app.evaluate(({ shell }) => { const shown: string[] = (globalThis as any).shown = []; shell.showItemInFolder = path => { shown.push(path); }; });
@@ -105,6 +121,7 @@ try {
   await page.getByText('Sign out and change server…').click();
   await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   assert.equal(await page.getByLabel('Serve address').inputValue(), north.origin, 'the last one is offered again');
+  assert.equal(await tone(), 'system');
   assert.ok(!readdirSync(join(root, 'profile')).includes('sign-ins.json'), 'signing out forgets the sign-in');
   assert.deepEqual([await has(left), await has(left.replace('/app/', '/api/auth/status'))], [404, 404], 'there is no way left to that server');
   await page.getByLabel('Serve address').fill(south.url);

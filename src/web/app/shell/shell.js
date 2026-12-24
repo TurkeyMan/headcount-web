@@ -22,7 +22,7 @@ import { badgeOf, waitingOn } from './waiting.js';
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }.
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
- * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView } besides. A window torn off from
+ * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * `say`, when given, is one line the person is told as it opens. It covers nothing they need and goes by itself.
  * Gives { stop() }, which ends the app's hold on the page.
@@ -90,7 +90,10 @@ export function startShell(root, { company, memory, account = null, settings = [
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
     onImport: pool => showImport(company, pool, { then: meet }) });
 
-  state.subscribe((now, before) => { setTheme(now.theme); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
+  // In the desktop app the bars of its windows go with the colours of the page. They have one setting between them, which is the main window's to make.
+  const tone = is => { if (!windows?.secondary) windows?.tone(is); };
+  const dress = () => tone(setTheme(state.get().theme));
+  state.subscribe((now, before) => { if (now.theme !== before.theme) dress(); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
   // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
@@ -99,7 +102,11 @@ export function startShell(root, { company, memory, account = null, settings = [
   // A torn-off window is named after what is looked at in it, so the taskbar tells them apart.
   const named = () => { const view = L.focusedView(layout.get()); document.title = view ? company.describe(L.addressOf(view)).title : company.company.name; };
   const stopNaming = [];
-  if (windows?.secondary) {
+  if (!windows?.secondary) {
+    const name = () => { document.title = company.company.name + ' – Headcount'; };
+    name();
+    stopNaming.push(company.revision.subscribe(name), () => { document.title = 'Headcount'; });
+  } else {
     if (windows.carried) workspace.land({ carried: windows.carried, landing: windows.landing });
     named();
     stopNaming.push(layout.subscribe(now => { if (now.columns.length === 0) windows.close(); else named(); }), company.revision.subscribe(named));
@@ -123,8 +130,8 @@ export function startShell(root, { company, memory, account = null, settings = [
     setTimeout(() => said.remove(), 15_000);
   }
 
-  setTheme(state.get().theme);
+  dress();
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); fill(root); } };
+  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
 }

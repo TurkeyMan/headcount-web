@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
@@ -159,10 +159,12 @@ async function run() {
   };
   handle('work-folders', { server: true }, async (event, of) => onThisComputer() ? onlyHere(await workFolders(of)) : []);
   handle('reveal', { server: true }, async (event, of, path) => onThisComputer() && reveal(path, { folders: await workFolders(of), shell }));
+  handle('tone', { server: true }, (event, tone) => { if (windows.isMain(event.sender) && ['light', 'dark', 'system'].includes(tone)) nativeTheme.themeSource = tone; });
   // Leaving a server signs out of it, whether or not the page did. The way to it is closed first.
   handle('leave-server', { server: true }, async () => {
     const left = serving;
     serving = null;
+    nativeTheme.themeSource = 'system';
     await left.relay.close();
     choose({ current: null, last: left.origin });
     windows.show(pageOf(null));

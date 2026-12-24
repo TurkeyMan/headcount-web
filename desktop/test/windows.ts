@@ -105,6 +105,22 @@ try {
   await count(2);
   torn = pages().find(page => page !== main)!;
   await becomes(torn, '[Ada]');
+  // The bars of all windows go with the main one's colours, whatever a window torn off before thinks, or when it comes and goes.
+  const tone = () => driven.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const choose = async (theme: string) => {
+    await main.getByRole('button', { name: 'Settings', exact: true }).click();
+    await main.getByLabel('Theme').selectOption(theme);
+    await main.keyboard.press('Escape');
+  };
+  await choose('amber');
+  assert.equal(await tone(), 'dark');
+  await torn.evaluate(() => (globalThis as any).headcountDesktop.tone('light'));
+  assert.equal(await tone(), 'dark');
+  assert.equal(await torn.getByLabel('Message').inputValue(), 'goes along');
+  await torn.reload();
+  await becomes(torn, '[Ada]');
+  assert.equal(await tone(), 'dark');
+  await torn.getByLabel('Message').fill('goes along');
   // What was typed went along, and none of it is left for the next view here.
   await row('Ada').click({ button: 'right' });
   await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
@@ -114,7 +130,10 @@ try {
   await count(1);
   await becomes(main, 'Bo [Ada]');
   assert.equal(await main.locator('.stack.focused').getByLabel('Message').inputValue(), 'goes along');
-  pass('the menu of a tab does both');
+  assert.equal(await tone(), 'dark', 'the window that went took no colours along');
+  await choose('system');
+  assert.equal(await tone(), 'system');
+  pass('the menu of a tab does both, and the bars of the windows stay with the main one\'s colours');
 
   // A tab whose message is still being sent goes once that is settled, so a message that fails goes along with the reason.
   const ada = () => main.locator('.stack.focused');
