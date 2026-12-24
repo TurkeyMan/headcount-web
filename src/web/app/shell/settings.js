@@ -141,12 +141,12 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     if (!dirty()) { saved = shown.values ? shown.values() : {}; draft = clone(saved); }
     draw(); body.scrollTop = top;
   };
-  // A page with something under way says how soon it is to be read again.
+  // A page with something under way says how soon it is to be read again. That waits while a question or a list of choices is open.
   let timer = null;
   const follow = () => {
     clearTimeout(timer);
     const wait = shown.again?.(), mine = opening;
-    if (wait) timer = setTimeout(() => { if (!body.isConnected || mine !== opening) return; if (find.value) follow(); else redraw().catch(follow); }, wait);
+    if (wait) timer = setTimeout(() => { if (!body.isConnected || mine !== opening) return; if (find.value || body.querySelector('.confirm:not(.refused), select:focus')) follow(); else redraw().catch(follow); }, wait);
   };
 
   const list = field => {
@@ -274,7 +274,13 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
   const nav = el('nav', {}, el('h2', {}, 'Settings'), find, SCOPES.map(scope => {
     const inScope = all.filter(page => page.scope === scope && !page.apart);
     return inScope.length ? [el('div', { class: 'section-title' }, scope),
-      inScope.map(page => { const row = el('button', { class: 'row', onclick: () => open(page.id) }, page.title); rows.set(page.id, row); return row; })] : null;
+      inScope.map(page => {
+        const row = el('button', { class: 'row', onclick: () => open(page.id) }), says = page.news?.says;
+        const name = () => { const news = says?.get(); row.title = news ?? ''; fill(row, page.title, news ? el('span', { class: 'news' }) : null); };
+        const stop = says?.subscribe(() => row.isConnected ? name() : stop());
+        rows.set(page.id, row); name();
+        return row;
+      })] : null;
   }));
   // A page the server may not have is listed once it says that it does.
   for (const page of all.filter(one => one.offered)) {
