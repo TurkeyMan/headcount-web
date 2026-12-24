@@ -232,7 +232,7 @@ export function chatView({ what, sample, life, inside = null }) {
   const heading = el('h2', { class: 'truncate' }, what.title);
   const faceChoice = segments(Object.keys(faces), show), strip = el('div', { class: 'activity-place' });
   // The shell opens a person's settings from here, as it does from their menu.
-  const settings = el('button', { class: 'button' }, icon('settings'), 'Settings');
+  const settings = el('button', { class: 'icon-button' }, icon('settings'));
   let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
   const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(handleNow()), drawHead); return queued; };
   const asks = el('div', { class: 'asks' });
