@@ -171,6 +171,8 @@
 .message .picture { display: inline-block; width: auto; height: auto; max-width: 180px; max-height: 140px; margin: 4px 6px 2px 0; vertical-align: top; border: 1px solid var(--line); border-radius: var(--radius, 4px); background: var(--panel); cursor: zoom-in; }
 .message .picture:hover { border-color: var(--accent); }
 .composer .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; color: var(--ink-3); font-size: var(--text-small); }
+.composer .foot .does { display: flex; gap: 6px; }
+.composer .foot .button:not(.primary) { color: var(--ink); }
 
 /* What an agent waits on the reader for: a line each at the top of its tab. */
 .asks { flex: none; }

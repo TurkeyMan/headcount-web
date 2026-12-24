@@ -156,6 +156,7 @@ const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance'
  */
 export const watch = {
   failure: handle => still('No account available'),
+  turn: handle => ({ get value() { return people.find(p => p.handle === handle).state === 'working' ? { key: handle, of: handle } : null; }, subscribe: () => () => {} }),
   ticket: id => still({ ticket: ticketOf(id), detail: ticketDetail(ticketOf(id)) }),
   chat(id) {
     const speakers = id.startsWith('@') ? [id.slice(1), company.me.handle] : chats.find(one => one.id === id).members;
@@ -255,6 +256,9 @@ export function pause(handle, paused, { now = false } = {}) {
   who.state = !paused ? 'idle' : who.state === 'working' && !now ? 'pausing' : 'paused';
   revision.set(n => n + 1);
 }
+/** Stops the turn an agent is in. */
+export function stop(turn) { people.find(p => p.handle === turn.of).state = 'idle'; revision.set(n => n + 1); }
+export const isStopping = () => false;
 /** Retires an agent: they leave the team for the list of those who have retired. One with a ticket in hand is refused. */
 export function retire(handle) {
   const at = people.findIndex(p => p.handle === handle), who = people[at];

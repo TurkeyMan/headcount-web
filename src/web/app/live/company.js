@@ -268,6 +268,7 @@ export function createLiveCompany({ client, name, files = null }) {
     return person.dm ? { ...await client.api.conversations.get(person.dm, {}, signal), id: person.dm } : { id: null, messages: [] };
   }, 2500);
   const pictureUrls = new Map();
+  const stopsAsked = new Map();   // the turns asked to stop here, by key: each a promise of the answer, until it is there
   const firsts = new Map();   // the last message on its way to a person whose chat is not known yet
   // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
   // since the names and numbers in it are their company's.
@@ -491,6 +492,11 @@ export function createLiveCompany({ client, name, files = null }) {
             } });
       },
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
+      /** The turn an agent is in, or null: { key, of, session, turns, stopping }. The key is that turn's alone. */
+      turn: handle => shaped(client.watch.staff(handle), person => {
+        const row = person.sessions.find(one => one.id === person.active?.session && one.status === 'running');
+        return row ? { key: `${row.id}:${row.turns}`, of: handle, session: row.id, turns: row.turns, stopping: !!row.interrupting } : null;
+      }),
       /** Why an agent that failed did, in words, or null. */
       failure: handle => shaped(client.watch.staff(handle), person => person.state === 'failed' ? person.start_error?.reason ?? person.sessions[0]?.error ?? null : null),
       /** A change of model waiting on an agent's session, or null: { says, cancel() }. */
@@ -506,6 +512,22 @@ export function createLiveCompany({ client, name, files = null }) {
           ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: 'Role: ' + position.title, from: position.slug, key: memory.key, summary: memory.summary }))),
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
     },
+
+    /**
+     * Stops a turn, as watch.turn gave it, and no later one. The agent goes idle and carries on with its next message.
+     * Resolves once Serve has taken it up; whether the turn then ended by that or by itself is not known.
+     */
+    stop(turn) {
+      if (!stopsAsked.has(turn.key)) stopsAsked.set(turn.key, (async () => {
+        // Once Serve has answered and been read again, what it says of the turn holds.
+        try { await client.api.sessions.interrupt(turn.session, turn.turns); }
+        finally { state.refresh?.(); await client.watch.staff(turn.of).refresh?.()?.catch?.(() => {}); stopsAsked.delete(turn.key); revision.set(n => n + 1); }
+      })());
+      revision.set(n => n + 1);
+      return stopsAsked.get(turn.key);
+    },
+    /** Whether a turn is being stopped, or asked to be, here or elsewhere. */
+    isStopping: turn => turn.stopping || stopsAsked.has(turn.key),
 
     /** Types `text` straight into an agent's live session. */
     async tell(handle, text) {
