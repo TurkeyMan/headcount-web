@@ -142,6 +142,7 @@ try {
   await person('hal-nine').waitFor({ state: 'detached', timeout: 15_000 });
   assert.equal(h.db.get('SELECT 1 AS n FROM staff WHERE handle=?', 'hal-nine'), undefined);
   pass('one who has retired is deleted from their row');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });   // the company is read again now and then
   assert.deepEqual(problems, []);
 } finally {
   await browser.close();

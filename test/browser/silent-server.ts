@@ -213,6 +213,7 @@ try {
   await page.reload();
   await passes(page.getByRole('heading', { name: 'Connect to Headcount' }));
   pass('the address of the server is read from the file beside the page');
+  await context.unrouteAll({ behavior: 'ignoreErrors' });   // Serve is asked again now and then
   assert.deepEqual(problems, []);
 } finally {
   await browser.close();
