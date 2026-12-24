@@ -25,7 +25,8 @@ import { badgeOf, waitingOn } from './waiting.js';
 
 /**
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
- * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }.
+ * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }. `memory.ofWindow` is
+ * the same for this window only.
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
  * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
@@ -53,7 +54,10 @@ export function startShell(root, { company, memory, account = null, settings = [
     return first ??= el('div', { class: 'workspace-first' }, hireForm(company, { first: true, then: meet }));
   };
   const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows });
-  const showSettingsOf = handle => showSettings(state, settings, 'people/' + handle, { alone: true });
+  // Changes of the settings that wait to be saved are kept through a reload. They are this window's: another may have its own.
+  const unsaved = { read: () => memory.ofWindow?.read('settings') ?? null, write: changes => memory.ofWindow?.write('settings', changes) };
+  const openSettings = (first, options) => showSettings(state, settings, first, { ...options, unsaved });
+  const showSettingsOf = handle => openSettings('people/' + handle, { alone: true });
   frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
@@ -87,7 +91,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     ...(company.watch.fullness ? [opens({ title: 'Limits over time', group: 'Go to', address: 'limits/all' })] : []),
     ...(company.watch.stopped ? [opens({ title: 'Stopped work', group: 'Go to', address: 'stopped/all' })] : []),
     ...(company.announce ? [{ title: 'Announce something', group: 'Do', run: () => showAnnounce(company) }] : []),
-    { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
+    { title: 'Settings', group: 'Go to', run: () => openSettings() },
   ], company.search && ((words, show) => company.search(words, (rows, busy) => show(rows.map(opens), busy))));
 
   // A page of the settings may have news, such as a new version of the server. It is looked for now and again, and marked
@@ -111,10 +115,10 @@ export function startShell(root, { company, memory, account = null, settings = [
         const at = event.currentTarget.getBoundingClientRect();
         showMenu(at.right + 4, at.top, account());
       } }, icon('team')) : null,
-      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => showSettings(state, settings) }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
+      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => openSettings() }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
   }
   const list = createNavigator(navigator, { sample: company,
-    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
+    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => openSettings('accounts'),
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
     onTicket: newTicket, onChat: newChat, onWorker: company.teamWork ? startWorker : null,
     onImport: pool => showImport(company, pool, { then: meet }) });
@@ -126,7 +130,10 @@ export function startShell(root, { company, memory, account = null, settings = [
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
   // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
-  const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => showSettings(state, settings) });
+  const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => openSettings() });
+
+  const left = unsaved.read();
+  if (left) openSettings(left.item ? `${left.page}/${left.item}` : left.page, { alone: left.alone });
 
   // A torn-off window is named after what is looked at in it, so the taskbar tells them apart.
   const named = () => { const view = L.focusedView(layout.get()); document.title = view ? company.describe(L.addressOf(view)).title : company.company.name; };

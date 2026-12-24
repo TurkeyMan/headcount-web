@@ -235,6 +235,12 @@ try {
   await settings.getByRole('button', { name: 'Save' }).click();
   await settings.getByText('Not saved: ' + refusal).waitFor();
   refusal = null;
+  // What was refused is still there after a reload, until it is given up.
+  await page.reload();
+  await settings.getByText('Your changes are still here, not saved yet').waitFor();
+  assert.equal(await mode.inputValue(), 'off');
+  await settings.getByRole('button', { name: 'Discard' }).click();
+  assert.equal(await mode.inputValue(), 'tell');
   pass('the server updates by itself if asked to, says when, and can be held back; a new version is marked on the way there');
 
   // It restarts when it had planned to, and nobody here asked. While it is away that is said, and nothing old can be pressed.
