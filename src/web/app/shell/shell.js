@@ -17,6 +17,7 @@ import { pauseItems } from './pause.js';
 import { showSettings } from './settings.js';
 import { setTheme } from './theme.js';
 import { showNewChat } from './chat-forms.js';
+import { showHandOver, showWorker } from './team-forms.js';
 import { showTicket } from './ticket-forms.js';
 import { badgeOf, waitingOn } from './waiting.js';
 
@@ -59,6 +60,8 @@ export function startShell(root, { company, memory, account = null, settings = [
     const details = person && settings.some(page => page.id === 'people') ? [{ label: `Settings for ${person.name}…`, run: () => showSettingsOf(person.handle) }] : [];
     const runsOn = person?.kind === 'agent' && company.modelChoices ? [{ label: 'Change model and effort…', run: () => showModelPicker(at.x, at.y, { person, company }) }] : [];
     const pauses = person?.kind === 'agent' && person.state !== 'retired' && company.pause && person.handle !== company.company.me.handle ? pauseItems(company, person) : [];
+    // Only one from a pool hands over so: a standing role is given to another from the settings.
+    if (pauses.length && person.live && person.pool && company.teamWork) pauses.push({ label: 'Hand over their work…', run: () => showHandOver(company, person) });
     // An agent other than the reader can be retired, and deleted with its records; one who has retired is brought back instead.
     const leaves = person?.kind === 'agent' && company.retire && person.handle !== company.company.me.handle ? ['divider',
       person.state !== 'retired' ? { label: `Retire ${person.name}…`, run: () => showLeave(company, person, 'retire') } : { label: `Restore ${person.name}…`, run: () => showLeave(company, person, 'restore') },
@@ -68,6 +71,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   enableLinks(frame, { ...workspace, menuForAddress });
 
   const newChat = company.chatWork ? () => showNewChat(company, { then: id => id && workspace.open('chat/' + id) }) : null;
+  const startWorker = pool => showWorker(company, { pool, then: meet });
   const newTicket = company.ticketWork ? () => showTicket(company, null, { then: id => id && workspace.open('ticket/' + id) }) : null;
   const opens = entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) });
   const search = () => showPalette([
@@ -75,6 +79,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     ...MODES.map(mode => ({ title: 'Show ' + mode.title, group: 'Go to', run: () => state.set(now => ({ ...now, mode: mode.id })) })),
     ...(newChat ? [{ title: 'New chat', group: 'Do', run: newChat }] : []),
     ...(newTicket ? [{ title: 'New ticket', group: 'Do', run: newTicket }] : []),
+    ...(company.teamWork && company.pools.length ? [{ title: 'Start a worker', group: 'Do', run: () => startWorker() }] : []),
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ], company.search && ((words, show) => company.search(words, (rows, busy) => show(rows.map(opens), busy))));
 
@@ -104,7 +109,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   const list = createNavigator(navigator, { sample: company,
     isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
-    onTicket: newTicket, onChat: newChat,
+    onTicket: newTicket, onChat: newChat, onWorker: company.teamWork ? startWorker : null,
     onImport: pool => showImport(company, pool, { then: meet }) });
 
   // In the desktop app the bars of its windows go with the colours of the page. They have one setting between them, which is the main window's to make.

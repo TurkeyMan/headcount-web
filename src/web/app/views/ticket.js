@@ -4,6 +4,7 @@
 // In a wide pane the facts and what the ticket is tied to stand in a column at the side.
 import { showPicture } from '../ui/picture-viewer.js';
 import { showCode, showItem, showItemMenu, showStatuses, showTicket } from '../shell/ticket-forms.js';
+import { isFree, showWorker } from '../shell/team-forms.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { ref, skeleton } from '../ui/parts.js';
@@ -135,6 +136,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
       el('h2', {}, ticket.title),
       el('div', { class: 'facts' }, el('span', { class: 'faint' }, ticket.id), work ? statusChoice() : statusPill(ticket.status), el('span', { class: 'priority ' + detail.priority }, detail.priority),
         ticket.assignee ? person(ticket.assignee) : el('span', { class: 'faint' }, 'Unassigned'), el('span', {}, ticket.project))),
+      sample.teamWork && sample.pools.length && isFree(ticket) ? el('button', { class: 'button', onclick: () => showWorker(sample, { ticket }) }, 'Start a worker…') : null,
       work ? el('button', { class: 'button', onclick: () => showTicket(sample, ticket.id) }, 'Change…') : null),
     el('div', { class: 'view-body scroll' }, el('div', { class: 'ticket-columns' },
       el('div', { class: 'ticket-main' },
