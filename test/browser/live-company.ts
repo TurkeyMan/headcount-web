@@ -132,10 +132,27 @@ try {
   await row('Ada').click();
   const direct = page.locator('.view', { has: page.locator('.composer') });
   await direct.getByText('Nothing has been said here yet.').waitFor();
-  await direct.getByLabel('Message').fill('How is it going?');
-  await direct.getByLabel('Message').press('Enter');
-  await direct.locator('.message', { hasText: 'How is it going?' }).waitFor({ timeout: 15_000 });
-  pass('a first message to a person opens their chat, sent with Enter');
+  // Others sent before Serve has opened the chat go into the same one, in order, and one that is refused holds up none.
+  const opens = (url: URL) => url.pathname.endsWith('/tool/conv_open'), opened = Promise.withResolvers<void>();
+  let openings = 0;
+  await page.route(opens, async route => { openings++; await opened.promise; await (openings === 1 ? route.fulfill({ status: 400, json: { ok: false, error: 'Not now' } }) : route.continue()); });
+  for (const words of ['Refused at first', 'How is it going?', 'And the tests?']) {
+    await direct.getByLabel('Message').fill(words);
+    await direct.getByLabel('Message').press('Enter');
+    await direct.locator('.message', { hasText: words }).waitFor({ timeout: 15_000 });
+  }
+  await page.waitForTimeout(500);
+  opened.resolve();
+  const saved = () => h.db.all<{ conversation_id: number; body: string }>("SELECT conversation_id, body FROM messages WHERE body IN ('Refused at first', 'How is it going?', 'And the tests?') ORDER BY id");
+  for (const end = Date.now() + 15_000; saved().length < 2 && Date.now() < end;) await page.waitForTimeout(100);
+  assert.deepEqual(saved().map(one => one.body), ['How is it going?', 'And the tests?']);
+  assert.equal(new Set(saved().map(one => one.conversation_id)).size, 1, 'both are in one chat');
+  assert.equal(openings, 2, 'the one refused and the one that opened it');
+  await page.unroute(opens);
+  await direct.locator('.message.sending').waitFor({ state: 'detached' });
+  assert.equal(await direct.getByLabel('Message').inputValue(), 'Refused at first');
+  await direct.getByLabel('Message').fill('');
+  pass('a first message to a person opens their chat, sent with Enter, and those right after join it');
 
   // A message that could not be sent comes back to the field, under what has been typed since, or when the chat is opened again.
   const written = direct.getByLabel('Message'), sends = (url: URL) => url.pathname.endsWith('/tool/conv_post');

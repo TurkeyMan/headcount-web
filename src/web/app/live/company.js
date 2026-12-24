@@ -259,6 +259,7 @@ export function createLiveCompany({ client, name }) {
     return person.dm ? { ...await client.api.conversations.get(person.dm, {}, signal), id: person.dm } : { id: null, messages: [] };
   }, 2500);
   const pictureUrls = new Map();
+  const firsts = new Map();   // the last message on its way to a person whose chat is not known yet
   // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
   // since the names and numbers in it are their company's.
   const messagesOf = conversation => ({ whole: !(conversation.total_messages > conversation.messages.length), peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
@@ -518,8 +519,16 @@ export function createLiveCompany({ client, name }) {
     async send(id, text, images = []) {
       const message = { message: text, ...(images.length ? { images } : {}) };
       if (!id.startsWith('@')) return client.api.conversations.post({ conversation: id, ...message });
-      const direct = directChat(id.slice(1)), known = direct.value?.id ?? (await client.api.staff.get(id.slice(1))).dm;
-      return known ? client.api.conversations.post({ conversation: known, ...message }) : client.api.conversations.open({ members: [id.slice(1)], ...message });
+      const chat = directChat(id.slice(1)).value?.id;
+      if (chat && !firsts.has(id)) return client.api.conversations.post({ conversation: chat, ...message });
+      // Until their chat is known, each message waits for the one before, which may be opening it: two at once would open two.
+      const before = firsts.get(id), mine = (async () => {
+        await before?.catch(() => {});
+        const { dm } = await client.api.staff.get(id.slice(1));
+        return dm ? client.api.conversations.post({ conversation: dm, ...message }) : client.api.conversations.open({ members: [id.slice(1)], ...message });
+      })();
+      firsts.set(id, mine);
+      try { return await mine; } finally { if (firsts.get(id) === mine) firsts.delete(id); }
     },
 
     /** Answers a decision or a request for help: the choice by its place in the list, and a note. Serve refuses it if the request changed since it was read. */

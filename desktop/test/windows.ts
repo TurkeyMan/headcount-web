@@ -127,11 +127,15 @@ try {
       return Response.json({ ok: false, error: 'Not now' }, { status: 400 });
     };
   });
-  const refuse = () => driven.app.evaluate(() => (globalThis as any).held.sent.shift()());   // the one sent first
-  const failing = async (words = 'on its way', sent = 1) => {
+  const sent = () => driven.app.evaluate(() => (globalThis as any).held.sent.length as number);
+  const refuse = async () => {   // the one sent first
+    for (let tries = 0; !await sent(); tries++) { assert.ok(tries < 100, 'there is none to refuse'); await main.waitForTimeout(50); }
+    await driven.app.evaluate(() => (globalThis as any).held.sent.shift()());
+  };
+  const failing = async (words = 'on its way') => {
     await ada().getByLabel('Message').fill(words);
     await ada().getByLabel('Message').press('Enter');
-    for (let tries = 0; await driven.app.evaluate(() => (globalThis as any).held.sent.length) !== sent; tries++) { assert.ok(tries < 100, 'nothing was sent'); await main.waitForTimeout(50); }
+    for (let tries = 0; await sent() !== 1; tries++) { assert.ok(tries < 100, 'nothing was sent'); await main.waitForTimeout(50); }
   };
   await failing();
   await fromMenu(main, 'Ada', 'Move to a window of its own');
@@ -191,7 +195,7 @@ try {
   await row('Ada').click({ button: 'right' });
   await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
   await becomes(main, 'Bo [Ada]');
-  await failing('the second', 2);
+  await failing('the second');   // which waits for the first, as they have no chat yet
   await ada().getByLabel('Message').fill('the third');
   await refuse();
   await main.waitForTimeout(400);
@@ -240,7 +244,7 @@ try {
   server.h.askDecision({ by: server.h.staff('ada').id, to: 'operator', working_on: 'Painting the front door of the house.', why_yours: 'It is your house and your door.', situation: 'The door has its first coat and waits for a colour.', question: 'Which colour?', options: ['Red', 'Blue'] });
   await ada().locator('.ask').click({ timeout: 15_000 });
   await becomes(main, 'Bo [D-1]');
-  const sentIs = async (wanted: number) => { for (let tries = 0; await driven.app.evaluate(() => (globalThis as any).held.sent.length) !== wanted; tries++) { assert.ok(tries < 100, 'it was not sent'); await main.waitForTimeout(50); } };
+  const sentIs = async (wanted: number) => { for (let tries = 0; await sent() !== wanted; tries++) { assert.ok(tries < 100, 'it was not sent'); await main.waitForTimeout(50); } };
   await ada().getByLabel('Question', { exact: true }).fill('Matt or gloss?');
   await ada().getByLabel('Question', { exact: true }).press('Enter');
   await sentIs(1);
