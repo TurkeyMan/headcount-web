@@ -25,7 +25,8 @@ export function showForm({ title, about, fields, go, run, other = null }) {
     if (kind === 'many') return many(field, id);
     const made = kind === 'choice' ? el('select', given, field.options.map(one => el('option', { value: one.value }, one.label)))
       : kind === 'long' ? el('textarea', { ...given, class: 'field long', rows: field.rows ?? 4 }) : el('input', { ...given, ...PLAIN, type: kind === 'date' ? 'date' : 'text' });
-    made.value = value ?? '';
+    // A choice nothing was given for stands on its first.
+    made.value = kind === 'choice' ? field.value ?? field.options[0]?.value ?? '' : value ?? '';
     boxes.set(key, () => made.value); before[key] = made.value;
     return el('label', {}, el('span', { id }, field.label), el('span', { class: 'holds' }, made, field.help ? el('span', { class: 'quiet', id: id + '-help' }, field.help) : null));
   };

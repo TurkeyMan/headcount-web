@@ -145,7 +145,7 @@ export function createLiveCompany({ client, name, files = null }) {
         state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
-        doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
+        live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     };
     people = active.map(shapeOf);
     // Those who have retired stand apart from the team, the latest first.
@@ -356,6 +356,15 @@ export function createLiveCompany({ client, name, files = null }) {
     },
     /** Pauses an agent, or lets it carry on. `now` stops a turn that has not ended by itself. */
     async pause(handle, paused, { now } = {}) { await client.api.staff.pause(handle, paused, { now }); await client.watch.state().refresh?.(); },
+    /** Moving work between people, for the forms in shell/team-forms.js. */
+    teamWork: {
+      efforts: Object.keys(EFFORT_FILL),
+      /** Every model on every account that offers it: { value, label }, where value says both. */
+      models: async () => (await client.api.accounts.modelOptions()).models.toSorted(byStrength).flatMap(model => model.accounts.map(account => ({ value: JSON.stringify([account, model.id]), label: `${model.name || model.id} on ${account}` }))),
+      async handOver(handle, to, note) { await client.api.staff.handOver(handle, to, note); await state.refresh?.(); },
+      /** Gives the handle of the worker. */
+      async start(request) { const { worker } = await client.api.staff.spawnWorker(request); await Promise.all([state.refresh?.(), ticketPage.refresh?.()]); return bare(worker); },
+    },
     /** Retires an agent for good. Serve refuses while they have work in hand, and says what. */
     async retire(handle) { await client.api.staff.retire(handle); await client.watch.state().refresh?.(); },
     /** Brings back one who has retired, to their pool, without starting a turn. */
