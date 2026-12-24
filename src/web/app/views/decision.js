@@ -91,7 +91,7 @@ export function decisionView({ what, sample, life }) {
     ready();
     fill(asked,
       el('header', { class: 'view-head' }, el('div', { class: 'main' }, el('h2', {}, decision.question),
-        el('div', { class: 'facts' }, el('span', { class: 'pill waiting' }, (help ? 'Help wanted for ' : 'Blocked for ') + decision.blocked),
+        el('div', { class: 'facts' }, el('span', { class: 'pill waiting' }, decision.blocked === 'just now' ? 'Asked just now' : (help ? 'Help wanted for ' : 'Blocked for ') + decision.blocked),
           'Asked by', ref('chat/@' + decision.from, '@' + decision.from), decision.ticket ? ['for', ref('ticket/' + decision.ticket, decision.ticket)] : null,
           decision.chat ? ['· talk in', ref('chat/' + decision.chat, decision.chat)] : null))),
       el('div', { class: 'view-body scroll' },
