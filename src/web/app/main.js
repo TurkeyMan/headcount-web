@@ -261,7 +261,7 @@ const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick
 async function open(session, remember, companies, company) {
   stopWatching();
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
-  const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
+  const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
     onSignedOut: () => { stopWatching(); endedAt = session.origin; connect(session.origin); } }));
   endedAt = null;
   const live = createLiveCompany({ client, name: company?.name ?? 'Headcount', files: desktop && server.here ? {
@@ -273,6 +273,10 @@ async function open(session, remember, companies, company) {
   const memory = {
     read(key) { if (secondary && key === 'layout') return server.window.layout; try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
     write(key, value) { if (secondary && key === 'layout') return void desktop.keepLayout(value); client.memory.set(kept(key), JSON.stringify(value)); },
+    ofWindow: {
+      read(key) { try { return JSON.parse(client.windowMemory.get(kept(key))); } catch { return null; } },
+      write(key, value) { client.windowMemory.set(kept(key), value && JSON.stringify(value)); },
+    },
   };
   styles(true);
   const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,

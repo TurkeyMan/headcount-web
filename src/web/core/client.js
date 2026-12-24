@@ -10,13 +10,13 @@ import { createWriteJournal } from './write-journal.js';
 
 /**
  * session: from createSession, already signed in. company: its id, or null for a Serve with a single unregistered company.
- * storage: lasting key-value storage for the journal and the person's local memory. newId: gives a unique id.
+ * storage: lasting key-value storage for the journal and the person's local memory. windowStorage: the same for this window only. newId: gives a unique id.
  * hrefFor(company, route): where a person opens a journal entry to check it; defaults to Serve's own page addresses.
  * live: a createLive() to share between companies; one is made when left out.
  * onJournalChange runs whenever unresolved changes may show differently. onSignedOut runs when Serve refuses the session.
  * signal: gives up making it; what the client asks later is not bound to it. Throws SignInRequired when nobody is signed in.
  */
-export async function createCompanyClient({ session, company = null, storage, newId, live = createLive(), hrefFor = companyPageHref, onJournalChange = () => {}, onSignedOut = () => {}, signal }) {
+export async function createCompanyClient({ session, company = null, storage, windowStorage = null, newId, live = createLive(), hrefFor = companyPageHref, onJournalChange = () => {}, onSignedOut = () => {}, signal }) {
   const user = await loadServeUser(path => session.fetch(path, { signal }));
   const headers = userHeaders(user), base = companyApiBase(company), ownKey = userStorageKey(user);
   const reader = createReader({ fetch: session.fetch, base, headers, onUnauthorized: onSignedOut });
@@ -62,6 +62,8 @@ export async function createCompanyClient({ session, company = null, storage, ne
     journal,
     /** Small values remembered on this device for this person and company. */
     memory: createLocalMemory({ storage, keyFor: localMemoryKey(ownKey, company) }),
+    /** The same, for this window only: a reload leaves it, and no other window sees or changes it. */
+    windowMemory: createLocalMemory({ storage: windowStorage, keyFor: localMemoryKey(ownKey, company) }),
     /** The session's fetch for a path under this company, for binary content such as attachments. */
     fetchFile: (path, init = {}) => session.fetch(base + path, { ...init, headers: { ...headers, ...init.headers } }),
   };

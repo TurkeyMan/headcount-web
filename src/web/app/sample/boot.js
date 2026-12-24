@@ -4,8 +4,9 @@ import { startShell } from '../shell/shell.js';
 import * as company from './company.js';
 import { settings } from './settings.js';
 
-const memory = {
-  read(key) { try { return JSON.parse(localStorage.getItem('headcount:sample:' + key)); } catch { return null; } },
-  write(key, value) { try { localStorage.setItem('headcount:sample:' + key, JSON.stringify(value)); } catch {} },
-};
+const memoryIn = storage => ({
+  read(key) { try { return JSON.parse(storage().getItem('headcount:sample:' + key)); } catch { return null; } },
+  write(key, value) { try { storage().setItem('headcount:sample:' + key, JSON.stringify(value)); } catch {} },
+});
+const memory = { ...memoryIn(() => localStorage), ofWindow: memoryIn(() => sessionStorage) };
 startShell(document.getElementById('app'), { company, memory, settings });

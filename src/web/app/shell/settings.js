@@ -51,8 +51,9 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
  * state: the store of the person's choices. pages: the settings the company offers, or none where they are not joined
  * yet. first: the page to open on, by its id, or "page/item" for one of its things. alone: only that is shown, without
  * the list of pages, as a window about the one thing. A page marked `apart` is reached only that way.
+ * unsaved: where changes that wait to be saved are kept, so that a reload does not lose them: { read(), write(changes) }.
  */
-export function showSettings(state, pages = [], first = 'appearance', { alone = false } = {}) {
+export function showSettings(state, pages = [], first = 'appearance', { alone = false, unsaved = null } = {}) {
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map(), withheld = new Set();
@@ -60,8 +61,34 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
   let step = -1;
   let at = { page: null, item: null }, shown = null, saved = {}, draft = {};
 
-  const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
+  const same = (one, other) => JSON.stringify(one) === JSON.stringify(other), dirty = () => !same(draft, saved);
+  const picksNow = () => sectionsOf(shown).flatMap(section => section.pick ? [section.pick] : []);
+  const keep = () => {
+    const keys = Object.keys(draft).filter(key => !same(draft[key], saved[key])), only = values => Object.fromEntries(keys.map(key => [key, values[key]]));
+    unsaved?.write(keys.length ? { page: at.page, item: at.item, alone, picks: picksNow().map(pick => pick.value), was: only(saved), now: only(draft) } : null);
+  };
+  /** Puts back what a reload interrupted, where it was typed: on the same page, with the same project or role chosen. */
+  let left = unsaved?.read() ?? null;
+  const putBack = async mine => {
+    const { page, item, picks, was, now } = left ?? {};
+    if (page !== at.page || item !== at.item) return;
+    left = null;
+    let there = true;
+    for (const [index, value] of picks.entries()) {
+      const pick = picksNow()[index];
+      if (!pick?.options.map(option).some(one => one.value === value)) { if (value) { there = false; break; } continue; }   // what it was written for is gone
+      if (pick.value === value) continue;
+      await pick.set(value); await shown.load?.();
+      if (mine !== opening) return;
+    }
+    saved = shown.values(); draft = clone(saved);
+    if (!there || !same(picksNow().map(pick => pick.value), picks)) return;
+    const keys = Object.keys(now).filter(key => key in saved);
+    for (const key of keys) draft[key] = now[key];
+    if (dirty()) barSays.textContent = keys.every(key => same(saved[key], was[key])) ? 'Your changes are still here, not saved yet' : 'Your changes are still here. Somebody changed the same meanwhile; saving puts yours in its place';
+  };
   const drawBar = () => {
+    keep();
     bar.hidden = !dirty();
     bar.classList.remove('insist');
     if (!bar.hidden && !bar.firstChild) fill(bar, barSays,
@@ -256,6 +283,8 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     }
     saved = shown.values ? shown.values() : {}; draft = clone(saved);
     barSays.textContent = 'Changes not saved';
+    if (left) await putBack(mine);
+    if (mine !== opening) return false;
     draw();
     body.scrollTop = 0;
     if (key) { const found = body.querySelector(`[data-key="${key}"]`); found?.classList.add('found'); found?.scrollIntoView({ block: 'center' }); }
@@ -295,8 +324,10 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     withheld.add(page.id); rows.get(page.id).hidden = true;
     void page.offered().then(yes => { if (yes) { withheld.delete(page.id); rows.get(page.id).hidden = false; } });
   }
+  // Closing would lose what is not saved, so that is saved or discarded first.
+  const mayClose = () => { if (dirty()) bar.classList.add('insist'); return !dirty(); };
   const close = showOverlay(el('div', { class: 'window settings' + (alone ? ' alone' : '') }, alone ? null : nav,
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
-      el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings', travel });
+      el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => { if (mayClose()) close(); } }, icon('close'))), body, bar)), { label: 'Settings', travel, mayClose });
   open(...first.split('/'));
 }
