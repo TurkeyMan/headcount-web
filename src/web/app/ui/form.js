@@ -15,8 +15,9 @@ let named = 0;
  *             any number of them; its value is a list)
  *           or { fold, fields } for fields behind a line that unfolds
  *   other   { label, run }, something else to do instead, which cannot be undone
+ *   from    the element that asked for it (see showOverlay)
  */
-export function showForm({ title, about, fields, go, run, other = null }) {
+export function showForm({ title, about, fields, go, run, other = null, from = null }) {
   const all = fields.flatMap(field => field.fields ?? [field]), boxes = new Map();
   const valueOf = key => boxes.get(key)(), before = {}, changed = () => all.filter(field => String(valueOf(field.key)) !== before[field.key]).map(field => field.key);
   const box = field => {
@@ -83,7 +84,7 @@ export function showForm({ title, about, fields, go, run, other = null }) {
     fill(leaving, 'What you wrote here is not saved. ', el('button', { class: 'link', type: 'button', onclick: () => close() }, 'Discard it'));
     return false;
   };
-  const close = showOverlay(form, { label: title, mayClose });
+  const close = showOverlay(form, { label: title, mayClose, from });
   (form.querySelector('[required]') ?? form.querySelector('.field'))?.focus();
   return close;
 }
