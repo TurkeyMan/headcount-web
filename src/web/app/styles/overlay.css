@@ -135,7 +135,8 @@
 .palette input { flex: 1; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: var(--text-title); }
 .palette .results { max-height: 46vh; padding: 6px; }
 .palette .row[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); }
-.palette .row[aria-selected="true"] .trailing { color: inherit; }
+.palette .row[aria-selected="true"] :is(.trailing, .detail, .pill) { color: inherit; }
+.palette .row[aria-selected="true"] .pill { background: none; outline: 1px solid; }
 .palette .foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--text-small); }
 .palette .none { padding: 18px 14px; color: var(--ink-3); }
 /* Importing a session: a form over the workspace, with the sessions as a list to choose from. */

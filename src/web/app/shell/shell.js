@@ -69,13 +69,14 @@ export function startShell(root, { company, memory, account = null, settings = [
 
   const newChat = company.chatWork ? () => showNewChat(company, { then: id => id && workspace.open('chat/' + id) }) : null;
   const newTicket = company.ticketWork ? () => showTicket(company, null, { then: id => id && workspace.open('ticket/' + id) }) : null;
+  const opens = entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) });
   const search = () => showPalette([
-    ...company.everything().map(entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) })),
+    ...company.everything().map(opens),
     ...MODES.map(mode => ({ title: 'Show ' + mode.title, group: 'Go to', run: () => state.set(now => ({ ...now, mode: mode.id })) })),
     ...(newChat ? [{ title: 'New chat', group: 'Do', run: newChat }] : []),
     ...(newTicket ? [{ title: 'New ticket', group: 'Do', run: newTicket }] : []),
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
-  ]);
+  ], company.search && ((words, show) => company.search(words, (rows, busy) => show(rows.map(opens), busy))));
 
   // A page of the settings may have news, such as a new version of the server. It is looked for now and again, and marked
   // on the way to that page.

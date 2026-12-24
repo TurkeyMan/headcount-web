@@ -13,9 +13,9 @@ export function travelOverlay(step) {
  * Shows `content` (an element with class "window") over everything. Gives a function that closes it.
  * travel(step), where given, goes back or forward in it.
  * mayClose() is asked before anything but that function closes it: a press outside it, Escape, or another overlay, which is
- * then not shown.
+ * then not shown. onClose() is called once it is gone.
  */
-export function showOverlay(content, { label, travel = () => {}, mayClose = () => true }) {
+export function showOverlay(content, { label, travel = () => {}, mayClose = () => true, onClose = () => {} }) {
   if (!mayCloseOpen()) return () => {};
   closeOpenOverlay();
   const returnTo = document.activeElement;
@@ -30,6 +30,7 @@ export function showOverlay(content, { label, travel = () => {}, mayClose = () =
     if (!overlay.isConnected) return;
     stopKeys(); overlay.remove(); closeOpenOverlay = () => {}; mayCloseOpen = () => true; travelOpen = null;
     returnTo?.focus?.();
+    onClose();
   }
   document.body.append(overlay);
   closeOpenOverlay = close; mayCloseOpen = mayClose; travelOpen = travel;
