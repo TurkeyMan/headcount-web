@@ -111,6 +111,9 @@ export function createWorkspace({ root, layout, describe, renderView, unsent, em
           act('more', 'More for this view', true, event => { const r = event.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, menuForView(view.id)); }))),
       el('div', { class: 'view-host', role: 'tabpanel' }, elementFor(view)));
   }
+  /** The gap between two panes: dragged, or moved with the arrows when it has the focus. */
+  const splitter = (way, dataset, before, after) => el('div', { class: 'splitter ' + way, role: 'separator', tabindex: '0', 'aria-orientation': way, 'aria-label': way === 'vertical' ? 'Width of the columns beside this' : 'Height of the parts above and below this',
+    'aria-valuenow': String(Math.round(100 * before / (before + after))), dataset });
   function draw(current) {
     forget(current);
     if (current.columns.length === 0) return drawEmpty();
@@ -119,9 +122,9 @@ export function createWorkspace({ root, layout, describe, renderView, unsent, em
     const scrolled = [...root.querySelectorAll('.scroll')].filter(node => node.scrollTop > 0)
       .map(node => ({ node, top: node.scrollTop, atEnd: node.scrollHeight - node.scrollTop - node.clientHeight < 40 }));
     keepTyping(root, () => fill(root, current.columns.flatMap((column, index) => [
-      index > 0 ? el('div', { class: 'splitter vertical', dataset: { before: String(index) } }) : null,
+      index > 0 ? splitter('vertical', { before: String(index) }, current.columns[index - 1].size, column.size) : null,
       el('div', { class: 'column', style: `flex: ${column.size} 1 0`, dataset: { column: column.id } }, column.stacks.flatMap((stack, row) => [
-        row > 0 ? el('div', { class: 'splitter horizontal', dataset: { rows: column.id } }) : null,
+        row > 0 ? splitter('horizontal', { rows: column.id, before: String(row) }, column.stacks[row - 1].size, stack.size) : null,
         stackElement(stack, stack.id === current.focus)])),
     ])));
     for (const { node, top, atEnd } of scrolled) if (node.isConnected) node.scrollTop = atEnd ? node.scrollHeight : top;
@@ -254,32 +257,48 @@ export function createWorkspace({ root, layout, describe, renderView, unsent, em
     ...copyItems(address, post),
   ];
 
-  // Resizing: drag the gap between two columns, or between the two rows of a column.
+  // Resizing: move the gap between two columns, or between the two rows of a column.
+  const STEP = 32;   // how far one press of an arrow goes
+  function resizing(splitter) {
+    const across = splitter.classList.contains('vertical'), min = across ? 220 : 120, [before, after] = [splitter.previousElementSibling, splitter.nextElementSibling];
+    const size = node => across ? node.getBoundingClientRect().width : node.getBoundingClientRect().height;
+    // Every pane is first held at the size it has, so only the two beside the gap change.
+    const panes = [...splitter.parentElement.children].filter(node => !node.classList.contains('splitter')), held = panes.map(size), [startBefore, startAfter] = [size(before), size(after)];
+    panes.forEach((node, index) => { node.style.flex = `${held[index]} 1 0`; });
+    return { across,
+      move(far) {
+        const by = Math.max(min - startBefore, Math.min(startAfter - min, far));
+        before.style.flex = `${startBefore + by} 1 0`; after.style.flex = `${startAfter - by} 1 0`;
+      },
+      keep() {
+        // Shares are kept small and relative, so a stored layout fits a window of any size.
+        const sizes = panes.map(size), least = Math.min(...sizes), relative = sizes.map(one => Math.round(one / least * 1000) / 1000);
+        change(l => across ? L.resizeColumns(l, relative) : L.resizeRows(l, splitter.dataset.rows, relative));
+      } };
+  }
   root.addEventListener('pointerdown', down => {
     const splitter = down.target.closest('.splitter');
     if (!splitter || down.button !== 0) return;
     down.preventDefault();
-    const [before, after] = [splitter.previousElementSibling, splitter.nextElementSibling];
-    const across = splitter.classList.contains('vertical');
-    const size = node => across ? node.getBoundingClientRect().width : node.getBoundingClientRect().height;
-    const [startBefore, startAfter] = [size(before), size(after)], min = across ? 220 : 120;
-    const shares = () => [...splitter.parentElement.children].filter(node => !node.classList.contains('splitter')).map(size);
+    const { across, move, keep } = resizing(splitter);
     splitter.classList.add('dragging');
-    // Every pane is first held at the size it has, so only the two beside the gap change while it is dragged.
-    const panes = [...splitter.parentElement.children].filter(node => !node.classList.contains('splitter')), held = panes.map(size);
-    panes.forEach((node, index) => { node.style.flex = `${held[index]} 1 0`; });
-    const moved = event => {
-      const by = Math.max(min - startBefore, Math.min(startAfter - min, across ? event.clientX - down.clientX : event.clientY - down.clientY));
-      before.style.flex = `${startBefore + by} 1 0`; after.style.flex = `${startAfter - by} 1 0`;
-    };
+    const moved = event => move(across ? event.clientX - down.clientX : event.clientY - down.clientY);
     const up = () => {
       removeEventListener('pointermove', moved); removeEventListener('pointerup', up);
       splitter.classList.remove('dragging');
-      // Shares are kept small and relative, so a stored layout fits a window of any size.
-      const sizes = shares(), least = Math.min(...sizes), relative = sizes.map(one => Math.round(one / least * 1000) / 1000);
-      change(l => across ? L.resizeColumns(l, relative) : L.resizeRows(l, splitter.dataset.rows, relative));
+      keep();
     };
     addEventListener('pointermove', moved); addEventListener('pointerup', up);
+  });
+  root.addEventListener('keydown', event => {
+    if (!event.target.matches('.splitter')) return;
+    const by = (event.target.matches('.vertical') ? { ArrowLeft: -STEP, ArrowRight: STEP } : { ArrowUp: -STEP, ArrowDown: STEP })[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const { rows, before } = event.target.dataset, { move, keep } = resizing(event.target);
+    move(by); keep();
+    // The panes were drawn anew around the same gap.
+    [...root.querySelectorAll('.splitter')].find(one => one.dataset.rows === rows && one.dataset.before === before)?.focus();
   });
 
   /** Where something dragged to (x, y) would land. */
