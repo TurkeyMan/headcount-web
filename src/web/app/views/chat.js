@@ -77,6 +77,7 @@ export function chatView({ what, sample, life }) {
   const isAgent = () => personNow()?.kind === 'agent', id = what.chat ? what.chat.id : '@' + what.person.handle;
   const talk = sample.watch.chat(id);
   let wanted = takePoint('chat/' + id), back = [];
+  const pointed = wanted !== null;   // opened by a link to one post, so on the chat
   life.until(onPoint(address => { if (address === 'chat/' + id) { wanted = takePoint(address); if (face === 'Chat') drawTalk(); } }));
   let context = null;
   const contextKept = { open: new Set(), shut: new Set(), read: new Map() };
@@ -164,12 +165,12 @@ export function chatView({ what, sample, life }) {
   });
   const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
   // The chat and the session each keep what was typed for them and not sent: it goes to one or the other, never both.
-  const unsent = { Chat: '', Session: '' };
+  const unsent = { Chat: '', Session: '' }, reasons = { Chat: '', Session: '' };   // reasons: why what stands there was not sent
   let writing = 'Chat';
   const show = name => { face = name; lastFace.set(id, name); fill(body, faces[name]()); composer.hidden = name === 'Context';
     if (name in unsent && name !== writing) { unsent[writing] = field.value; writing = name; field.value = unsent[name]; }
     field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
-    note.textContent = name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line';
+    note.textContent = reasons[name] || (name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line');
     tray.hidden = name !== 'Chat' || !pictures.length;
     if (name === 'Chat') drawTalk();
     if (name === 'Session') session.draw();
@@ -205,15 +206,19 @@ export function chatView({ what, sample, life }) {
     if (!text && !attached.length || !say) return;
     // The field clears and the message shows before Serve answers, so writing is never held up by the network.
     const kept = chat ? pictures.splice(0) : [], mine = { id: 'sending:' + ++sent, from: sample.company.me.handle, when: 'sending', text: text + (attached.length ? `\n\n*${attached.length === 1 ? 'A picture' : attached.length + ' pictures'} on the way*` : ''), sending: true };
-    field.value = ''; drawTray();
+    const settled = Promise.withResolvers();
+    root.dispatchEvent(new CustomEvent('sending', { detail: settled.promise }));
+    field.value = reasons[to] = ''; note.textContent = 'Sending…'; drawTray();
     if (chat) { sending.push(mine); drawTalk(); place.toEnd(); }
     const done = () => { if (sending.includes(mine)) { sending.splice(sending.indexOf(mine), 1); if (face === 'Chat') drawTalk(); } };
-    try { await say(); note.textContent = 'Sent'; await talk.refresh?.(); done(); }
+    try { await say(); note.textContent = 'Sent'; }
     catch (error) {
-      done(); note.textContent = 'Not sent: ' + error.message;
-      if (to !== writing) unsent[to] ||= text; else if (!field.value) field.value = text;
-      if (kept.length && !pictures.length) { pictures.push(...kept); drawTray(); }
-    }
+      // It goes back to where it was written, which may by now be another view of this chat, or none yet.
+      done(); root.dispatchEvent(new CustomEvent('returned', { detail: { unsent: { [to]: text }, pictures: kept,
+        says: { [to]: error.code === 'OUTCOME_UNKNOWN' ? 'This may not have been sent. Check the chat before sending it again.' : 'Not sent: ' + error.message } } }));
+      return;
+    } finally { settled.resolve(); }
+    try { await talk.refresh?.(); } finally { done(); }
   } }, 'Send');
   const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, send));
 
@@ -264,18 +269,24 @@ export function chatView({ what, sample, life }) {
     el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
     strip,
     body, composer);
-  // Moved to another window, the view takes along what was typed and not sent, for the chat and for the session. Where it
-  // is open there with something unsent of its own, that stays, and what comes goes under what is for the same place.
-  root.addEventListener('packing', event => Object.assign(event.detail, { face, unsent: { ...unsent, [writing]: field.value }, pictures: [...pictures] }));
+  // When the view goes, what was typed and not sent, for the chat and for the session, goes along to the next view of the
+  // same, here or in another window. Where something unsent stands there already, that stays, and what comes goes under it.
+  root.addEventListener('packing', event => {
+    unsent[writing] = field.value;
+    const stands = to => unsent[to].trim() || to === 'Chat' && pictures.length;
+    Object.assign(event.detail, { face, unsent: { ...unsent }, pictures: [...pictures], says: Object.fromEntries(Object.entries(reasons).filter(([to, why]) => why && stands(to))) });
+  });
   root.addEventListener('unpacking', event => {
-    const { face: from, unsent: come = {}, pictures: more = [] } = event.detail;
+    const { face: from, unsent: come = {}, pictures: more = [], says = {} } = event.detail, { selectionStart, selectionEnd } = field;
+    const midway = Boolean(field.value);
     unsent[writing] = field.value;
     const idle = !pictures.length && !Object.values(unsent).some(text => text.trim());
     for (const to of Object.keys(unsent)) if (come[to]?.trim() && come[to] !== unsent[to]) unsent[to] = unsent[to].trim() ? unsent[to] + '\n\n' + come[to] : come[to];
-    field.value = unsent[writing];
+    if (field.value !== unsent[writing]) { field.value = unsent[writing]; if (midway) field.setSelectionRange(selectionStart, selectionEnd); }
+    for (const to of Object.keys(reasons)) if (says[to]) { reasons[to] = says[to]; if (to === writing) note.textContent = says[to]; }
     pictures.push(...more); drawTray();
     // Session and Context are an agent's; whether this is one may not be known until the company has been read.
-    if (idle && faces[from] && from !== face) { if (isAgent()) { faceChoice.press(from); show(from); } else recalled = from; }
+    if (idle && faces[from] && from !== face && !pointed) { if (isAgent()) { faceChoice.press(from); show(from); } else recalled = from; }
   });
   return root;
 }

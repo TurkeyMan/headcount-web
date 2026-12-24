@@ -137,6 +137,36 @@ try {
   await direct.locator('.message', { hasText: 'How is it going?' }).waitFor({ timeout: 15_000 });
   pass('a first message to a person opens their chat, sent with Enter');
 
+  // A message that could not be sent comes back to the field, under what has been typed since, or when the chat is opened again.
+  const written = direct.getByLabel('Message'), sends = (url: URL) => url.pathname.endsWith('/tool/conv_post');
+  let stopped = Promise.withResolvers<() => void>(), reached = true;
+  await page.route(sends, async route => { await new Promise<void>(done => stopped.resolve(done)); await (reached ? route.fulfill({ status: 400, json: { ok: false, error: 'Not now' } }) : route.abort()); });
+  const failing = async (words: string) => { stopped = Promise.withResolvers(); await written.fill(words); await written.press('Enter'); return stopped.promise; };
+  let refuse = await failing('This one fails');
+  await written.fill('The next one');
+  await written.press('Home');
+  refuse();
+  await direct.getByText('Not sent: Not now').waitFor();
+  assert.equal(await written.inputValue(), 'The next one\n\nThis one fails');
+  assert.equal(await written.evaluate((field: HTMLTextAreaElement) => field.selectionStart), 0, 'the writer goes on where they were');
+  // With no answer it may have arrived all the same, and that is what is said.
+  reached = false;
+  refuse = await failing('This one fails later');
+  await row('Bo').click();
+  await direct.getByRole('heading', { name: 'Bo' }).waitFor();
+  refuse();
+  await row('Ada').click();
+  await direct.getByText('This may not have been sent').waitFor();
+  await page.unroute(sends);
+  // Why it is there stays with it for as long as it is not sent.
+  await row('Bo').click();
+  await direct.getByRole('heading', { name: 'Bo' }).waitFor();
+  await row('Ada').click();
+  await direct.getByText('This may not have been sent').waitFor();
+  assert.equal(await written.inputValue(), 'This one fails later');
+  await written.fill('');
+  pass('a message that could not be sent is not lost');
+
   // A pasted picture waits in the tray, goes with the message and shows in it.
   await direct.getByLabel('Message').evaluate(field => {
     const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));

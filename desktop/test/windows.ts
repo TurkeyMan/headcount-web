@@ -100,14 +100,141 @@ try {
 
   // The same from the menu of a tab, without a pointer to carry it.
   const fromMenu = async (page: Page, name: string, item: string) => { await tab(page, name).click({ button: 'right' }); await page.getByRole('menuitem', { name: item }).click(); };
+  await main.locator('.stack.focused').getByLabel('Message').fill('goes along');
   await fromMenu(main, 'Ada', 'Move to a window of its own');
   await count(2);
   torn = pages().find(page => page !== main)!;
   await becomes(torn, '[Ada]');
+  // What was typed went along, and none of it is left for the next view here.
+  await row('Ada').click({ button: 'right' });
+  await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+  await becomes(main, 'Bo [Ada]');
+  assert.equal(await main.locator('.stack.focused').getByLabel('Message').inputValue(), '');
   await fromMenu(torn, 'Ada', 'Move to the main window');
   await count(1);
   await becomes(main, 'Bo [Ada]');
+  assert.equal(await main.locator('.stack.focused').getByLabel('Message').inputValue(), 'goes along');
   pass('the menu of a tab does both');
+
+  // A tab whose message is still being sent goes once that is settled, so a message that fails goes along with the reason.
+  const ada = () => main.locator('.stack.focused');
+  await driven.app.evaluate(({ net }) => {
+    const held = (globalThis as any).held = { sent: [] as (() => void)[], over: () => { net.fetch = before; } }, before = net.fetch;
+    net.fetch = async (url: any, init: any) => {
+      if (!/\/tool\/conv_(open|post)$/.test(new URL(url).pathname)) return before.call(net, url, init);
+      await new Promise<void>(done => held.sent.push(done));
+      return Response.json({ ok: false, error: 'Not now' }, { status: 400 });
+    };
+  });
+  const refuse = () => driven.app.evaluate(() => (globalThis as any).held.sent.shift()());   // the one sent first
+  const failing = async (words = 'on its way', sent = 1) => {
+    await ada().getByLabel('Message').fill(words);
+    await ada().getByLabel('Message').press('Enter');
+    for (let tries = 0; await driven.app.evaluate(() => (globalThis as any).held.sent.length) !== sent; tries++) { assert.ok(tries < 100, 'nothing was sent'); await main.waitForTimeout(50); }
+  };
+  await failing();
+  await fromMenu(main, 'Ada', 'Move to a window of its own');
+  await main.waitForTimeout(300);
+  assert.equal(pages().length, 1, 'it waits');
+  await refuse();
+  await count(2);
+  torn = pages().find(page => page !== main)!;
+  await becomes(torn, '[Ada]');
+  await torn.getByText('Not sent: Not now').waitFor();
+  assert.equal(await torn.getByLabel('Message').inputValue(), 'on its way');
+  await fromMenu(torn, 'Ada', 'Move to the main window');
+  await count(1);
+  await becomes(main, 'Bo [Ada]');
+  await ada().getByText('Not sent: Not now').waitFor();
+  // One that takes too long keeps the tab where it is, also when the view it was sent from has been left and come back to.
+  await failing();
+  await tab(main, 'Bo').click();
+  await main.getByRole('button', { name: 'Close Ada' }).click();
+  await becomes(main, '[Bo]');
+  await row('Ada').click({ button: 'right' });
+  await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+  await becomes(main, 'Bo [Ada]');
+  await fromMenu(main, 'Ada', 'Move to a window of its own');
+  await main.getByRole('alert').getByText('still being sent').waitFor();
+  await main.getByRole('button', { name: 'Close', exact: true }).last().click();
+  assert.equal(pages().length, 1);
+  await refuse();
+  await ada().getByText('Not sent: Not now').waitFor();
+  assert.equal(await ada().getByLabel('Message').inputValue(), 'on its way');
+  // The same, refused in time: it goes along.
+  await failing();
+  await main.getByRole('button', { name: 'Close Ada' }).click();
+  await becomes(main, '[Bo]');
+  await row('Ada').click({ button: 'right' });
+  await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+  await becomes(main, 'Bo [Ada]');
+  await fromMenu(main, 'Ada', 'Move to a window of its own');
+  await main.waitForTimeout(300);
+  await refuse();
+  await count(2);
+  torn = pages().find(page => page !== main)!;
+  await becomes(torn, '[Ada]');
+  await torn.getByText('Not sent: Not now').waitFor();
+  assert.equal(await torn.getByLabel('Message').inputValue(), 'on its way');
+  await row('Ada').click({ button: 'right' });
+  await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+  await becomes(main, 'Bo [Ada]');
+  assert.equal(await ada().getByLabel('Message').inputValue(), '', 'none of it is left here');
+  await fromMenu(torn, 'Ada', 'Move to the main window');
+  await count(1);
+  // Closed while it waits to go, and opened again: that is another view, which stays, with all that is written and sent in it.
+  await failing('the first');
+  await fromMenu(main, 'Ada', 'Move to a window of its own');
+  await main.getByRole('button', { name: 'Close Ada' }).click();
+  await becomes(main, '[Bo]');
+  await row('Ada').click({ button: 'right' });
+  await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+  await becomes(main, 'Bo [Ada]');
+  await failing('the second', 2);
+  await ada().getByLabel('Message').fill('the third');
+  await refuse();
+  await main.waitForTimeout(400);
+  assert.equal(pages().length, 1, 'the view it was asked of has gone, so nothing goes');
+  assert.equal(await ada().getByLabel('Message').inputValue(), 'the third\n\nthe first');
+  await refuse();
+  await main.waitForTimeout(400);
+  assert.equal(await ada().getByLabel('Message').inputValue(), 'the third\n\nthe first\n\nthe second');
+  assert.equal(await picture(main), 'Bo [Ada]');
+  // The same once it has gone, before the other window has said whether it holds it: what went is there or here, never both.
+  const answer = (got: boolean | null) => driven.app.evaluate(({ ipcMain }, got) => {
+    const all = (ipcMain as any)._invokeHandlers, at = globalThis as any;
+    if (got !== null) return at.answer(got);
+    const was = all.get('received'), wait = new Promise(done => { at.answer = done; });
+    all.set('received', async (event: unknown, given: any) => { at.asked = true; const got = await wait; at.asked = false; all.set('received', was); return was(event, { ...given, got }); });
+  }, got);
+  for (const got of [true, false]) {
+    await ada().getByLabel('Message').fill('what went');
+    await answer(null);
+    await fromMenu(main, 'Ada', 'Move to a window of its own');
+    for (let tries = 0; !await driven.app.evaluate(() => (globalThis as any).asked); tries++) { assert.ok(tries < 100, 'it did not go'); await main.waitForTimeout(50); }
+    await main.getByRole('button', { name: 'Close Ada' }).click();
+    await becomes(main, '[Bo]');
+    await row('Ada').click({ button: 'right' });
+    await main.getByRole('menuitem', { name: 'Open in a new tab' }).click();
+    await becomes(main, 'Bo [Ada]');
+    assert.equal(await ada().getByLabel('Message').inputValue(), '', 'what went is on its way');
+    await ada().getByLabel('Message').fill('what is new');
+    await answer(got);
+    if (got) {
+      await main.waitForTimeout(400);
+      assert.equal(await ada().getByLabel('Message').inputValue(), 'what is new');
+      torn = pages().find(page => page !== main)!;
+      assert.equal(await torn.getByLabel('Message').inputValue(), 'what went');
+      await fromMenu(torn, 'Ada', 'Move to the main window');
+    } else {
+      await main.getByRole('alert').getByText('did not take it in').waitFor();
+      await main.getByRole('button', { name: 'Close', exact: true }).last().click();
+      assert.equal(await ada().getByLabel('Message').inputValue(), 'what is new\n\nwhat went');
+    }
+    await count(1);
+  }
+  await driven.app.evaluate(() => (globalThis as any).held.over());
+  pass('a tab waits for its message to be sent before it goes to another window');
 
   // The same chat open in both windows, with something unsent in each: moved together, neither is lost.
   await main.locator('.stack.focused').getByLabel('Message').fill('written here');
