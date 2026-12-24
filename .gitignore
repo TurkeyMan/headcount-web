@@ -3,6 +3,7 @@ node_modules/
 dist/
 desktop/out/
 desktop/server/
+desktop/server.new-*/
 desktop/web/
 *.tsbuildinfo
 
