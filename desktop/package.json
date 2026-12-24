@@ -18,6 +18,7 @@
     "test:app": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/app.ts",
     "test:own": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/own-server.ts",
     "test:manners": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/manners.ts",
+    "get-server": "node get-server.js",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "test:installed": "node test/installed.js",

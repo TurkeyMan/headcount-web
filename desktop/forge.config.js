@@ -14,9 +14,9 @@ export default {
     appBundleId: 'com.headcount.desktop',
     asar: true,
     icon: join(here, 'icon'),
-    // The program of the server the app can run itself, with the libraries it needs, where it was put here before packing.
+    // The program of the server the app can run itself, with the libraries it needs, where get-server.js put it here.
     extraResource: existsSync(join(here, 'server')) ? [join(here, 'server')] : [],
-    ignore: [/^\/test($|\/)/, /^\/linux($|\/)/, /^\/out($|\/)/, /^\/server($|\/)/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
+    ignore: [/^\/test($|\/)/, /^\/linux($|\/)/, /^\/out($|\/)/, /^\/server($|\/)/, /^\/(get-server\.js|server\.json)$/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
   },
   hooks: {
     // The client goes into the app as it stands: the new interface and the core under it.

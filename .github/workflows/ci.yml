@@ -66,6 +66,10 @@ jobs:
         with:
           node-version: '24.11.0'
           package-manager-cache: false
+      # For now, from the builds that are not published yet.
+      - run: gh run download 51475534214 -R TurkeyMan/headcount -n "Linux archive" -D "$RUNNER_TEMP/server" && npm run get-server -- "$RUNNER_TEMP"/server/headcount-*[pz]
+        working-directory: desktop
+        env: { GH_TOKEN: '${{ github.token }}' }
       # Each build is a later version than the one before, so installing it takes the place of what is there.
       - working-directory: desktop
         run: |
@@ -169,7 +173,7 @@ jobs:
         run: |
           ${{ matrix.ready }}
           ${{ matrix.install }} ./package/*
-          ldd /usr/lib/headcount-desktop/{Headcount,chrome_crashpad_handler} > needs
+          ldd /usr/lib/headcount-desktop/{Headcount,chrome_crashpad_handler,resources/server/headcount} > needs
           if grep 'not found' needs; then exit 1; fi
       - run: ${{ matrix.install-tools || matrix.install }} ${{ matrix.tools }}
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -245,10 +249,15 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/on-a-desktop"
           echo "ON_A_DESKTOP=$RUNNER_TEMP/on-a-desktop" >> "$GITHUB_ENV"
-      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows && $ON_A_DESKTOP npm run test:manners
+      # For now, from the builds that are not published yet.
+      - run: gh run download 51475534214 -R TurkeyMan/headcount -n "${{ matrix.system }} archive" -D "$RUNNER_TEMP/server" && npm run get-server -- "$RUNNER_TEMP"/server/headcount-*[pz]
+        working-directory: desktop
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows && $ON_A_DESKTOP npm run test:manners && $ON_A_DESKTOP npm run test:own
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
+          HEADCOUNT_OWN_SERVER: ${{ github.workspace }}/desktop/server/headcount${{ matrix.system == 'Windows' && '.exe' || '' }}
       - if: matrix.system == 'Windows'
         run: npm version --no-git-tag-version --allow-same-version 0.1.${{ github.run_number }} && npm run make
         working-directory: desktop
