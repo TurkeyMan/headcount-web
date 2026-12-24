@@ -18,11 +18,12 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
 /**
  * core: the client core's { createSession, SignInFailed }. origin: the server this relay speaks to, and the only one. fetch: the network. vault: where a remembered sign-in is
  * kept, { available, getItem, setItem, removeItem }; one that is not available remembers nothing. newId gives a unique id.
+ * mayBeSilent(error) tells whether a failed request may have reached a server that does not answer; see createSession.
  * ended({ byPerson }) is told when the sign-in ends: by the person signing out, or because the server refused it.
  * Gives { answer(request), close() }, where `request` is a Request whose path is asked of the server. Closing ends what
  * is under way, signs out, and asks, keeps and answers nothing after.
  */
-export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId, ended = () => {} }) {
+export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId, mayBeSilent, ended = () => {} }) {
   const held = new Map(), turns = new Map(), signingIn = new Set(), closed = new AbortController();
   /** In use, then parting from the server once nothing else is under way, then over. */
   let stage = 'open', leaving = false;
@@ -37,7 +38,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     const signal = AbortSignal.any([stage === 'parting' ? AbortSignal.timeout(PARTING) : closed.signal, ...(init.signal ? [init.signal] : [])]);
     return fetch(url, { ...init, signal, redirect: 'error', credentials: 'omit' });
   };
-  const session = createSession({ fetch: network, origin, mode: 'token', newId, onSignedOut: () => ended({ byPerson: leaving || stage !== 'open' }), lock: vault.available ? lock : undefined, stores: { session: untilOver(memory), remembered: untilOver(vault) } });
+  const session = createSession({ fetch: network, origin, mode: 'token', newId, mayBeSilent, onSignedOut: () => ended({ byPerson: leaving || stage !== 'open' }), lock: vault.available ? lock : undefined, stores: { session: untilOver(memory), remembered: untilOver(vault) } });
 
   /** Signs in by `way`, the session's signIn or setUp, with what the page asks it with. */
   async function signIn(request, way) {
@@ -47,7 +48,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     signingIn.add(signing);
     try { await signing; }
     catch (error) {
-      if (!(error instanceof SignInFailed)) throw error;
+      if (!(error instanceof SignInFailed) || error.status === 0) throw error;
       return json({ error: error.message }, error.status, error.retryAfter === null ? {} : { 'retry-after': String(error.retryAfter) });
     } finally { signingIn.delete(signing); }
     return json({ ok: true });
@@ -56,7 +57,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
   async function answer(request) {
     if (closed.signal.aborted) throw new Error('No longer in use');
     const { pathname, search } = new URL(request.url), post = request.method === 'POST';
-    if (pathname === '/api/auth/status') { const status = await session.status(); return json({ ...status, remember_allowed: Boolean(status.remember_allowed && session.canRemember) }); }
+    if (pathname === '/api/auth/status') { const status = await session.status(); return json({ ...status, remember_allowed: Boolean(status.remember_allowed && session.canRemember), signed_in: session.hasCredentials() }); }
     if (pathname === '/api/auth/login' && post) return signIn(request, session.signIn);
     if (pathname === '/api/auth/setup' && post) return signIn(request, session.setUp);
     if (pathname === '/api/auth/logout' && post) { leaving = true; try { await session.signOut(); } finally { leaving = false; } return json({ ok: true }); }

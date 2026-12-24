@@ -14,10 +14,10 @@ import { createWriteJournal } from './write-journal.js';
  * hrefFor(company, route): where a person opens a journal entry to check it; defaults to Serve's own page addresses.
  * live: a createLive() to share between companies; one is made when left out.
  * onJournalChange runs whenever unresolved changes may show differently. onSignedOut runs when Serve refuses the session.
- * Throws SignInRequired when nobody is signed in.
+ * signal: gives up making it; what the client asks later is not bound to it. Throws SignInRequired when nobody is signed in.
  */
-export async function createCompanyClient({ session, company = null, storage, newId, live = createLive(), hrefFor = companyPageHref, onJournalChange = () => {}, onSignedOut = () => {} }) {
-  const user = await loadServeUser(session.fetch);
+export async function createCompanyClient({ session, company = null, storage, newId, live = createLive(), hrefFor = companyPageHref, onJournalChange = () => {}, onSignedOut = () => {}, signal }) {
+  const user = await loadServeUser(path => session.fetch(path, { signal }));
   const headers = userHeaders(user), base = companyApiBase(company), ownKey = userStorageKey(user);
   const reader = createReader({ fetch: session.fetch, base, headers, onUnauthorized: onSignedOut });
   const journal = createWriteJournal({ storage, key: ownKey('headcount.writes'), pageId: newId(), newId, fetch: session.fetch, headers, company, hrefFor,

@@ -62,9 +62,11 @@ async function run() {
       return window;
     } });
   const vault = createVault({ file: join(app.getPath('userData'), 'sign-ins.json'), safeStorage });
+  // What Chromium says of an address with no server behind it, or none that can be trusted.
+  const NOWHERE = /ERR_(NAME_|CONNECTION_REFUSED|INTERNET_DISCONNECTED|ADDRESS_|CERT_|SSL_)/;
   const relayTo = origin => {
     const host = hostOf(origin);
-    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, ended: ({ byPerson }) => windows.signedOut(host, byPerson),
+    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message), ended: ({ byPerson }) => windows.signedOut(host, byPerson),
       fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) }) };
   };
   /** The one server pages are served for, { host, origin, relay }, or null while one is being chosen. No other has a way to it. */

@@ -16,9 +16,27 @@ import { SignInRequired } from './identity.js';
 
 /** Refresh this long before the session token expires, so a request in flight does not meet the expiry. */
 const REFRESH_MARGIN_MS = 60_000;
+/** How long to wait for a server to say what it is, to sign in or renew a sign-in, and to end one. One that stays silent may leave the connection open. */
+const STATUS_MS = 8_000, SIGN_IN_MS = 30_000, SIGN_OUT_MS = 10_000;
+/** How much longer where the page is hosted by what it asks. That may be asking a server itself, within the limits above, and is to answer first. */
+const HOSTED_MS = 5_000;
+/** Whether an answer stands for none: a proxy's word that the server behind it says nothing, or the empty 404 of one reached without a proxy. */
+const isNone = (response, text) => [502, 503, 504].includes(response.status) || response.status === 404 && !text && !response.headers.get('content-type');
+
+export class NoAnswer extends Error {
+  constructor() { super('No answer came in time.'); }
+}
+
+/** Gives what ask(signal) gives, or throws NoAnswer once `ms` have gone by, whether or not `ask` heeds the signal. */
+export async function within(ms, ask) {
+  const limit = new AbortController();
+  let timer;
+  const up = new Promise((_, fail) => { timer = setTimeout(() => { fail(new NoAnswer()); limit.abort(); }, ms); });
+  try { return await Promise.race([ask(limit.signal), up]); } finally { clearTimeout(timer); }
+}
 
 export class SignInFailed extends Error {
-  /** status: the HTTP status. retryAfter: seconds to wait when sign-in is throttled, else null. */
+  /** status: the HTTP status, or 0 when no answer came. retryAfter: seconds to wait when sign-in is throttled, else null. */
   constructor(message, status, retryAfter = null) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 
@@ -33,8 +51,11 @@ export const credentialsKey = origin => 'headcount:session:' + origin;
  * setItem and removeItem; and, for "remember me", lock(name, run), which runs `run` while no other window of
  * this client runs the same name. Renewing a remembered sign-in from two windows at once makes Serve revoke the
  * device, so without a lock nothing is remembered: `canRemember` is false and the remembered store is not used.
+ *
+ * mayBeSilent(error): whether a request that failed with `error` may have reached a server that chose not to answer. Where
+ * the host cannot tell, every failure may be one.
  */
-export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'cookie', stores = {}, lock, newId, now = () => Date.now(), onSignedOut = () => {} }) {
+export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'cookie', stores = {}, lock, newId, now = () => Date.now(), mayBeSilent = () => true, onSignedOut = () => {} }) {
   if (mode !== 'cookie' && mode !== 'token') throw new Error('Unknown sign-in mode: ' + mode);
   if (mode === 'token' && typeof newId !== 'function') throw new Error('Token sign-in needs newId');
   const canRemember = mode === 'cookie' || typeof lock === 'function';
@@ -72,10 +93,17 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
   if (mode === 'token') credentials = readStore(stores.session) ?? readStore(remembered());
 
   /** A request that carries no credential of any kind: sign-in, refresh and the public status. */
-  const anonymous = (path, body) => fetch(origin + path, body === undefined
-    ? { credentials: mode === 'token' ? 'omit' : 'same-origin' }
-    : { method: 'POST', headers: json, body: JSON.stringify(body), credentials: mode === 'token' ? 'omit' : 'same-origin' });
-  const errorText = async response => { try { return (await response.json()).error || response.statusText; } catch { return response.statusText; } };
+  const anonymous = (path, body, signal) => fetch(origin + path, body === undefined
+    ? { signal, credentials: mode === 'token' ? 'omit' : 'same-origin' }
+    : { signal, method: 'POST', headers: json, body: JSON.stringify(body), credentials: mode === 'token' ? 'omit' : 'same-origin' });
+  const limited = (ms, ask) => within(mode === 'cookie' ? ms + HOSTED_MS : ms, ask);
+  /** Asks without a credential and reads the whole answer in that time: { status, ok, headers, none, said, error }. `said` is null when it is not JSON. */
+  const heard = (ms, path, body) => limited(ms, async signal => {
+    const response = await anonymous(path, body, signal), text = await response.text();
+    let said = null;
+    try { said = JSON.parse(text); } catch {}
+    return { status: response.status, ok: response.ok, headers: response.headers, none: isNone(response, text), said, error: said?.error || response.statusText };
+  });
 
   /**
    * Trades the refresh credential for a new pair. One at a time across every window: Serve revokes the device
@@ -92,10 +120,9 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
           if (!latest || latest.sign_in !== held.sign_in) { drop({ clear: false }); throw new SignInRequired(); }
           // Another window renewed this same sign-in while this one waited: use its pair, the held one is spent.
           if (latest.refresh_token !== held.refresh_token) { credentials = latest; return; }
-          const response = await anonymous('/api/auth/refresh', { refresh_token: held.refresh_token });
+          const response = await heard(SIGN_IN_MS, '/api/auth/refresh', { refresh_token: held.refresh_token }), issued = response.said;
           if (response.status === 401 || response.status === 403) { drop({ clear: true }); throw new SignInRequired(); }
-          if (!response.ok) throw new Error('Could not renew the session: ' + await errorText(response));
-          const issued = await response.json();
+          if (!response.ok || typeof issued?.token !== 'string') throw new Error('Could not renew the session: ' + response.error);
           // Signed out or replaced in this window while Serve answered: the new pair belongs to nobody here.
           if (credentials?.sign_in !== held.sign_in) throw new SignInRequired();
           // The device's entry is written only if it is still the one this renewal started from. Anything else
@@ -144,13 +171,16 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
    */
   async function begin(path, asked, remember) {
     remember = remember && canRemember;
-    const response = await anonymous(path, mode === 'token' ? { ...asked, remember, mode } : { ...asked, remember });
+    const response = await heard(SIGN_IN_MS, path, mode === 'token' ? { ...asked, remember, mode } : { ...asked, remember })
+      .catch(error => { throw new SignInFailed(error.message, 0); });
+    if (response.none) throw new SignInFailed(response.error, 0);
     if (!response.ok) {
       const wait = Number(response.headers.get('retry-after'));
-      throw new SignInFailed(await errorText(response), response.status, response.status === 429 && Number.isFinite(wait) ? wait : null);
+      throw new SignInFailed(response.error, response.status, response.status === 429 && Number.isFinite(wait) ? wait : null);
     }
     if (mode !== 'token') return;
-    const next = { ...await response.json(), sign_in: newId() };
+    if (typeof response.said?.token !== 'string') throw new Error('What answered is not a Headcount server.');
+    const next = { ...response.said, sign_in: newId() };
     // A remembered sign-in replaces the device's entry, so it waits its turn behind a renewal under way.
     if (next.refresh_token) await lock('headcount:refresh:' + origin, async () => keep(next));
     else keep(next);
@@ -161,11 +191,19 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     /** Whether a sign-in can be remembered here. False in token mode without a lock shared by every window. */
     canRemember,
     fetch: authorised,
-    /** Whether this Serve has its first user, and whether it lets people be remembered. Needs no sign-in. */
+    /**
+     * Whether this Serve has its first user, and whether it lets people be remembered. Needs no sign-in. One on the public
+     * internet says nothing before a sign-in, so for an https address silence gives { silent: true } with what holds for
+     * such a server, and only signing in tells the rest. Any other Serve answers, so there silence throws.
+     */
     async status() {
-      const response = await anonymous('/api/auth/status');
-      if (!response.ok) throw new Error('Could not reach Serve: ' + await errorText(response));
-      return response.json();
+      const response = await heard(STATUS_MS, '/api/auth/status').catch(error => {
+        if (!origin.startsWith('https:') || !mayBeSilent(error)) throw error;
+        return null;
+      });
+      if (!response || origin.startsWith('https:') && response.none) return { bootstrapped: true, remember_allowed: true, silent: true };
+      if (!response.ok || !response.said) throw new Error('Could not reach Serve: ' + response.error);
+      return response.said;
     },
     /** True when a credential is held. Always null in cookie mode, where only Serve knows; ask `fetch` instead. */
     hasCredentials: () => mode === 'cookie' ? null : credentials !== null,
@@ -178,7 +216,7 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     setUp: ({ company, name, username, password, remember = false }) => begin('/api/auth/setup', { company, name, username, password }, remember),
     /** Ends the session on Serve and forgets the credential. The credential is forgotten even when Serve cannot be reached. */
     async signOut() {
-      try { await authorised('/api/auth/logout', { method: 'POST', headers: json, body: '{}' }); }
+      try { await limited(SIGN_OUT_MS, signal => authorised('/api/auth/logout', { method: 'POST', headers: json, body: '{}', signal })); }
       catch {}
       if (mode === 'token') drop({ clear: true }); else onSignedOut();
     },

@@ -98,6 +98,41 @@ try {
   pass('an ordinary sign-in ends with the app; no password is written anywhere');
   assert.deepEqual(problems, []);
 
+  // One on the public internet says nothing before a sign-in. An address with no server is still told apart from it. The
+  // addresses are made up: what is asked of the first goes to a server here, less what a public one leaves unanswered.
+  await driven.app.evaluate(({ net }, real) => {
+    const before = net.fetch;
+    net.fetch = async (url: any, init: any) => {
+      const { origin, pathname, search } = new URL(url);
+      if (origin === 'https://nowhere.example') throw new Error('net::ERR_NAME_NOT_RESOLVED');
+      if (origin !== 'https://quiet.example') return before.call(net, url, init);
+      if ((globalThis as any).stalled) return new Promise(() => {});
+      if (!init.headers?.authorization && !/\/auth\/(login|refresh)$/.test(pathname)) throw new Error('net::ERR_EMPTY_RESPONSE');
+      return before.call(net, real + pathname + search, init);
+    };
+  }, north.origin);
+  await page.getByLabel('Serve address').fill('https://nowhere.example');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Could not reach a Headcount server at https://nowhere.example' }).waitFor();
+  await page.getByLabel('Serve address').fill('https://quiet.example');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByText('One on the internet says nothing before you sign in.').waitFor();
+  await signIn(page, north.account, true);
+  await team(page, 'Ada');
+  await page.reload();
+  await team(page, 'Ada');
+  // It may also leave the connection open: the app gives up on it before the page does, and the page says so.
+  await driven.app.evaluate(() => { (globalThis as any).stalled = true; });
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign in again' }).waitFor({ timeout: 40_000 });
+  await driven.app.evaluate(() => { (globalThis as any).stalled = false; });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await team(page, 'Ada');
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByText('Sign out and change server…').click();
+  await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  pass('a server that says nothing before a sign-in is signed in to, and an address with no server is said at once');
+
   // What a server answers is never a page of the app: a page cannot go to it, and one shown all the same runs nothing.
   await page.getByLabel('Serve address').fill(`http://127.0.0.1:${(harmful.address() as AddressInfo).port}`);
   await page.getByRole('button', { name: 'Connect' }).click();
