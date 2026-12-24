@@ -5,6 +5,7 @@ import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { createStore } from '../ui/store.js';
 import { renderView } from '../views/index.js';
+import { standsFor } from '../ui/parts.js';
 import { enableLinks } from '../workspace/links.js';
 import { createWorkspace } from '../workspace/workspace.js';
 import { hireForm, showHire } from './hire.js';
@@ -69,7 +70,7 @@ export function startShell(root, { company, memory, account = null, settings = [
       { label: `Delete ${person.name}…`, run: () => showLeave(company, person, 'delete') }] : [];
     return [...workspace.menuForAddress(address, at.post), ...(details.length || runsOn.length || pauses.length ? ['divider', ...details, ...runsOn, ...pauses] : []), ...leaves];
   };
-  enableLinks(frame, { ...workspace, menuForAddress });
+  enableLinks(frame, { ...workspace, menuForAddress, standsFor: async address => { await company.learn?.(address); return standsFor(company.describe(address)); } });
 
   const newChat = company.chatWork ? () => showNewChat(company, { then: id => id && workspace.open('chat/' + id) }) : null;
   const startWorker = pool => showWorker(company, { pool, then: meet });

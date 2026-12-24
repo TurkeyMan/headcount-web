@@ -4,11 +4,17 @@
 import { showMenu } from '../ui/menu.js';
 import { point } from '../ui/pointed.js';
 
-/** menuForAddress(address, { x, y, post }) gives the menu items; the point is where the menu was asked for, and post the one post of a chat the link names, if any. */
-export function enableLinks(root, { open, openBeside, menuForAddress }) {
+/** menuForAddress(address, { x, y, post }) gives the menu items; the point is where the menu was asked for, and post the one post of a chat the link names, if any. standsFor(address) gives, or promises, what a reference to it says when pointed at. */
+export function enableLinks(root, { open, openBeside, menuForAddress, standsFor = () => null }) {
   // A link to one post of a chat says which post before the chat is opened, so the chat can mark it.
   const addressOf = event => { const link = event.target.closest?.('[data-address]'); if (link?.dataset.post) point(link.dataset.address, link.dataset.post); return link?.dataset.address; };
   const postOf = event => event.target.closest('[data-address]').dataset.post;
+  root.addEventListener('pointerover', async event => {
+    const link = event.target.closest?.('.ref[data-address]');
+    if (!link || link.title) return;
+    const says = await Promise.resolve(standsFor(link.dataset.address)).catch(() => null);
+    if (says && says !== link.textContent && !link.title) link.title = says;
+  });
   root.addEventListener('click', event => {
     const address = addressOf(event);
     if (!address) return;
