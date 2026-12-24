@@ -283,6 +283,8 @@
 .prose h3 { margin: 18px 0 0; font-size: var(--text-title); }
 .prose h4, .prose h5, .prose h6 { margin: 14px 0 0; font-size: var(--text); }
 .prose ul, .prose ol { margin: 6px 0 0; padding-left: 22px; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
 .prose code { padding: 0 3px; border-radius: 3px; background: var(--panel); font: 0.92em var(--font-mono); }
 .prose pre { margin: 8px 0 0; padding: 8px; overflow: auto; background: var(--panel); font: var(--text-small)/1.5 var(--font-mono); }
 .prose blockquote { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
