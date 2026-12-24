@@ -32,6 +32,8 @@
 .setting.wide .control > .field { width: 100%; }
 .setting .value { font-weight: 600; }
 .field.long { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
+/* It grows with its text, as far as leaves the rest of the page in sight. */
+.settings .field.long { field-sizing: content; min-height: 56px; max-height: 65vh; }
 .long-field { display: grid; gap: 2px; }
 .long-field .length { justify-self: end; color: var(--ink-3); font-size: var(--text-tiny); }
 .number-field { display: inline-flex; align-items: center; gap: 6px; }
