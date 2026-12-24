@@ -108,12 +108,21 @@ try {
   watch(second);
   await second.goto(clientOrigin + '/app/');
   await signedIn(second);
+  const status = /\/api\/auth\/status$/;
+  await page.route(status, route => route.abort());
   await signOut(second);
   await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  assert.equal(await second.getByRole('alert').innerText(), '', 'who signs out knows it');
   assert.doesNotMatch((await stored(second)).device, /hc_(sess|ref)_/);
-  // The first window finds out on its next read: Serve ended the device.
-  await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor({ timeout: 10_000 });
-  pass('remember me opens a new window signed in; signing out there ends it everywhere');
+  // The first window finds out on its next read: Serve ended the device. It says so once it can reach Serve again.
+  await page.getByText('Could not reach a Headcount Serve at ' + serve).waitFor({ timeout: 10_000 });
+  await page.unroute(status);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByText('You have been signed out.').waitFor({ timeout: 10_000 });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  assert.equal(await page.getByRole('alert').innerText(), '', 'it is said once');
+  pass('remember me opens a new window signed in; signing out there ends it everywhere, and the first window says so');
 
   assert.deepEqual(problems, []);
   for (const url of requests) {
