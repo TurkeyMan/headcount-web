@@ -1,5 +1,5 @@
 // The GitHub page of the settings on a company read from Serve, in a real browser: a token is connected, what it
-// reaches is shown, agents are let to push through it, and it is disconnected.
+// reaches is shown, agents are let to push through it, a repository is linked to a project, and it is disconnected.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startFileServer } from '../fixtures/file-server.ts';
@@ -45,9 +45,32 @@ try {
   await assert.doesNotReject(async () => { for (let i = 0; access() !== 'read_write'; i++) { if (i > 50) throw new Error('not saved'); await page.waitForTimeout(100); } });
   console.log('PASS a token is connected and agents are let to push through it');
 
-  // A project is linked to a repository the connection reaches, and unlinked after asking.
   const nav = (name: string) => settings.locator('nav').getByRole('button', { name, exact: true });
+  // The same page says which project each repository is for, and links it to one.
   const linked = () => fixture.h.db.all<{ base: string; access: string }>('SELECT base, access FROM forge_project_repositories');
+  const reached = settings.locator('.setting[data-key="repositories"] tbody tr', { hasText: 'example/repository' });
+  await reached.getByText('none yet').waitFor();
+  await settings.getByRole('button', { name: 'Link to a project' }).click();
+  assert.equal(await form.getByLabel('Repository').inputValue(), await form.getByLabel('Repository').locator('option', { hasText: 'example/repository' }).getAttribute('value'));
+  await form.getByLabel('Project').selectOption({ label: 'Repository project' });
+  await form.getByLabel('Agents may').selectOption('read_only');
+  await form.getByRole('button', { name: 'Link to a project' }).click();
+  await reached.getByText('Repository project').waitFor();
+  assert.deepEqual(linked().map(one => [one.base, one.access]), [['main', 'read_only']]);
+  // A project whose links cannot be read is named, beside the link that is known.
+  fixture.h.defineProject({ by: 1, slug: 'unread', name: 'Unread project' });
+  const unread = (url: URL) => url.pathname.endsWith('/project/unread/forge');
+  await page.route(unread, route => route.fulfill({ status: 500, json: { error: 'Not now.' } }));
+  const again = async () => { await nav('GitHub').click(); await settings.locator('.item-list .row', { hasText: 'Fixture token' }).click(); };
+  await again();
+  await reached.getByText('Repository project · could not read Unread project').waitFor();
+  await page.unroute(unread);
+  await again();
+  await reached.getByText('Repository project', { exact: true }).waitFor();
+  fixture.h.db.run('DELETE FROM forge_project_repositories');
+  console.log('PASS a repository is linked to a project from the connection that reaches it');
+
+  // A project is linked to a repository the connection reaches, and unlinked after asking.
   await nav('Projects').click();
   await settings.locator('.item-list .row', { hasText: 'Repository project' }).click();
   await settings.getByRole('button', { name: 'Link a repository' }).click();
