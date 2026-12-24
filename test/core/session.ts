@@ -363,6 +363,12 @@ try {
       const noAnswer = (error: unknown) => error instanceof SignInFailed && error.status === 0;
       // A server reached without the proxy before it answers with an empty 404 and no word of what it is.
       const empty = async () => new Response(null, { status: 404 }), notFound = async () => Response.json({ error: 'Not found' }, { status: 404 });
+      // One behind a proxy that says so for it, with a page of its own.
+      for (const status of [502, 520, 524]) {
+        const page = async () => new Response('<!doctype html><title>error</title>', { status, headers: { 'content-type': 'text/html' } });
+        assert.deepEqual(await to(page).status(), silent);
+        await assert.rejects(to(page).signIn({ login: 'ada', password: 'x' }), noAnswer);
+      }
       assert.deepEqual(await to(empty).status(), silent);
       await assert.rejects(to(empty).signIn({ login: 'ada', password: 'x' }), noAnswer);
       await assert.rejects(to(notFound).status(), /Not found/);
