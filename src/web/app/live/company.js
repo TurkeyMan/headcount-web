@@ -294,8 +294,28 @@ export function createLiveCompany({ client, name, files = null }) {
   const firsts = new Map();   // the last message on its way to a person whose chat is not known yet
   // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
   // since the names and numbers in it are their company's.
-  const messagesOf = conversation => ({ whole: !(conversation.total_messages > conversation.messages.length), peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
-    messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body, afar: String(message.author).includes(':') })) });
+  const messagesOf = conversation => {
+    // A chat that is not among the open ones the reader is in is known once it has been read.
+    if (conversation.id && !chats.some(one => one.id === conversation.id)) {
+      const seen = { id: conversation.id, title: conversation.title, peer: !!conversation.cross_company, members: conversation.members.map(bare), unread: 0 };
+      if (JSON.stringify(seenChats.get(seen.id)) !== JSON.stringify(seen)) { seenChats.set(seen.id, seen); queueMicrotask(() => revision.set(n => n + 1)); }
+    }
+    return { ...chatFacts(conversation), whole: !(conversation.total_messages > conversation.messages.length), peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
+    messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body, afar: String(message.author).includes(':') })) };
+  };
+  const chatFacts = conversation => conversation.id ? { about: { title: conversation.title, agenda: conversation.agenda ?? '', tags: conversation.tags ?? [], members: conversation.members.map(bare), concluded: conversation.status === 'concluded', summary: conversation.summary ?? '' } } : {};
+  const seenChats = new Map();
+  const thenReadChat = (id, change) => change.finally(() => { if (id) client.watch.conversation(id).refresh?.(); chatPage.refresh?.(); });
+  // The chats that were concluded are read when they are asked for, a page at a time.
+  const ended = { rows: [], next: null, more: false, failed: false, read: false };
+  async function readConcluded(further = false) {
+    try {
+      const page = await client.api.conversations.page({ mode: 'mine', status: 'concluded', limit: 40, ...(further ? { cursor: ended.next } : {}) });
+      const rows = page.rows.map(row => ({ id: row.id, title: row.title, last: row.summary ?? '' }));
+      Object.assign(ended, { rows: further ? [...ended.rows, ...rows] : rows, next: page.nextCursor, more: page.hasMore, failed: false, read: true });
+    } catch { ended.failed = true; }
+    revision.set(n => n + 1);
+  }
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
@@ -537,6 +557,15 @@ export function createLiveCompany({ client, name, files = null }) {
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
     },
 
+    /** Chats that were concluded: { rows, more, failed, read }, once read(further) has asked for them. */
+    concluded: { get now() { return ended; }, read: readConcluded },
+    /** What can be done with a chat besides talking in it. open gives the id of the new one. */
+    chatWork: {
+      open: async chat => /C-\d+/.exec(await thenReadChat(null, client.api.conversations.open(chat)))?.[0],
+      add: (id, people) => thenReadChat(id, client.api.conversations.invite(id, people)),
+      edit: (id, changes) => thenReadChat(id, client.api.conversations.edit(id, changes)),
+      conclude: (id, summary) => thenReadChat(id, client.api.conversations.conclude(id, summary)).then(() => { if (ended.read) void readConcluded(); }),
+    },
     /** Making and changing tickets, for the forms in shell/ticket-forms.js. People go by their handles here, and a status by Serve's word for it. */
     ticketWork: {
       projects: async () => (given => given.projects ?? given)(await client.api.projects.list()).map(project => ({ value: project.slug, label: project.name })),
@@ -623,7 +652,7 @@ export function createLiveCompany({ client, name, files = null }) {
         return { kind: 'chat', icon: 'chats', title: person.name, subtitle: person.role, unread: 0, person };
       }
       if (kind === 'chat') {
-        const chat = chats.find(one => one.id === id) ?? { id, title: id, members: [] };
+        const chat = chats.find(one => one.id === id) ?? seenChats.get(id) ?? { id, title: id, members: [] };
         // A chat of two is that person's too, so it offers all that their own does. Under the title Serve gives a chat nobody named, it goes by them.
         const other = !chat.peer && chat.members.length === 2 && chat.members.includes(bare(me)) && personOf(chat.members.find(one => one !== bare(me)));
         if (other) return { kind: 'chat', icon: 'chats', title: [`@${bare(me)} ↔ @${other.handle}`, `@${other.handle} ↔ @${bare(me)}`].includes(chat.title) ? other.name : chat.title, subtitle: other.role, unread: chat.unread, chat, person: other };

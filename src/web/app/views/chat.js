@@ -3,6 +3,8 @@
 // The view follows the messages, the agent's activity and the company, so each part stays current.
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { showAddPeople, showConclude, showNameChat } from '../shell/chat-forms.js';
+import { showMenu } from '../ui/menu.js';
 import { showModelPicker } from '../shell/model-picker.js';
 import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill, stateTone } from '../ui/parts.js';
 import { showPicture } from '../ui/picture-viewer.js';
@@ -75,8 +77,8 @@ const lastFace = new Map();
  */
 export function chatView({ what, sample, life, inside = null }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
-  // A chat of two is with a person as well, once the company has been read.
-  const personNow = () => { const person = sample.describe('chat/' + id).person ?? what.person; return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
+  // A chat of two is with a person as well, once the company has been read, and no longer once more people are in it.
+  const personNow = () => { const now = sample.describe('chat/' + id), person = now.person ?? (now.chat?.members.length > 2 ? null : what.person); return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
   const handleNow = () => personNow().handle;
   // Whether this is an agent is asked each time too: a view restored before the company has been read does not know yet.
   const isAgent = () => personNow()?.kind === 'agent', id = what.chat ? what.chat.id : '@' + what.person.handle;
@@ -174,7 +176,7 @@ export function chatView({ what, sample, life, inside = null }) {
   let writing = 'Chat';
   const show = name => { face = name; lastFace.set(id, name); fill(body, faces[name]()); composer.hidden = name === 'Context';
     if (name in unsent && name !== writing) { unsent[writing] = field.value; writing = name; field.value = unsent[name]; }
-    field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : inside?.ask ?? 'Write to ' + what.title;
+    invite(name);
     note.textContent = reasons[name] || (name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line');
     tray.hidden = name !== 'Chat' || !pictures.length;
     if (name === 'Chat') drawTalk();
@@ -198,6 +200,7 @@ export function chatView({ what, sample, life, inside = null }) {
     }
     return found.length > 0;
   };
+  const invite = name => { field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : inside?.ask ?? 'Write to ' + sample.describe('chat/' + id).title; };
   const field = el('textarea', { rows: '2', placeholder: inside?.ask ?? 'Write to ' + what.title, 'aria-label': inside ? 'Question' : 'Message',
     onkeydown: event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } },
     onpaste: event => { if (sample.picture && face === 'Chat' && take(event.clipboardData?.files ?? [])) event.preventDefault(); },
@@ -230,7 +233,7 @@ export function chatView({ what, sample, life, inside = null }) {
   // While the agent is in a turn, that can be stopped: the one shown as the button is pressed, and no later one. The button
   // waits for as long as that turn goes on. How it ended is not known, only that it did, so no more is said.
   let turn = null, asked = null;
-  const turnNow = () => { if (!turn && sample.stop && isAgent()) life.follow(turn = sample.watch.turn(handleNow()), drawStop); return turn?.value ?? null; };
+  const turnNow = () => { if (!turn && sample.stop && isAgent()) life.follow(turn = sample.watch.turn(handleNow()), drawStop); return isAgent() ? turn?.value ?? null : null; };
   let shownTurn = null;
   const stop = el('button', { class: 'button', hidden: '', title: 'Stops the turn it is in at once, maybe midway through a step. It is not paused.', onclick: async () => {
     const mine = { turn: shownTurn, taken: false };
@@ -255,6 +258,26 @@ export function chatView({ what, sample, life, inside = null }) {
   const faceChoice = segments(Object.keys(faces), show), strip = el('div', { class: 'activity-place' });
   // The shell opens a person's settings from here, as it does from their menu.
   const settings = el('button', { class: 'icon-button' }, icon('settings'));
+  // A chat of its own, unlike the one with a person, can take more people in, be named, and be concluded.
+  const manage = el('button', { class: 'icon-button', hidden: '', 'aria-label': 'Change this chat', title: 'Change this chat', 'aria-haspopup': 'menu', onclick: event => {
+    const at = event.currentTarget.getBoundingClientRect(), about = talk.value.about;
+    showMenu(at.left, at.bottom + 4, [{ label: 'Add people…', run: () => showAddPeople(sample, id, about) }, { label: 'Name and tags…', run: () => showNameChat(sample, id, about) },
+      { label: about.concluded ? 'Change what came of it…' : 'Conclude…', run: () => showConclude(sample, id, about) }]);
+  } }, icon('more'));
+  const outcome = el('div', { class: 'now-line outcome-line', hidden: '' });
+  const drawAbout = () => {
+    const about = talk.value?.about;
+    manage.hidden = !about || !sample.chatWork || id.startsWith('@') || talk.value.peer;
+    outcome.hidden = !about?.concluded;
+    if (about?.concluded) fill(outcome, el('b', {}, 'Concluded'), about.summary ? prose(about.summary, sample.addressOfRef, labelOf) : null, el('p', { class: 'quiet' }, 'It opens again when someone writes in it.'));
+  };
+  const SHOWN_MEMBERS = 8;
+  /** Who is in a chat of several, and what it is for and found by. */
+  const groupFacts = about => {
+    const others = about.members.filter(handle => handle !== sample.company.me.handle);
+    return [about.members.includes(sample.company.me.handle) ? el('span', {}, 'You and') : null, others.slice(0, SHOWN_MEMBERS).map(handle => ref('chat/@' + handle, '@' + handle)), others.length > SHOWN_MEMBERS ? el('span', { title: others.slice(SHOWN_MEMBERS).map(handle => '@' + handle).join(', ') }, `and ${others.length - SHOWN_MEMBERS} more`) : null,
+      about.agenda ? el('span', { class: 'truncate', title: about.agenda }, about.agenda) : null, about.tags.map(tag => el('span', { class: 'pill' }, tag))];
+  };
   let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
   const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(handleNow()), drawHead); return queued; };
   const asks = el('div', { class: 'asks' });
@@ -265,13 +288,16 @@ export function chatView({ what, sample, life, inside = null }) {
     drawAsks(person);
     drawStop();
     heading.textContent = sample.describe('chat/' + id).title;
-    faceChoice.hidden = !isAgent();
+    invite(face);
+    faceChoice.hidden = strip.hidden = !isAgent();
+    if (faceChoice.hidden && face !== 'Chat') { faceChoice.press('Chat'); show('Chat'); }
     mark.hidden = settings.hidden = !person;
     if (person) { settings.dataset.settingsOf = person.handle; settings.title = `Settings for ${person.name}`; settings.setAttribute('aria-label', settings.title); }
     // A link to one post is an ask for the chat; otherwise the view opens on what was last read here.
     if (recalled && isAgent()) { const name = recalled; recalled = null; if (!wanted && name !== face) { faceChoice.press(name); show(name); } }
     if (isAgent() && !strip.firstChild) strip.append(activityStrip(sample.watch.activity(handleNow()), life));
-    if (!person) return fill(facts, what.subtitle);
+    if (!inside) drawAbout();
+    if (!person) return fill(facts, talk.value?.about && !talk.value.peer ? groupFacts(talk.value.about) : what.subtitle);
     fill(mark, avatar(person, { large: true, warmth: sample.warmthOf(person) }));
     const model = person.model ? sample.modelOf(person) : null;
     const modelFace = model ? [modelBadge(model, { working: person.state === 'working' }), modelText(person), person.account ? el('span', { class: 'account' }, 'on ' + person.account) : null] : null;
@@ -303,11 +329,11 @@ export function chatView({ what, sample, life, inside = null }) {
 
   if (sample.reading) life.until(sample.reading(id));   // what is open is being read, so it does not count as unread
   life.follow(talk, drawTalk);
-  if (!inside) { life.follow(sample.revision, () => { drawHead(); if (session && face === 'Session') drawSession(); }); drawHead(); }
+  if (!inside) { life.follow(sample.revision, () => { drawHead(); if (session && face === 'Session') drawSession(); }); life.follow(talk, drawHead); drawHead(); }
   drawTalk();
   const root = inside ? el('div', { class: 'talk' }, body, composer) : el('article', { class: 'view' },
-    el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
-    strip, asks,
+    el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, manage, settings),
+    strip, asks, outcome,
     body, composer);
   // When the view goes, what was typed and not sent, for the chat and for the session, goes along to the next view of the
   // same, here or in another window. Where something unsent stands there already, that stays, and what comes goes under it.

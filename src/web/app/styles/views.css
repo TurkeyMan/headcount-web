@@ -213,6 +213,8 @@
 .ticket .under { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: var(--text-small); }
 .priority { font-size: var(--text-tiny); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .priority.high { color: var(--waiting); } .priority.urgent { color: var(--failed); }
+.outcome-line { margin: 10px var(--pad) 0; }
+.outcome-line p { margin-top: 2px; }
 .held-line { padding: 6px 8px; border-left: 3px solid var(--failed); background: var(--failed-soft); cursor: pointer; }
 .held-line b { display: block; margin-bottom: 2px; color: var(--failed); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }

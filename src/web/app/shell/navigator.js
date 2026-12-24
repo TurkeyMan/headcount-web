@@ -36,11 +36,11 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
 
 /**
  * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
- * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket. Gives { draw(mode) }.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket, onChat starts a chat. Gives { draw(mode) }.
  */
-export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onHire = null, onTicket = null }) {
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onHire = null, onTicket = null, onChat = null }) {
   // What the person has narrowed or folded, kept while the app is open.
-  const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false };
+  const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false, concluded: false };
   let mode = 'attention';
   const draw = (next = mode) => { mode = next; drawNow(); };
 
@@ -82,6 +82,17 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       showMenu(at.left, at.bottom + 4, items.map(item => ({ label: item.title, hint: KIND_WORD[item.kind], run: () => onOpen(item.address) })));
     } }, String(items.length));
   }
+  /** The chats that were concluded, behind a line that unfolds; they are read when it does. */
+  function concludedChats() {
+    if (!sample.concluded) return null;
+    const { rows, more, failed, read } = sample.concluded.now;
+    return [el('button', { class: 'row role-row retired-row', 'aria-expanded': String(view.concluded), onclick: () => { view.concluded = !view.concluded; if (view.concluded) void sample.concluded.read(); drawNow(); } },
+      el('span', { class: 'fold-toggle' }, icon(view.concluded ? 'down' : 'forward')), el('span', { class: 'title truncate' }, 'Concluded')),
+      view.concluded ? [failed ? el('p', { class: 'quiet retired-note' }, 'These could not be read. Close and open this to try again.') : !read ? skeleton(70, 55) : !rows.length ? el('p', { class: 'quiet retired-note' }, 'None yet.') : null,
+        rows.map(c => row({ address: 'chat/' + c.id, title: c.title, detail: c.last, lead: el('span', { class: 'kind' }, icon('chats')) })),
+        more ? el('button', { class: 'row more-rows', onclick: () => void sample.concluded.read(true) }, 'Show more') : null] : null];
+  }
+
   // Naming a new agent for a pool. What the company refuses is said under the name.
   // The form is made once and kept while it is open, so what is being typed outlives the list being drawn again.
   const poolForm = pool => view.form?.pool === pool.id ? view.form.node : (view.form = { pool: pool.id, node: makePoolForm(pool) }).node;
@@ -145,10 +156,11 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
             !view.retiredAll && sample.retired.length > SHOWN_RETIRED ? el('button', { class: 'row more-rows', onclick: () => { view.retiredAll = true; drawNow(); } }, `Show all ${sample.retired.length}`) : null] : null] : null];
     },
     chats: () => [
-      section('Groups'),
+      sample.chats.length ? section('Groups') : null,
       sample.chats.map(c => row({ address: 'chat/' + c.id, title: c.title, detail: c.peer ? 'Another company · ' + c.last : c.last, trailing: count(c.unread), lead: el('span', { class: 'kind' }, icon('chats')) })),
       section('People'),
       sample.people.filter(p => p.handle !== sample.company.me.handle).map(p => row({ address: 'chat/@' + p.handle, title: p.name, lead: avatar(p, { warmth: sample.warmthOf(p) }), trailing: count(p.unread) })),
+      concludedChats(),
     ],
     tickets: () => {
       const me = sample.company.me.handle, keeps = TICKET_FILTERS.find(one => one.id === view.tickets).keeps;
@@ -171,6 +183,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
     keepTyping(root, () => fill(root,
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
         mode === 'team' && onHire && sample.hiring.offered ? el('button', { class: 'icon-button', 'aria-label': 'Add an agent', title: 'Add an agent', onclick: onHire }, icon('plus')) : null,
+        mode === 'chats' && onChat ? el('button', { class: 'icon-button', 'aria-label': 'New chat', title: 'New chat', onclick: onChat }, icon('plus')) : null,
         mode === 'tickets' && onTicket ? el('button', { class: 'icon-button', 'aria-label': 'New ticket', title: 'New ticket', onclick: onTicket }, icon('plus')) : null,
         el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
       // What waits on the person is in sight from every mode.

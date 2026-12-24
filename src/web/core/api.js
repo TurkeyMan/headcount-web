@@ -126,6 +126,8 @@ export function createApi({ read, ask, query, change, run }) {
       /** { members, message?, images?, title?, agenda?, tags? }; gives "Opened C-n". */
       open: (conversation, options) => run('conv_open', conversation, options),
       invite: (conversation, members, options) => run('conv_invite', { conversation, members }, options),
+      /** changes: { title?, agenda?, tags? } */
+      edit: (conversation, changes, options) => run('conv_edit', { conversation, ...changes }, options),
       setTags: (conversation, tags, options) => run('conv_edit', { conversation, tags }, options),
       conclude: (conversation, summary, options) => run('conv_conclude', { conversation, summary }, options),
     },

@@ -158,11 +158,17 @@
 .import footer { display: flex; justify-content: flex-end; gap: 8px; }
 /* A form with a field on each line: what it is called, then the field with a word of help under it. */
 .form { width: min(640px, 94vw); }
-.form label { grid-template-columns: 104px minmax(0, 1fr); align-items: start; }
-.form label > span:first-child { padding-top: 5px; }
+.form label, .form .labelled { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: 8px; }
+.form label > span:first-child, .form .labelled > span:first-child { padding-top: 5px; }
 .form .holds { display: grid; gap: 2px; }
 .form .holds .quiet { font-size: var(--text-small); }
 .form .field { width: 100%; }
+.form .many { max-height: 176px; padding: 2px 0; border: 1px solid var(--line-strong); overflow: auto; }
+.form .many label { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 4px 8px; }
+.form .many label:hover { background: var(--hover); }
+.form .many label[hidden] { display: none; }
+.form .many label > span:first-child { padding: 0; }
+.form .many .quiet { padding: 4px 8px; }
 .form textarea.field { resize: vertical; }
 .form details[open] { display: grid; gap: 10px; }
 .form details > label { margin-top: 10px; }
