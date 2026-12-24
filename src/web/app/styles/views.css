@@ -362,3 +362,5 @@ button.mark:hover { border-color: var(--accent); }
 .figures th:first-child { min-width: 110px; padding-left: 0; text-align: left; white-space: normal; }
 .figures th:not(:first-child) { width: 120px; }
 .table-wrap { overflow-x: auto; }
+.limits-view .view-head select { flex: none; width: auto; max-width: 100%; }
+.limit .chart { margin: 14px 0 10px; }
