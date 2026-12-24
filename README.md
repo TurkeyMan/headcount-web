@@ -84,10 +84,16 @@ npm ci && npx install-electron
 npm start             # run it from the checkout
 npm test              # the relay on its own
 npm run test:app      # the app against throwaway servers; needs the server checkout below
-npm run make          # the installer for the system it runs on, in out/make
+npm run make          # on Windows, the installer, in out/make
+npm run package       # the app without an installer, in out; linux/package.sh makes a Linux package of it
 ```
 
-CI builds both for every pull request and attaches them to the run: `Headcount-Setup` for Windows, and `headcount-desktop-deb` for Debian, Ubuntu and their kin (`sudo apt install ./headcount-desktop.deb`). The Windows installer is not signed, so Windows warns before running it.
+CI builds these for every pull request, installs each on its own system, opens the app there and attaches them to the run:
+
+- `Headcount-Setup` for Windows. It is not signed, so Windows warns before running it.
+- `headcount-desktop-deb` for Debian, Ubuntu and their kin: `sudo apt install ./headcount-desktop_*.deb`
+- `headcount-desktop-rpm` for Fedora: `sudo dnf install ./headcount-desktop-*.rpm`
+- `headcount-desktop-arch` for Arch: `sudo pacman -U headcount-desktop-*.pkg.tar.zst`
 
 ## Local tests
 

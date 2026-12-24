@@ -1,4 +1,4 @@
-// How the app is packed and made into an installer.
+// How the app is packed, and made into an installer for Windows. The packages for Linux are made in linux/.
 import { existsSync } from 'node:fs';
 import { cp, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -16,7 +16,7 @@ export default {
     icon: join(here, 'icon'),
     // The program of the server the app can run itself, with the libraries it needs, where it was put here before packing.
     extraResource: existsSync(join(here, 'server')) ? [join(here, 'server')] : [],
-    ignore: [/^\/test($|\/)/, /^\/out($|\/)/, /^\/server($|\/)/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
+    ignore: [/^\/test($|\/)/, /^\/linux($|\/)/, /^\/out($|\/)/, /^\/server($|\/)/, /^\/forge\.config\.js$/, /^\/icon\.svg$/],
   },
   hooks: {
     // The client goes into the app as it stands: the new interface and the core under it.
@@ -34,7 +34,6 @@ export default {
   },
   makers: [
     { name: '@electron-forge/maker-squirrel', platforms: ['win32'], config: { name: 'Headcount', setupExe: 'Headcount-Setup.exe', setupIcon: join(here, 'icon.ico'), noMsi: true } },
-    { name: '@electron-forge/maker-deb', platforms: ['linux'], config: { options: { bin: 'Headcount', icon: { scalable: join(here, 'icon.svg') }, categories: ['Office'] } } },
   ],
   plugins: [{
     name: '@electron-forge/plugin-fuses',

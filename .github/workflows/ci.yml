@@ -52,6 +52,143 @@ jobs:
           path: ${{ runner.temp }}/*-failure.png
           if-no-files-found: ignore
 
+  # The app for Linux is packed once, and what is packed goes into every package.
+  linux-app:
+    name: Pack the app for Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.11.0'
+          package-manager-cache: false
+      # Each build is a later version than the one before, so installing it takes the place of what is there.
+      - working-directory: desktop
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund && npm exec -- install-electron
+          npm version --no-git-tag-version --allow-same-version 0.1.${{ github.run_number }}
+          npm run package
+          tar -C out/Headcount-linux-x64 -cf - . | zstd -5 -T0 -o app.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-app
+          path: desktop/app.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Each package is made with its system's own tool.
+  linux-packages:
+    name: Package for ${{ matrix.system }}
+    needs: linux-app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Debian, image: 'debian:13', kind: deb, tools: apt-get update && apt-get install -y ca-certificates xz-utils zstd }
+          - { system: Fedora, image: 'fedora:latest', kind: rpm, tools: dnf install -y rpm-build tar zstd }
+          - { system: Arch, image: 'archlinux:latest', kind: arch, tools: pacman -Syu --noconfirm --needed fakeroot tar zstd }
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - run: ${{ matrix.tools }}
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-app
+          path: desktop
+      - working-directory: desktop
+        run: |
+          useradd --create-home someone
+          mkdir app && tar -C app -xf app.tar.zst && chown -R someone .
+          runuser -u someone -- linux/package.sh ${{ matrix.kind }} app 0.1.${{ github.run_number }} package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: headcount-desktop-${{ matrix.kind }}
+          path: desktop/package/*
+          if-no-files-found: error
+
+  # Each package is installed on a system that has nothing yet, and what was installed is opened by an ordinary user.
+  linux-installed:
+    name: Install on ${{ matrix.system }}
+    needs: linux-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Debian
+            image: debian:13
+            kind: deb
+            ready: apt-get update
+            install: apt-get install -y --no-install-recommends
+            tools: xvfb xauth dbus ca-certificates xz-utils
+          # The machine itself, as Ubuntu forbids programs outside a package what Chromium's sandbox needs, and in a
+          # container that would not show.
+          - system: Ubuntu
+            kind: deb
+            ready: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 && sudo apt-get update
+            install: sudo apt-get install -y --no-install-recommends
+            tools: xvfb xauth dbus
+          - system: Fedora
+            image: fedora:latest
+            kind: rpm
+            ready: 'true'
+            install: dnf install -y --setopt=install_weak_deps=False
+            tools: xorg-x11-server-Xvfb dbus-daemon tar xz
+          - system: Arch
+            image: archlinux:latest
+            kind: arch
+            ready: pacman -Syu --noconfirm
+            install: pacman -U --noconfirm
+            install-tools: pacman -S --noconfirm --needed
+            tools: xorg-server-xvfb dbus tar xz
+    runs-on: ubuntu-24.04
+    # Without this a container is refused what Chromium's sandbox needs. Where no image is named there is no container.
+    container: { image: '${{ matrix.image }}', options: --privileged }
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: headcount-desktop-${{ matrix.kind }}
+          path: package
+      # What the package asks for must be all the app needs, so this comes before anything else is installed.
+      - name: Install it
+        run: |
+          ${{ matrix.ready }}
+          ${{ matrix.install }} ./package/*
+          ldd /usr/lib/headcount-desktop/{Headcount,chrome_crashpad_handler} > needs
+          if grep 'not found' needs; then exit 1; fi
+      - run: ${{ matrix.install-tools || matrix.install }} ${{ matrix.tools }}
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.11.0'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: matrix.image
+        run: |
+          useradd --create-home someone
+          echo 'AS_SOMEONE=runuser -u someone -- env HOME=/home/someone' >> "$GITHUB_ENV"
+      - name: Open what was installed
+        working-directory: desktop
+        run: ${AS_SOMEONE:-env} PATH="$PATH" xvfb-run -a dbus-run-session -- npm run test:installed -- /usr/bin/headcount-desktop
+
   desktop:
     name: Desktop app for ${{ matrix.system }}
     strategy:
@@ -94,7 +231,7 @@ jobs:
         run: npm rebuild electron-winstaller
         working-directory: desktop
       # A screen with a window manager, and a keyring to keep sign-ins with. Ubuntu lets no program outside a package use
-      # Chromium's sandbox, so that is allowed for the tests and forbidden again before the package is tried.
+      # Chromium's sandbox, so that is allowed for the tests.
       - if: matrix.system == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb openbox dbus-x11 gnome-keyring
@@ -112,8 +249,8 @@ jobs:
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
-      # Each build is a later version than the one before, so installing it takes the place of what is there.
-      - run: npm version --no-git-tag-version --allow-same-version 0.1.${{ github.run_number }} && npm run make
+      - if: matrix.system == 'Windows'
+        run: npm version --no-git-tag-version --allow-same-version 0.1.${{ github.run_number }} && npm run make
         working-directory: desktop
       - name: Install it and open what was installed
         if: matrix.system == 'Windows'
@@ -121,20 +258,6 @@ jobs:
         run: |
           out/make/squirrel.windows/x64/Headcount-Setup.exe --silent
           npm run test:installed -- "$(cygpath -m "$LOCALAPPDATA")"/Headcount/app-*/Headcount.exe
-      - name: Install the package and open what was installed
-        if: matrix.system == 'Linux'
-        working-directory: desktop
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          mv out/make/deb/x64/*.deb out/make/headcount-desktop.deb
-          sudo apt-get install -y ./out/make/headcount-desktop.deb
-          $ON_A_DESKTOP npm run test:installed -- /usr/bin/headcount-desktop
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.system == 'Linux'
-        with:
-          name: headcount-desktop-deb
-          path: desktop/out/make/headcount-desktop.deb
-          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.system == 'Windows'
         with:
