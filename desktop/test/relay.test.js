@@ -40,7 +40,9 @@ test('signing in tells the page only that it worked; the credential goes with wh
   const { asked, make, ask } = setUp(), relay = make();
   const signedIn = await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
   assert.equal(signedIn.status, 200);
-  assert.doesNotMatch(await said(signedIn), /secret|refresh/);
+  assert.doesNotMatch(await said(signedIn.clone()), /secret|refresh/);
+  assert.deepEqual(await signedIn.json(), { ok: true, remembered: true });
+  assert.equal((await (await ask(setUp({ available: false }).make(), '/api/auth/login', { login: 'ada', password: 'right', remember: true })).json()).remembered, false);
   const answer = await ask(relay, '/api/state?since=4', undefined, { 'x-headcount-user': '7', authorization: 'Bearer forged', cookie: 'a=b', 'x-other': 'no' });
   assert.deepEqual(await answer.json(), { said: 'hello' });
   const last = asked.at(-1);

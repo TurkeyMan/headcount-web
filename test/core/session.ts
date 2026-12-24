@@ -110,7 +110,7 @@ try {
   {
     let clock = Date.now();
     const { session, stores, signedOut } = client(undefined, { now: () => clock });
-    await session.signIn({ ...account, remember: true });
+    assert.deepEqual(await session.signIn({ ...account, remember: true }), { remembered: true });
     const first = JSON.parse(stores.remembered.values.get(key)!);
     assert.match(first.refresh_token, /^hc_ref_/);
     assert.equal(stores.session.values.size, 0);
@@ -338,7 +338,7 @@ try {
     } });
     assert.equal(session.mode, 'cookie');
     assert.equal(session.hasCredentials(), null);
-    await session.signIn({ login: 'a', password: 'b', remember: true });
+    assert.deepEqual(await session.signIn({ login: 'a', password: 'b', remember: true }), { remembered: null });
     assert.equal(requests[0].url, '/api/auth/login');
     assert.deepEqual(JSON.parse(requests[0].init.body as string), { login: 'a', password: 'b', remember: true });
     assert.equal(requests[0].init.credentials, 'same-origin');
