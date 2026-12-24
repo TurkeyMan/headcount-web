@@ -180,7 +180,7 @@ export const watch = {
       { n: 2.4, kind: 'call', name: 'harness.conv_post', text: JSON.stringify({ conversation: 'C-91', message: 'The port clash is fixed.' }) }, { n: 2.5, kind: 'result', name: 'harness.conv_post', text: 'Posted' },
       { n: 2.6, kind: 'result', name: 'exec', text: 'undefined' },
       { n: 3, kind: 'text', role: 'user', text: '[Handover requested by @manu] Hand your work over to a fresh session of yourself on Opus 5.5 on Claude Max · work. Note: The context is nearly full.\nWrite a brief for your successor and give it with handover_give, then stop. Your successor is you, starting fresh.' }] };
-    const current = ({ id: now, model: who.model ?? null, began: '2 hours ago', others, status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212,
+    const current = ({ id: now, model: who.model ?? null, began: '2 hours ago', others, folders: ['/work/headcount-web'], status: who.state === 'working' ? 'working' : 'idle', turns: 41, cost: '$3.20', ticket: who.ticket ?? null, total: 212,
       arriving: [{ id: 1, typed: false, from: null, text: '@ada in C-88:413 "Sign-in flow": Taken the button; the errors are yours.', waiting: false },
         { id: 2, typed: false, from: null, text: 'T-431 "Sign-in form" — @morgan: review requested', waiting: true },
         { id: 3, typed: false, from: null, text: '@morgan in C-88:414 "Sign-in flow": Can it land today?', waiting: true }], entries: [
@@ -188,7 +188,7 @@ export const watch = {
       { n: 202, kind: 'call', name: 'ticket_get', text: '{ "ticket": "T-431" }' }, { n: 203, kind: 'result', name: 'ticket_get', text: 'T-431 [task] Remember the workspace layout…' },
       { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },
       { n: 206, kind: 'text', role: 'assistant', text: 'The layout is already a plain value, so remembering it is a matter of saving it when it changes and checking it when it is read back.\n\n- save on every change, per company\n- reject a saved layout that names the same place twice\n\nStarting with the check, since T-431 asks for it first.' },
-      { n: 207, kind: 'call', name: 'Edit', text: 'src/web/core/workspace-layout.js' }, { n: 208, kind: 'result', name: 'Edit', text: 'Edited.' },
+      { n: 207, kind: 'call', name: 'Edit', text: '/work/headcount-web/src/web/core/workspace-layout.js' }, { n: 208, kind: 'result', name: 'Edit', text: 'Edited.' },
       { n: 208.5, kind: 'call', name: 'mcp__harness__status_update', text: JSON.stringify({ text: 'Running the layout tests', ticket: 'T-431' }) }, { n: 208.6, kind: 'result', name: 'mcp__harness__status_update', text: 'Recorded' },
       { n: 209, kind: 'call', name: 'Bash', text: JSON.stringify({ command: 'cd ui && npm test -- test/core/workspace-layout.mjs 2>&1 | tail -40   # the layout only', description: 'Run the layout tests' }) },
       { n: 210, kind: 'result', name: 'Bash', text: Array.from({ length: 60 }, (_, index) => 'PASS case ' + (index + 1)).join('\n') + '\n60 passed' },
@@ -203,6 +203,7 @@ export const watch = {
     let shown = current;
     return { get value() { return shown; }, loaded: true, error: null, subscribe(hear) { heard.add(hear); return () => heard.delete(hear); },
       choose(id) { shown = id === before ? earlier : current; for (const hear of heard) hear(); },
+      reveal: async () => false,   // there are no such files
       // An earlier session, to be put above the one read.
       read: id => Promise.resolve(id === before ? earlier : current) };
   },

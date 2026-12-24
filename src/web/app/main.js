@@ -249,7 +249,10 @@ async function open(session, remember, companies, company) {
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
     onSignedOut: () => { stopWatching(); endedAt = session.origin; connect(session.origin); } }));
   endedAt = null;
-  const live = createLiveCompany({ client, name: company?.name ?? 'Headcount' });
+  const live = createLiveCompany({ client, name: company?.name ?? 'Headcount', files: desktop && server.here ? {
+    folders: (person, session) => desktop.workFolders({ company: company?.id ?? null, person, session }),
+    reveal: (person, session, path) => desktop.reveal({ company: company?.id ?? null, person, session }, path),
+  } : null });
   // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
   const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');
   const memory = {

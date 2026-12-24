@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isInside } from '../../src/web/core/paths.js';
 import { shellTokens, stepOf } from '../../src/web/app/views/steps.js';
 
 const step = (name: string, input: unknown) => stepOf({ name, input: typeof input === 'string' ? input : JSON.stringify(input) });
@@ -46,3 +47,9 @@ assert.deepEqual(kinds('FOO=1 npm test > out.log 2>&1'), ['plain:FOO=1', 'comman
 assert.deepEqual(kinds('Get-ChildItem -Recurse $env:TEMP', 'powershell'), ['command:Get-ChildItem', 'flag:-Recurse', 'variable:$env', 'plain::TEMP']);
 for (const text of ['echo "unclosed', "a 'b\nc' d\n  e", 'x=$(ls | wc -l); echo ${x}#y', '']) assert.equal(shellTokens(text).map(token => token.text).join(''), text);
 console.log('PASS a command is cut up for colouring and nothing is lost');
+
+// A file is offered in its folder only where that is one the agent works in.
+const insides: [string, string, boolean][] = [['D:\\work', 'd:/Work/src/a.js', true], ['D:\\work\\', 'D:\\work', true], ['/work', '/work/a.js', true], ['/', '/a.js', true], ['D:\\work', 'D:\\worker\\a.js', false], ['D:\\work', 'D:\\work\\..\\a.js', false],
+  ['/work', '/work/../a.js', false], ['/work', '/Work/a.js', false], ['/work', 'a.js', false], ['D:\\work', '/work/a.js', false]];
+for (const [folder, path, inside] of insides) assert.equal(isInside(folder, path), inside, `${path} in ${folder}`);
+console.log('PASS a path is told to be inside a folder or not');

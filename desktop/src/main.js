@@ -10,6 +10,7 @@ import { giveManners } from './manners.js';
 import { createNotices } from './notices.js';
 import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
+import { foldersOf, isHere, onlyHere, reveal } from './reveal.js';
 import { createVault, readJson, writeWhole } from './vault.js';
 import { createWindows } from './windows.js';
 
@@ -113,7 +114,8 @@ async function run() {
     if (!(chooser && host === CHOOSER && !serving) && !(server && serving && host === serving.host)) throw new Error('Not asked by a page that may');
     return act(event, ...given);
   });
-  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin === OWN ? 'this computer' : serving?.origin ?? null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender),
+  const onThisComputer = () => serving !== null && (serving.origin === OWN || isHere(serving.origin));
+  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin === OWN ? 'this computer' : serving?.origin ?? null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender), here: onThisComputer(),
     own: own && { folder: ownFolder(), used: serving?.origin === OWN, before: isOwn(ownFolder()), trouble: own.trouble } }));
   handle('use-own-server', { chooser: true, server: true }, async () => {
     const again = serving, folder = ownFolder();
@@ -144,6 +146,13 @@ async function run() {
     windows.show(pageOf(origin));
     return {};
   });
+  /** The folders an agent's session works in, asked of the server itself, so that a page cannot name others. */
+  const workFolders = of => {
+    const { origin, relay } = serving;
+    return foldersOf(path => relay.answer(new Request(origin + path)).then(answer => answer.ok ? answer.json() : null).catch(() => null), of);
+  };
+  handle('work-folders', { server: true }, async (event, of) => onThisComputer() ? onlyHere(await workFolders(of)) : []);
+  handle('reveal', { server: true }, async (event, of, path) => onThisComputer() && reveal(path, { folders: await workFolders(of), shell }));
   // Leaving a server signs out of it, whether or not the page did. The way to it is closed first.
   handle('leave-server', { server: true }, async () => {
     const left = serving;

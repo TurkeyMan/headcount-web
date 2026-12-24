@@ -17,6 +17,12 @@ export const isCodePath = s => {
   return /^(?:~|\.{1,2}|[\\/])/.test(bare) || /[\\/]$/.test(bare) || /\.[A-Za-z][A-Za-z0-9]*$/.test(bare) || (bare.match(/[\\/]/g) || []).length > 1;
 };
 
+/** Whether the whole path `path` is `folder` or lies inside it, by how both are written. */
+export function isInside(folder, path) {
+  const tidy = one => (/^[A-Za-z]:[\\/]/.test(one) ? one.replaceAll('\\', '/').toLowerCase() : one).replace(/\/+$/, '');
+  return !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path) && (tidy(path) + '/').startsWith(tidy(folder) + '/');
+}
+
 /** The paths in prose, as [start, end) spans, trailing punctuation left out. */
 export function pathSpans(text) {
   const spans = [];

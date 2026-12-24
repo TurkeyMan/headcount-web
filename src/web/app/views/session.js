@@ -1,5 +1,6 @@
 // An agent's session as it ran, read as a talk with it: what was typed to it and what it said, as in any program one
 // talks to a model in; what it heard and sent in chats; and the steps between, folded so the words lead. What was heard and sent in each chat is marked as one thread, so several can be followed at once.
+import { isInside } from '../../core/paths.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { linked, skeleton, statePill } from '../ui/parts.js';
@@ -46,15 +47,16 @@ function gathered(entries) {
 
 /**
  * The session face of an agent's view. `source` is a live value of
- * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text, live?, cut? }], underWay, others },
+ * { id, status, turns, cost, ticket, total, entries: [{ n, kind: 'text'|'call'|'result', role, name, text, live?, cut? }], underWay, others, folders? },
  * or null where the agent has never run. Entries marked live are of a turn still running, and `underWay` is
  * { omitted } while there is one. `others` lists every session of the agent as [{ id, says }], and
  * `source.choose(id)` reads another of them, while `source.read(id)`, where given, gives a promise of an earlier one to
- * be put above the one read, with `model` and `began` where known. `redraw()`, where given, is how the face asks to be drawn again by whoever keeps the reader's place. `reveal(path)`, where given, shows a file where it is kept, and
+ * be put above the one read, with `model` and `began` where known. `redraw()`, where given, is how the face asks to be drawn again by whoever keeps the reader's place. `folders` are those
+ * of its folders that are on this computer, and `source.reveal(id, path)` shows a file inside one and says whether it is there.
  * `peopleOf(chat)` gives the handles of the others in a chat, or nothing where that is not known.
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
-export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redraw }) {
+export function sessionFace(source, { addressOf, labelOf, peopleOf, redraw }) {
   const root = el('div', { class: 'session', dataset: { findable: '' } }), open = new Set();
   // While the view is searched every fold is filled, shut or not, so that what is in it can be found.
   let finding = false;
@@ -132,18 +134,23 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
     const button = event.currentTarget;
     Promise.resolve(navigator.clipboard?.writeText(path)).then(() => { button.classList.add('copied'); setTimeout(() => button.classList.remove('copied'), 1200); }, () => {});
   };
-  const pathOf = path => [el('button', { class: 'path', type: 'button', title: 'Copy the path', onclick: event => copy(event, path) }, path),
-    reveal ? el('button', { class: 'link', type: 'button', onclick: event => { event.preventDefault(); event.stopPropagation(); reveal(path); } }, 'Reveal') : null];
+  const pathOf = (path, session) => [el('button', { class: 'path', type: 'button', title: 'Copy the path', onclick: event => copy(event, path) }, path),
+    session.folders?.some(folder => isInside(folder, path)) ? el('button', { class: 'link reveal', type: 'button', title: 'Show it in its folder', onclick: event => { event.preventDefault(); event.stopPropagation(); show(event.currentTarget, session.id, path); } }, 'Reveal') : null];
+  const show = async (button, id, path) => {
+    if (await source.reveal(id, path).catch(() => false)) return;
+    button.textContent = 'Not found'; button.classList.add('missed');
+    setTimeout(() => { button.textContent = 'Reveal'; button.classList.remove('missed'); }, 2000);
+  };
   const fields = list => el('dl', { class: 'fields' }, list.flatMap(field => [el('dt', {}, field.name), el('dd', {}, clipped(field.value, 3000))]));
   const result = step => step.output === null ? el('p', { class: 'faint' }, 'No result yet.') : step.output ? scrolls(`step:${step.n}:out`, el('pre', { class: 'result' }, clipped(step.output))) : null;
   const command = (is, key) => scrolls(key, el('pre', { class: 'command' }, shellTokens(clipped(is.command), is.language).map(token => token.kind ? el('span', { class: 'sh-' + token.kind }, token.text) : token.text)));
 
-  const stepRow = step => {
+  const stepRow = (step, session) => {
     const is = step.is, key = 'step:' + step.n, cut = step.cut ? el('span', { class: 'faint' }, 'cut') : null;
     if (is.kind === 'shell') return fold(key, [icon('session'), is.label ? el('b', {}, is.label) : null, el('code', { class: 'truncate' }, oneLine(is.command)), cut],
       () => el('div', {}, command(is, key + ':in'), result(step)), 'step ran');
-    if (is.kind === 'file') return fold(key, [icon('file'), el('b', {}, is.label), is.paths.slice(0, 3).map(pathOf), is.paths.length > 3 ? el('span', { class: 'faint' }, `and ${is.paths.length - 3} more`) : null, cut],
-      () => el('div', {}, is.paths.length > 3 ? el('div', {}, is.paths.slice(3).map(pathOf)) : null, is.patch ? scrolls(key + ':in', el('pre', {}, clipped(is.patch))) : null, result(step)), 'step filed');
+    if (is.kind === 'file') return fold(key, [icon('file'), el('b', {}, is.label), is.paths.slice(0, 3).map(path => pathOf(path, session)), is.paths.length > 3 ? el('span', { class: 'faint' }, `and ${is.paths.length - 3} more`) : null, cut],
+      () => el('div', {}, is.paths.length > 3 ? el('div', {}, is.paths.slice(3).map(path => pathOf(path, session))) : null, is.patch ? scrolls(key + ':in', el('pre', {}, clipped(is.patch))) : null, result(step)), 'step filed');
     if (is.kind === 'headcount') return fold(key, [icon(is.icon), el('b', {}, is.label), is.subject ? el('span', { class: 'subject' }, refs(is.subject)) : null, el('span', { class: 'truncate' }, is.gist), cut],
       () => el('div', {}, is.fields.length ? fields(is.fields) : null, result(step)), 'step ours');
     // A script with none after it is not said to have run nothing: one that pauses has its actions recorded later.
@@ -184,7 +191,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
     if (!session) { drawn = null; return fill(root, el('p', { class: 'quiet' }, 'This agent has not run a session yet.')); }
     if (earlierOf !== session.id) { earlier = []; earlierOf = session.id; unread = null; }
     // Reading again what has not changed leaves the page as it stands.
-    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.arriving?.map(one => [one.id, one.waiting]), earlier.map(one => one.id), fetching, unread]);
+    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.folders, session.arriving?.map(one => [one.id, one.waiting]), earlier.map(one => one.id), fetching, unread]);
     if (!force && now === drawn) return;
     drawn = now;
     lanes = new Map();
@@ -209,7 +216,7 @@ export function sessionFace(source, { addressOf, labelOf, reveal, peopleOf, redr
             for (const step of entry.steps) names.set(step.is.group, (names.get(step.is.group) ?? 0) + 1);
             return [first, fold('steps:' + entry.n, [icon('session'), el('b', {}, 'Actions'), el('span', { class: 'faint' }, String(entry.steps.length)),
               el('span', { class: 'truncate' }, [...names].map(([name, times]) => times > 1 ? `${name} ×${times}` : name).join(', '))],
-              () => el('div', { class: 'step-list' }, entry.steps.map(step => { const row = stepRow(step); if (step.of !== undefined) row.classList.add('of-script'); return row; })), 'steps')];
+              () => el('div', { class: 'step-list' }, entry.steps.map(step => { const row = stepRow(step, session); if (step.of !== undefined) row.classList.add('of-script'); return row; })), 'steps')];
           }
           if (entry.kind === 'step' && entry.is.kind === 'said') return [first, threaded(entry.is.to, true,
             [icon('chats'), el('span', { class: 'way', title: 'Sent to' }, '→'), /^C-\d+$/.test(entry.is.to) && forWhom(entry.is.to) ? [el('b', {}, refs(forWhom(entry.is.to))), 'in'] : null, el('span', { class: 'subject' }, refs(/^[a-z0-9][a-z0-9_-]*(, [a-z0-9][a-z0-9_-]*)*$/.test(entry.is.to) ? entry.is.to.split(', ').map(one => '@' + one).join(', ') : entry.is.to)), /^C-\d+$/.test(entry.is.to) ? chip(entry.is.to, 'thread') : null],

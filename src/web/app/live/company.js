@@ -66,10 +66,12 @@ function shaped(source, shape) {
 }
 
 /**
- * client: a company client from the core (see core/client.js). name: what the company is called.
+ * client: a company client from the core (see core/client.js). name: what the company is called. files: the files of the
+ * server's computer, where that is this one, else null: folders(person, session) gives those a session works in, and
+ * reveal(person, session, path) shows a file inside one in its folder and says whether it is there.
  * Gives the company, and `stop()` to end its reading.
  */
-export function createLiveCompany({ client, name }) {
+export function createLiveCompany({ client, name, files = null }) {
   const revision = createStore(0);
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   // The articles changed most recently; finding any other is a search.
@@ -446,15 +448,21 @@ export function createLiveCompany({ client, name }) {
       session(handle) {
         let chosen = null;
         const status = row => row.status === 'running' ? 'working' : row.status;
+        // The folders of a session are asked for once, and the session does not wait for them.
+        const folders = new Map();
+        const foldersOf = id => {
+          if (files && !folders.has(id)) { folders.set(id, []); files.folders(handle, id).then(found => { folders.set(id, found); if (found.length) source.refresh?.(); }, () => folders.delete(id)); }
+          return folders.get(id) ?? [];
+        };
         const source = client.watch.custom(`session-of:${handle}:${++sessionWatches}`, async signal => {
           const person = await client.api.staff.get(handle, signal);
           const row = person.sessions.find(one => one.id === chosen) ?? person.sessions.find(one => one.id === person.active?.session) ?? person.sessions[0];
-          return row ? { row, rows: person.sessions, record: await client.api.sessions.record(row.id, { tail: 300 }, signal),
+          return row ? { row, rows: person.sessions, folders: foldersOf(row.id), record: await client.api.sessions.record(row.id, { tail: 300 }, signal),
             // A Serve from before notices could be listed has none to give; the session reads the same without them.
             notices: await client.api.sessions.notices(row.id, {}, signal).catch(() => ({})) } : { row: null };
         }, 2500);
-        return Object.assign(shaped(source, ({ row, rows, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
-          ticket: row.ticket, total: record.total,
+        return Object.assign(shaped(source, ({ row, rows, folders, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
+          ticket: row.ticket, total: record.total, folders,
           // A turn still running is read apart from what is saved, and follows it: its entries are known by their own keys.
           entries: [...record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), ...(record.live?.entries ?? []).map(entry => ({ ...entry, n: 'live:' + entry.key, text: entry.text ?? '', live: true, cut: !!entry.truncated }))],
           underWay: record.live ? { omitted: record.live.omitted ?? 0 } : null,
@@ -465,14 +473,14 @@ export function createLiveCompany({ client, name }) {
           arriving: notices.filter(one => one.state === 'waiting' || (one.entry == null && one.live_key == null && !one.compacted && Date.now() - Date.parse(one.received_at) < 120_000))
             .map(one => ({ id: one.id, typed: one.kind === 'typed', from: one.from ?? null, text: (one.urgent && one.kind !== 'typed' ? '(URGENT) ' : '') + (one.text ?? ''), waiting: one.state === 'waiting' })),
           others: rows.map(one => ({ id: one.id, says: [one.id, status(one), one.ticket, one.imported ? 'imported' : null].filter(Boolean).join(' · ') })) } : null),
-          { choose(id) { chosen = id; return source.refresh?.(); },
+          { choose(id) { chosen = id; return source.refresh?.(); }, reveal: (id, path) => files.reveal(handle, id, path),
             // An earlier session, read once to be put above the one read: it has ended, so it is not followed.
             async read(id) {
               const person = await client.api.staff.get(handle), row = person.sessions.find(one => one.id === id);
               if (!row) throw new Error('That session is no longer listed');
-              const record = await client.api.sessions.record(id, { tail: 300 });
+              const [record, folders] = await Promise.all([client.api.sessions.record(id, { tail: 300 }), files?.folders(handle, id).catch(() => [])]);
               return { id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
-                ticket: row.ticket, total: record.total, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), underWay: null };
+                ticket: row.ticket, total: record.total, folders, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), underWay: null };
             } });
       },
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),

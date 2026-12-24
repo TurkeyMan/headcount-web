@@ -371,7 +371,14 @@ try {
   await groups.nth(1).locator('> summary').click();
   await groups.nth(2).locator('> summary').click();
   await face.locator('details.step.filed .path').nth(1).waitFor();
-  assert.deepEqual(await face.locator('details.step.filed .path').allInnerTexts(), ['src/web/core/workspace-layout.js', 'src/web/core/workspace-layout.js']);
+  assert.deepEqual(await face.locator('details.step.filed .path').allInnerTexts(), ['src/web/core/workspace-layout.js', '/work/headcount-web/src/web/core/workspace-layout.js']);
+  // A whole path can be shown in its folder where the app offers it, and one that is not there says so.
+  const revealing = face.locator('details.step.filed .reveal');
+  assert.equal(await revealing.count(), 1, 'part of a path leads nowhere');
+  await face.locator('details.step.filed').nth(1).locator('> summary').hover();
+  await revealing.click();
+  await face.getByRole('button', { name: 'Not found' }).waitFor();
+  assert.equal(await face.locator('details.step.filed[open]').count(), 0, 'the row stays folded');
   assert.match(await face.locator('.status-note').innerText(), /Running the layout tests\s*T-431/);
   // Words sent to someone, a line on where the work stands and the note left on stopping stand in the session itself, not among the steps.
   assert.match(await face.locator('.sent', { hasText: 'The layout check is in' }).first().innerText(), /→\s*@\w+(, @\w+)*\s*in\s*C-88[\s\S]*The layout check is in\. Saving on change is next/);
