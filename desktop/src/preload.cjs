@@ -10,8 +10,11 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
    * whether it runs on this computer; and `own`, where the app can run a server itself: { folder, used, before, trouble }.
    */
   server: () => ipcRenderer.invoke('server'),
-  /** Uses the server at `address`: gives { error } in words, or leaves this page for that server's. */
-  useServer: address => ipcRenderer.invoke('use-server', String(address)),
+  /**
+   * Uses the server at `address`, or the one that address names: gives { error } in words, or leaves this page for that server's.
+   * `exact`: the person gave the address in full, so a server there that says nothing is the one meant.
+   */
+  useServer: (address, exact) => ipcRenderer.invoke('use-server', String(address), exact === true),
   /** Runs the app's own server and uses it, as useServer does. On its own page, starts it again. */
   useOwnServer: () => ipcRenderer.invoke('use-own-server'),
   /** Asks the person for the folder to keep that server in. Gives { folder, before }, or { error } in words. */

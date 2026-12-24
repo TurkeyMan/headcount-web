@@ -65,7 +65,10 @@ try {
   await page.getByLabel('Serve address').fill('http://127.0.0.1:9');
   await page.getByRole('button', { name: 'Connect' }).click();
   await page.getByText('Could not reach a Headcount Serve at http://127.0.0.1:9').waitFor();
-  await page.getByLabel('Serve address').fill(serve);
+  await page.getByLabel('Serve address').fill('https://');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('alert').getByText('Enter an address, such as').waitFor();
+  await page.getByLabel('Serve address').fill(serve.replace('http://', ''));
   await page.getByRole('button', { name: 'Connect' }).click();
   await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   pass('a wrong address is explained; the right one reaches sign-in');

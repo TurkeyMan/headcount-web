@@ -44,9 +44,19 @@ const heldUntil = new Map();
 /** The server that has just ended the sign-in in use, until that is said where a new one is asked for, or another server is chosen. */
 let endedAt = null;
 
+/** The origin of an address as a person types it. Without a scheme it is https, or http for a server on this computer. */
+function typedOrigin(typed) {
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(typed)) return new URL(typed).origin;
+  const url = new URL('https://' + typed);
+  return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? new URL('http://' + typed).origin : url.origin;
+}
+
+/** Whether a typed address says it all, having a scheme or a port, and not just a name. */
+const inFull = typed => /:\/\/|:\d+\/?$/.test(typed);
+
 /** Asks which Serve to use. */
 function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
-  const input = el('input', { type: 'url', name: 'serve', required: true, autofocus: true, placeholder: 'https://serve.example', value: address, autocomplete: 'url' });
+  const input = el('input', { type: 'text', inputmode: 'url', name: 'serve', required: true, autofocus: true, placeholder: 'serve.example', value: address, autocomplete: 'url', autocapitalize: 'none', spellcheck: 'false' });
   const error = el('p', { class: 'error', role: 'alert' }, message ?? '');
   const own = desktop && server.own;
   const button = el('button', { class: own && !address ? '' : 'primary', type: 'submit' }, 'Connect');
@@ -55,10 +65,10 @@ function askForServe(message, address = (desktop ? server.last : remembered.get(
     el('form', { class: 'card', onsubmit: async event => {
       event.preventDefault();
       let origin;
-      try { origin = new URL(input.value.trim()).origin; } catch { error.textContent = 'Enter a full address, such as https://serve.example.'; return; }
+      try { origin = typedOrigin(input.value.trim()); } catch { error.textContent = 'Enter an address, such as serve.example.'; return; }
       button.disabled = true; error.textContent = '';
       if (!desktop) return connect(origin, { chosen: true });
-      const refused = await desktop.useServer(origin);
+      const refused = await desktop.useServer(origin, inFull(input.value.trim()));
       if (refused.error) { error.textContent = refused.error; button.disabled = false; }
     } }, own ? el('h2', {}, 'On another server') : null, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
   if (own && !address) app.querySelector('.own button.primary')?.focus();
