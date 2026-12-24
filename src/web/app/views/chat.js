@@ -4,7 +4,7 @@
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showModelPicker } from '../shell/model-picker.js';
-import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill } from '../ui/parts.js';
+import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill, stateTone } from '../ui/parts.js';
 import { showPicture } from '../ui/picture-viewer.js';
 import { onPoint, takePoint } from '../ui/pointed.js';
 import { keepPlace } from '../ui/scroll.js';
@@ -114,7 +114,7 @@ export function chatView({ what, sample, life, inside = null }) {
   let face = 'Chat', session = null;
   // The session is read only once its face is asked for.
   const sessionNow = () => {
-    if (!session) { place.watch((session = sessionFace(sample.watch.session(handleNow()), { addressOf: sample.addressOfRef, labelOf, redraw: () => drawSession(),
+    if (!session) { place.watch((session = sessionFace(sample.watch.session(handleNow()), { addressOf: sample.addressOfRef, labelOf, stateOf: one => one.status === 'queued' && sample.full ? 'crowded' : one.status, redraw: () => drawSession(),
       peopleOf: chat => sample.chats.find(one => one.id === chat)?.members?.filter(handle => String(handle).replace(/^@/, '') !== handleNow()) })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
     return session;
   };
@@ -278,8 +278,8 @@ export function chatView({ what, sample, life, inside = null }) {
     const canChange = person.kind === 'agent' && sample.modelChoices;   // also for an agent whose model is not known yet
     // While a change of model waits on the session, the choice gives way to what is waiting and a way to withdraw it.
     const waiting = canChange ? queuedNow()?.value : null;
-    const why = person.state === 'failed' ? failureNow()?.value : null;
-    fill(facts, statePill(person.state), why ? el('span', { class: 'why truncate', role: 'status', title: why }, why) : null, el('span', {}, person.role),
+    const why = person.state === 'failed' ? failureNow()?.value : person.state === 'crowded' ? sample.full : null;
+    fill(facts, statePill(person.state), why ? el('span', { class: `why truncate ${stateTone(person.state)}`, role: 'status', title: why }, why) : null, el('span', {}, person.role),
       !model && !canChange ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
         : waiting ? [el('span', { class: 'pill choice' }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
           el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {
@@ -303,7 +303,7 @@ export function chatView({ what, sample, life, inside = null }) {
 
   if (sample.reading) life.until(sample.reading(id));   // what is open is being read, so it does not count as unread
   life.follow(talk, drawTalk);
-  if (!inside) { life.follow(sample.revision, drawHead); drawHead(); }
+  if (!inside) { life.follow(sample.revision, () => { drawHead(); if (session && face === 'Session') drawSession(); }); drawHead(); }
   drawTalk();
   const root = inside ? el('div', { class: 'talk' }, body, composer) : el('article', { class: 'view' },
     el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
