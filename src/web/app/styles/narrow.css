@@ -1,0 +1,41 @@
+/* What only a narrow window has. */
+.settings :is(.to-pages, nav h2 .icon-button) { display: none; }
+
+/* A narrow window, such as that of a phone, shows one thing at a time. The rail stays; the list and what is open take turns
+   beside it, and of several panes only the one in use is shown. */
+@media (max-width: 680px) {
+  .shell:not(.alone) { grid-template-columns: var(--rail) minmax(0, 1fr); }
+  .shell.at-list > .workspace, .shell:not(.at-list) > .navigator { display: none; }
+  .navigator { border-right: 0; }
+  .workspace-first { grid-template-columns: minmax(0, 1fr); }
+  .workspace-first .import { width: 100%; }
+  .splitter, .column:not(:has(> .stack.focused)), .column:has(> .stack.focused) > .stack:not(.focused) { display: none; }
+
+  /* The settings fill the window: the list of pages, then the page chosen, with a way back. */
+  .settings, .settings.alone { grid-template-columns: minmax(0, 1fr); width: 100vw; height: 100%; max-height: none; border: 0; border-radius: 0; }
+  .settings nav { border-right: 0; }
+  .settings nav h2 { display: flex; align-items: center; justify-content: space-between; }
+  .settings nav .row { height: 34px; }
+  .settings :is(.to-pages, nav h2 .icon-button) { display: grid; }
+  .settings .pane-head { padding-left: 8px; }
+  .settings .pane-body { padding: 16px; }
+  .settings.at-pages:not(.finding) > .pane, .settings:not(.at-pages) > nav { display: none; }
+  .settings.at-pages.finding { grid-template-rows: auto minmax(0, 1fr); }
+  .settings.finding > nav > :not(h2, .field), .settings.at-pages.finding .pane-head { display: none; }
+  .setting:has(> .control > :is(.field, .value)) { grid-template-columns: minmax(0, 1fr); }
+  .setting:has(> .control > :is(.field, .value)) > .control { grid-column: 1; grid-row: auto; justify-items: stretch; text-align: left; }
+  .setting .control > :is(.value, .source) { overflow-wrap: anywhere; }
+  .setting .control > .field { width: 100%; }
+  /* A row of a table is a block: what the thing is, and under it what can be done to it. */
+  .things thead, .edit-list-head { display: none; }
+  .things :is(table, tbody) { display: block; }
+  .things tr { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .things td { padding: 0; border: 0; }
+  .things td:first-child { font-weight: 600; }
+  .things td:empty { display: none; }
+  .things td.tools { flex: 0 0 100%; text-align: left; white-space: normal; }
+  .edit-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .edit-list-row > span { grid-column: 1 / -1; }
+  .edit-list-row > span:first-child { grid-column: 1; }
+  .edit-list-row > .tools { grid-area: 1 / 2; }
+}

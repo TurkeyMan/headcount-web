@@ -34,7 +34,7 @@ export function showOverlay(content, { label, travel = () => {}, mayClose = () =
   }
   document.body.append(overlay);
   closeOpenOverlay = close; mayCloseOpen = mayClose; travelOpen = travel;
-  (content.querySelector('[autofocus]') ?? content.querySelector('button, input'))?.focus();
+  (content.querySelector('[autofocus]') ?? [...content.querySelectorAll('button, input')].find(one => one.getClientRects().length))?.focus();
   return close;
 }
 

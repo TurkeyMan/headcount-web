@@ -25,14 +25,15 @@ const HALF = 0.28;              // the share of a stack, from top and bottom, th
  * again with retitle(), and an element it gives twice is left as it is.
  * unsent keeps what was typed and not sent for the next start: { read(), write(entries), reached(going) }.
  * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
+ * opened() is called after something was asked to be open, also where it was so already.
  * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
-export function createWorkspace({ root, layout, describe, renderView, unsent, empty = null, windows = null }) {
+export function createWorkspace({ root, layout, describe, renderView, unsent, empty = null, windows = null, opened = () => {} }) {
   const change = fn => layout.set(fn);
   const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
-  const open = address => change(l => L.open(l, address));
-  const openBeside = address => change(l => L.openBeside(l, address, { maxColumns: maxColumns() }));
-  const openInTab = address => change(l => L.openInTab(l, address));
+  const open = address => { change(l => L.open(l, address)); opened(); };
+  const openBeside = address => { change(l => L.openBeside(l, address, { maxColumns: maxColumns() })); opened(); };
+  const openInTab = address => { change(l => L.openInTab(l, address)); opened(); };
 
   // The element of each view is kept while the view stays on the same address, so what was typed or scrolled is not lost.
   // What was typed in a view that has gone waits here, by address, for the next view of the same.

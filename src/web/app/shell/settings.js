@@ -49,11 +49,12 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
 
 /**
  * state: the store of the person's choices. pages: the settings the company offers, or none where they are not joined
- * yet. first: the page to open on, by its id, or "page/item" for one of its things. alone: only that is shown, without
- * the list of pages, as a window about the one thing. A page marked `apart` is reached only that way.
+ * yet. first: the page to open on, by its id, or "page/item" for one of its things; without it the first page, or in a
+ * narrow window the list of them. alone: only that is shown, without the list of pages, as a window about the one thing.
+ * A page marked `apart` is reached only that way.
  * unsaved: where changes that wait to be saved are kept, so that a reload does not lose them: { read(), write(changes) }.
  */
-export function showSettings(state, pages = [], first = 'appearance', { alone = false, unsaved = null } = {}) {
+export function showSettings(state, pages = [], first = null, { alone = false, unsaved = null } = {}) {
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map(), withheld = new Set();
@@ -272,7 +273,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     shown = item ? page.items.page(item) : page;
     saved = {}; draft = {};
     for (const [pageId, row] of rows) row.setAttribute('aria-current', String(pageId === page.id));
-    find.value = '';
+    find.value = ''; frame.classList.remove('finding', 'at-pages');
     // What has to be read is read first: the page itself, and for one of its items the list it belongs to.
     if (page.load || shown.load) {
       heading.textContent = !item ? shown.title : alone ? '' : page.title; bar.hidden = true;
@@ -300,6 +301,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
       ...quietly(() => sectionsOf(page.items.page(item.id))).flatMap(section => section.fields.map(field => ({ page, item, key: field.key, label: field.label, help: field.help })))])) : [])]);
   const find = el('input', { class: 'field', type: 'search', placeholder: 'Find a setting', 'aria-label': 'Find a setting', oninput: () => {
     const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    frame.classList.toggle('finding', words.length > 0);
     if (!words.length) return draw();
     if (dirty()) { bar.classList.add('insist'); find.value = ''; return; }
     const found = everything().filter(one => words.every(word => `${one.label} ${one.help ?? ''} ${one.page.title} ${one.item?.title ?? ''}`.toLowerCase().includes(word))).slice(0, 40);
@@ -308,7 +310,8 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
       el('span', { class: 'text' }, el('span', { class: 'title' }, one.label), el('span', { class: 'detail' }, [one.page.scope, one.page.title, one.item?.title].filter(Boolean).join(' › ')))))) : el('p', { class: 'quiet' }, 'Nothing is called that.'));
   } });
 
-  const nav = el('nav', {}, el('h2', {}, 'Settings'), find, SCOPES.map(scope => {
+  const closer = () => el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => { if (mayClose()) close(); } }, icon('close'));
+  const nav = el('nav', {}, el('h2', {}, 'Settings', closer()), find, SCOPES.map(scope => {
     const inScope = all.filter(page => page.scope === scope && !page.apart);
     return inScope.length ? [el('div', { class: 'section-title' }, scope),
       inScope.map(page => {
@@ -324,10 +327,12 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     withheld.add(page.id); rows.get(page.id).hidden = true;
     void page.offered().then(yes => { if (yes) { withheld.delete(page.id); rows.get(page.id).hidden = false; } });
   }
+  // A narrow window has room for one of the two, the list of pages or a page. See styles/narrow.css.
+  const frame = el('div', { class: 'window settings' + (alone ? ' alone' : '') + (first === null ? ' at-pages' : '') }, alone ? null : nav,
+    el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, alone ? null : el('button', { class: 'icon-button to-pages', 'aria-label': 'All settings', onclick: () => { if (mayClose()) frame.classList.add('at-pages'); } }, icon('back')), heading, closer()), body, bar));
   // Closing would lose what is not saved, so that is saved or discarded first.
   const mayClose = () => { if (dirty()) bar.classList.add('insist'); return !dirty(); };
-  const close = showOverlay(el('div', { class: 'window settings' + (alone ? ' alone' : '') }, alone ? null : nav,
-    el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
-      el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => { if (mayClose()) close(); } }, icon('close'))), body, bar)), { label: 'Settings', travel, mayClose });
-  open(...first.split('/'));
+  const close = showOverlay(frame, { label: 'Settings', travel, mayClose });
+  open(...(first ?? 'appearance').split('/'));
+  if (first === null) frame.classList.add('at-pages');
 }
