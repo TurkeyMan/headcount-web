@@ -1,7 +1,7 @@
 // The frame of the new interface on its sample company, in a real browser:
 // opening, opening beside, docking by drag and by menu, going back, the overlays, and the layout surviving a reload.
 import assert from 'node:assert/strict';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Locator, type Page } from 'playwright';
 import { startFileServer } from '../fixtures/file-server.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
@@ -210,6 +210,24 @@ try {
   // A reference to one post of a chat is one link, to that chat.
   await page.locator('.ref[data-address="chat/C-88"]', { hasText: /^C-88:412$/ }).first().waitFor();
   pass('a drag docks a view as a tab, a column or a row, from a tab or from the navigator');
+
+  // What a link names is copied as it is written, so it can be pasted anywhere.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).__copied = text; } } }));
+  const copies = async (link: Locator, id: string) => {
+    await link.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy ' + id, exact: true }).click();
+    assert.equal(await page.evaluate(() => (window as any).__copied), id);
+  };
+  await copies(page.locator('.ref[data-address="chat/C-88"]', { hasText: /^C-88:412$/ }).first(), 'C-88:412');
+  await copies(page.locator('.view-host .ref[data-address^="ticket/"]').first(), (await page.locator('.view-host .ref[data-address^="ticket/"]').first().innerText()));
+  await copies(row('How we deploy'), 'kb:deploy-process');
+  await copies(tab('How we deploy'), 'kb:deploy-process');
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('refused'); }; });
+  await tab('Riley').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy @riley', exact: true }).click();
+  await page.getByText('@riley was not copied').waitFor();
+  await page.keyboard.press('Escape');
+  pass('a right-click copies the id of what a link, a row or a tab names');
 
   // The same moves from the menu, for the keyboard.
   await tab('How we deploy').click({ button: 'right' });

@@ -4,6 +4,7 @@ import { el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { sayRefused } from '../ui/overlay.js';
+import { idOf } from '../ui/parts.js';
 import { createMark, enableDrag } from './drag.js';
 import { findAgain, openFind } from '../ui/find.js';
 
@@ -188,6 +189,14 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
     if (view && !document.querySelector('.overlay')) change(l => L.close(l, view.id));
   }, whileShown);
 
+  /** Puts the plain id of a thing on the clipboard, since a link shows it as something to open and an article shows its title instead. */
+  const copyItem = (address, post) => {
+    const id = idOf(address, post);
+    return { label: 'Copy ' + id, run: async () => {
+      try { await navigator.clipboard.writeText(id); } catch { sayRefused(`${id} was not copied`, 'This page may not write to the clipboard here.'); }
+    } };
+  };
+
   /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */
   function menuForView(viewId) {
     const current = layout.get(), found = L.findView(current, viewId);
@@ -203,17 +212,18 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
       ...(windows ? ['divider',
         { label: 'Move to a window of its own', disabled: windows.secondary && current.columns.length === 1 && current.columns[0].stacks.length === 1 && found.stack.views.length === 1, run: () => sendAway(L.addressOf(found.view), windows.openWindow) },
         ...(windows.secondary ? [{ label: 'Move to the main window', run: () => sendAway(L.addressOf(found.view), windows.toMain) }] : [])] : []),
-      'divider',
+      'divider', copyItem(L.addressOf(found.view)), 'divider',
       { label: 'Close', run: () => change(l => L.close(l, viewId)) },
       { label: 'Close the other tabs', disabled: found.stack.views.length < 2,
         run: () => change(l => found.stack.views.filter(one => one.id !== viewId).reduce((next, one) => L.close(next, one.id), l)) },
     ];
   }
-  const menuForAddress = address => [
+  const menuForAddress = (address, post) => [
     { label: 'Open', run: () => open(address) },
     { label: 'Open beside', hint: 'Ctrl+click', run: () => openBeside(address) },
     { label: 'Open in a new tab', run: () => openInTab(address) },
     ...(windows ? [{ label: 'Open in a new window', run: async () => { const { title } = describe(address); if (!await windows.openWindow({ address, title })) sayRefused(`${title} was not opened`, 'The new window did not start.'); } }] : []),
+    'divider', copyItem(address, post),
   ];
 
   // Resizing: drag the gap between two columns, or between the two rows of a column.
