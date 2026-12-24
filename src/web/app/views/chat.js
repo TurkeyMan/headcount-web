@@ -68,7 +68,12 @@ function contextFace(person, sample, context, kept) {
 // Which of chat, session and context was last read for each person, so coming back to one finds it as it was left.
 const lastFace = new Map();
 
-export function chatView({ what, sample, life }) {
+/**
+ * inside, when given, is for a chat that stands within another view: it has no header, is only the chat, and leaves out its
+ * first message, which is what that view shows. { ask, none }: what its box says before anything is typed, and what stands
+ * there while nothing has been said.
+ */
+export function chatView({ what, sample, life, inside = null }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
   // A chat of two is with a person as well, once the company has been read.
   const personNow = () => { const person = sample.describe('chat/' + id).person ?? what.person; return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
@@ -123,12 +128,12 @@ export function chatView({ what, sample, life }) {
   life.until(place.stop);
   const drawTalk = () => place.change(() => {
     // Posts read from further back, to show one a link named, stand before the latest with a line between.
-    const latest = talk.value?.messages ?? [], has = new Set(latest.map(message => String(message.id)));
+    const read = talk.value?.messages ?? [], latest = inside && talk.value?.whole ? read.slice(1) : read, has = new Set(latest.map(message => String(message.id)));
     const older = back.filter(message => !has.has(String(message.id)));
     const list = [...older, ...(older.length && older.length === back.length ? [{ id: 'between', between: true }] : []), ...latest, ...sending];
     if (!list.length) {
       drawn.clear();
-      return fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : !talk.value ? skeleton(60, 85, 45) : el('p', { class: 'quiet' }, 'Nothing has been said here yet.'));
+      return fill(messages, talk.error ? el('p', { class: 'quiet' }, 'Could not read this chat: ' + talk.error.message) : !talk.value ? skeleton(60, 85, 45) : el('p', { class: 'quiet' }, inside?.none ?? 'Nothing has been said here yet.'));
     }
     if (!drawn.size) fill(messages);
     const keys = list.map((message, index) => String(message.id ?? index));
@@ -169,7 +174,7 @@ export function chatView({ what, sample, life }) {
   let writing = 'Chat';
   const show = name => { face = name; lastFace.set(id, name); fill(body, faces[name]()); composer.hidden = name === 'Context';
     if (name in unsent && name !== writing) { unsent[writing] = field.value; writing = name; field.value = unsent[name]; }
-    field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : 'Write to ' + what.title;
+    field.placeholder = name === 'Session' ? 'Type into the session, as if at its terminal' : inside?.ask ?? 'Write to ' + what.title;
     note.textContent = reasons[name] || (name === 'Session' ? 'Arrives at once, mid-turn if it is working' : 'Enter sends, Shift+Enter breaks the line');
     tray.hidden = name !== 'Chat' || !pictures.length;
     if (name === 'Chat') drawTalk();
@@ -193,7 +198,7 @@ export function chatView({ what, sample, life }) {
     }
     return found.length > 0;
   };
-  const field = el('textarea', { rows: '2', placeholder: 'Write to ' + what.title, 'aria-label': 'Message',
+  const field = el('textarea', { rows: '2', placeholder: inside?.ask ?? 'Write to ' + what.title, 'aria-label': inside ? 'Question' : 'Message',
     onkeydown: event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } },
     onpaste: event => { if (sample.picture && face === 'Chat' && take(event.clipboardData?.files ?? [])) event.preventDefault(); },
     ondragover: event => { if (sample.picture && face === 'Chat' && event.dataTransfer?.types.includes('Files')) event.preventDefault(); },
@@ -230,8 +235,10 @@ export function chatView({ what, sample, life }) {
   const settings = el('button', { class: 'button' }, icon('settings'), 'Settings');
   let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
   const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(handleNow()), drawHead); return queued; };
+  const asks = el('div', { class: 'asks' });
   const drawHead = () => {
     const person = personNow();
+    drawAsks(person);
     heading.textContent = sample.describe('chat/' + id).title;
     faceChoice.hidden = !isAgent();
     mark.hidden = settings.hidden = !person;
@@ -260,14 +267,21 @@ export function chatView({ what, sample, life }) {
       inHand(person));
   };
 
+  // What this person waits on the reader for stands at the top, so it is not missed: each opens where it is answered.
+  function drawAsks(person) {
+    const waiting = person ? sample.decisions.filter(one => one.from === person.handle) : [];
+    fill(asks, waiting.map(one => el('button', { class: 'ask', dataset: { address: 'decision/' + one.id } },
+      icon(one.kind === 'help' ? 'attention' : 'decision'), el('b', {}, one.kind === 'help' ? 'Needs your help' : 'Waiting for your decision'),
+      el('span', { class: 'question truncate', title: one.question }, one.question), el('span', { class: 'since' }, one.blocked), icon('forward'))));
+  }
+
   if (sample.reading) life.until(sample.reading(id));   // what is open is being read, so it does not count as unread
   life.follow(talk, drawTalk);
-  life.follow(sample.revision, drawHead);
-  drawHead();
+  if (!inside) { life.follow(sample.revision, drawHead); drawHead(); }
   drawTalk();
-  const root = el('article', { class: 'view' },
+  const root = inside ? el('div', { class: 'talk' }, body, composer) : el('article', { class: 'view' },
     el('header', { class: 'view-head' }, mark, el('div', { class: 'main' }, heading, facts), faceChoice, settings),
-    strip,
+    strip, asks,
     body, composer);
   // When the view goes, what was typed and not sent, for the chat and for the session, goes along to the next view of the
   // same, here or in another window. Where something unsent stands there already, that stays, and what comes goes under it.

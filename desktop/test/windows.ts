@@ -119,9 +119,10 @@ try {
   // A tab whose message is still being sent goes once that is settled, so a message that fails goes along with the reason.
   const ada = () => main.locator('.stack.focused');
   await driven.app.evaluate(({ net }) => {
-    const held = (globalThis as any).held = { sent: [] as (() => void)[], over: () => { net.fetch = before; } }, before = net.fetch;
+    const held = (globalThis as any).held = { sent: [] as (() => void)[], reading: null as Promise<void> | null, read: () => {}, over: () => { net.fetch = before; } }, before = net.fetch;
     net.fetch = async (url: any, init: any) => {
-      if (!/\/tool\/conv_(open|post)$/.test(new URL(url).pathname)) return before.call(net, url, init);
+      if (new URL(url).pathname.endsWith('/state')) await held.reading;
+      if (!/\/tool\/(conv_(open|post)|decision_answer)$/.test(new URL(url).pathname)) return before.call(net, url, init);
       await new Promise<void>(done => held.sent.push(done));
       return Response.json({ ok: false, error: 'Not now' }, { status: 400 });
     };
@@ -233,8 +234,59 @@ try {
     }
     await count(1);
   }
-  await driven.app.evaluate(() => (globalThis as any).held.over());
   pass('a tab waits for its message to be sent before it goes to another window');
+
+  // So does a decision for its answer and for a question asked in it. Refused, both go along with the reason, there and back.
+  server.h.askDecision({ by: server.h.staff('ada').id, to: 'operator', working_on: 'Painting the front door of the house.', why_yours: 'It is your house and your door.', situation: 'The door has its first coat and waits for a colour.', question: 'Which colour?', options: ['Red', 'Blue'] });
+  await ada().locator('.ask').click({ timeout: 15_000 });
+  await becomes(main, 'Bo [D-1]');
+  const sentIs = async (wanted: number) => { for (let tries = 0; await driven.app.evaluate(() => (globalThis as any).held.sent.length) !== wanted; tries++) { assert.ok(tries < 100, 'it was not sent'); await main.waitForTimeout(50); } };
+  await ada().getByLabel('Question', { exact: true }).fill('Matt or gloss?');
+  await ada().getByLabel('Question', { exact: true }).press('Enter');
+  await sentIs(1);
+  await ada().getByRole('radio', { name: /Blue/ }).click();
+  await ada().getByLabel('Note').fill('A dark one.');
+  await ada().getByRole('button', { name: 'Answer', exact: true }).click();
+  await sentIs(2);
+  await fromMenu(main, 'D-1', 'Move to a window of its own');
+  await refuse();
+  await main.waitForTimeout(300);
+  assert.equal(pages().length, 1, 'it waits for both');
+  await refuse();
+  await count(2);
+  torn = pages().find(page => page !== main)!;
+  const stands = async (page: Page) => {
+    await page.getByText('Not answered: Not now').waitFor();
+    await page.getByText('Not sent: Not now').waitFor();
+    assert.deepEqual([await page.getByLabel('Note').inputValue(), await page.getByRole('radio', { name: /Blue/ }).getAttribute('aria-checked'), await page.getByLabel('Question', { exact: true }).inputValue()], ['A dark one.', 'true', 'Matt or gloss?']);
+  };
+  await stands(torn);
+  await fromMenu(torn, 'D-1', 'Move to the main window');
+  await count(1);
+  await becomes(main, 'Bo [D-1]');
+  await stands(main);
+  // A window still reading the company holds what came with the decision, also when it is left before that is done.
+  await driven.app.evaluate(() => { const { held } = globalThis as any; held.reading = new Promise<void>(done => { held.read = () => { held.reading = null; done(); }; }); });
+  await fromMenu(main, 'D-1', 'Move to a window of its own');
+  await count(2);
+  torn = pages().find(page => page !== main)!;
+  await becomes(torn, '[D-1]');
+  assert.equal(await torn.getByLabel('Question', { exact: true }).count(), 0, 'it has not read whose decision this is');
+  await torn.getByRole('button', { name: 'Back', exact: true }).click();
+  await becomes(torn, '[ada]');
+  await driven.app.evaluate(() => (globalThis as any).held.read());
+  await becomes(torn, '[Ada]');
+  await torn.getByRole('button', { name: 'Forward', exact: true }).click();
+  await becomes(torn, '[D-1]');
+  await stands(torn);
+  await fromMenu(torn, 'D-1', 'Move to the main window');
+  await count(1);
+  await becomes(main, 'Bo [D-1]');
+  await stands(main);
+  await ada().getByRole('button', { name: 'Back', exact: true }).click();
+  await becomes(main, 'Bo [Ada]');
+  await driven.app.evaluate(() => (globalThis as any).held.over());
+  pass('a decision waits for its answer and its question before it goes to another window');
 
   // The same chat open in both windows, with something unsent in each: moved together, neither is lost.
   await main.locator('.stack.focused').getByLabel('Message').fill('written here');

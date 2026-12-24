@@ -166,6 +166,22 @@
 .message .picture:hover { border-color: var(--accent); }
 .composer .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; color: var(--ink-3); font-size: var(--text-small); }
 
+/* What an agent waits on the reader for: a line each at the top of its tab. */
+.asks { flex: none; }
+.ask { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 5px var(--pad); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--waiting) 14%, var(--surface)); text-align: left; }
+.ask:hover { background: color-mix(in srgb, var(--waiting) 24%, var(--surface)); }
+.ask > .icon:first-child, .ask b { color: var(--waiting); }
+.ask b, .ask .since, .ask .icon { flex: none; }
+.ask .question { flex: 1; min-width: 0; }
+.ask .since { color: var(--ink-2); font-size: var(--text-small); }
+
+/* A decision takes the room it needs, up to three fifths of the view, and the talk about it the rest. */
+.decision > .request { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.decision > .request:has(+ .questions:not([hidden])) { flex: 0 1 auto; max-height: 60%; }
+.decision > .questions { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; border-top: 1px solid var(--line-strong); }
+.decision > .questions > .section-title { flex: none; padding: 0 var(--pad); }
+.talk { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
 /* Ticket and decision. */
 .now-line { padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--hover); }
 .now-line b { display: block; margin-bottom: 2px; color: var(--ink-3); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }

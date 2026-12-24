@@ -242,7 +242,7 @@ export function createLiveCompany({ client, name }) {
   const pictureUrls = new Map();
   // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
   // since the names and numbers in it are their company's.
-  const messagesOf = conversation => ({ peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
+  const messagesOf = conversation => ({ whole: !(conversation.total_messages > conversation.messages.length), peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
     messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body, afar: String(message.author).includes(':') })) });
 
   const company = {
@@ -475,7 +475,7 @@ export function createLiveCompany({ client, name }) {
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
-      if (kind === 'decision') { const decision = seenDecisions.get(id); if (decision) return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
+      if (kind === 'decision') { const decision = seenDecisions.get(id) ?? { id, question: id }; return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
     },
 
