@@ -1,18 +1,19 @@
 // The app itself, driven as a person would: choose a server, sign in, start again remembered, sign out, change server.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
+import { recordsFor } from '#headcount/records.ts';
 import { driveApp, serve, signIn, team, written } from './driver.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-desktop-')));   // a server registers a company only by its folder's full name
 const shots = process.env.SCAFFOLD_SHOTS;   // a folder to save pictures in, when looking at the result by eye
 
-const [north, south] = [await serve(root, 'north', 'Ada'), await serve(root, 'south', 'Bo')];
+const [north, south] = [await serve(root, 'north', 'Ada', 'Cy'), await serve(root, 'south', 'Bo')];
 /** A server that means harm: beside being chosen, it can only answer with pages and scripts that would tell it they ran. */
 const reached: string[] = [];
 const HARM = `<title>ran</title><script>fetch('/api/ran'); headcountDesktop.leaveServer()</script><img src="/api/seen">`;
@@ -51,10 +52,38 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'onOpenView', 'openWindow', 'received', 'server', 'signedIn', 'taking', 'toMain', 'useOwnServer', 'useServer', 'waiting']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'onOpenView', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');
+
+  // A file an agent worked on is shown in its folder, as the server is on this computer; one it was not given to work on is not.
+  await driven.app.evaluate(({ shell }) => { const shown: string[] = (globalThis as any).shown = []; shell.showItemInFolder = path => { shown.push(path); }; });
+  const { h } = north, [own, given, other] = ['own', 'given', 'other'].map(name => join(root, 'folders', name)), at = new Date().toISOString();
+  for (const folder of [own, given, other]) { mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, 'worked on.txt'), ''); }
+  h.saveAdditionalWorkdirs(h.staff('operator').id, 'worker', 'ada', [given], h.additionalWorkdirs(h.staff('operator').id, 'worker', 'ada').version);
+  const ran = h.db.insert("INSERT INTO sessions (staff_id,status,runtime,sdk_session_id,home_dir,created_at,updated_at) VALUES (?,'idle','gemini','fixture-record',?,?,?)", h.staff('ada').id, own, at, at);
+  const of = { company: 'north', person: 'ada', session: 'S-' + ran };
+  const reveal = (path: string, whose: object = of) => page.evaluate(([whose, path]) => (globalThis as any).headcountDesktop.reveal(whose, path), [whose, path] as const);
+  const files = [own, given, other].map(folder => join(folder, 'worked on.txt'));
+  assert.deepEqual(await Promise.all([...files, files[0] + '.gone', '\\\\share.example\\a'].map(path => reveal(path))), [true, true, false, false, false]);
+  assert.deepEqual(await Promise.all([reveal(files[0], { ...of, session: 'S-999' }), reveal(files[0], { ...of, company: 'south' }), reveal(files[0], { ...of, person: 'cy' })]), [false, false, false]);
+  assert.deepEqual((await driven.app.evaluate(() => (globalThis as any).shown)).sort(), [files[1], files[0]]);
+  assert.deepEqual(await page.evaluate(of => (globalThis as any).headcountDesktop.workFolders(of), of), [own, given]);
+  // The session offers it on the steps that name such a file.
+  recordsFor(h.context).appendGemini(ran, 'fixture-record', files.slice(1).flatMap((input, index) => [{ role: 'assistant', kind: 'call', id: 'c' + index, name: 'read_file', input: JSON.stringify({ file_path: input }) }, { role: 'tool', kind: 'result', id: 'c' + index, name: 'read_file', output: 'read' }] as const));
+  await page.locator('.navigator .row', { hasText: 'Ada' }).first().click();
+  await page.getByRole('button', { name: 'Session', exact: true }).click();
+  await page.locator('details.steps > summary').click();
+  await page.locator('details.step.filed').nth(1).waitFor();
+  await page.locator('details.step.filed').first().hover();
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Reveal' }).count(), 1, 'the other file is only named');
+  await shot(page, 'd2-reveal');
+  await assert.doesNotReject(async () => { for (let tries = 0; (await driven.app.evaluate(() => (globalThis as any).shown.length)) < 3; tries++) { if (tries > 50) throw new Error('not shown'); await page.waitForTimeout(100); } });
+  assert.equal(await driven.app.evaluate(() => (globalThis as any).shown[2]), files[1]);
+  assert.equal(await page.evaluate(async () => (await (globalThis as any).headcountDesktop.server()).here), true);
+  pass('a file in a folder an agent works in is shown in the file manager, and no other');
 
   await close();
   page = await open();

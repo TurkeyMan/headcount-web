@@ -61,6 +61,9 @@
 .session .path { flex: none; max-width: 100%; padding: 0 4px; border-radius: 3px; background: var(--panel); color: var(--ink); font: var(--text-small) var(--font-mono); overflow-wrap: anywhere; text-align: left; cursor: copy; }
 .session .path:hover { background: var(--hover); }
 .session .path.copied::after { content: " copied"; color: var(--working); font-family: var(--font-sans, inherit); }
+/* Offered beside a path once its row is pointed at, so a list of steps stays quiet. */
+.session .reveal { flex: none; opacity: 0; font-size: var(--text-small); }
+.session summary:hover .reveal, .session .step > div .reveal, .session .reveal:focus-visible, .session .reveal.missed { opacity: 1; }
 .session .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 4px 0 0; font-size: var(--text-small); }
 .session .fields dt { color: var(--ink-3); font-family: var(--font-mono); }
 .session .fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }

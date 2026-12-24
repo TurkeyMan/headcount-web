@@ -6,8 +6,8 @@ const whenTold = name => act => { const told = (event, given) => act(given); ipc
 
 contextBridge.exposeInMainWorld('headcountDesktop', {
   /**
-   * The server this page stands for, or null on the page that asks for one; the one last used; which window this is; and
-   * `own`, where the app can run a server itself: { folder, used, before, trouble }.
+   * The server this page stands for, or null on the page that asks for one; the one last used; which window this is; `here`,
+   * whether it runs on this computer; and `own`, where the app can run a server itself: { folder, used, before, trouble }.
    */
   server: () => ipcRenderer.invoke('server'),
   /** Uses the server at `address`: gives { error } in words, or leaves this page for that server's. */
@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   /** Leaves this server and asks for another. */
   leaveServer: () => ipcRenderer.invoke('leave-server'),
+  /** The folders of this computer that an agent's session works in; `of` is { company, person, session }. None where the server runs on another. */
+  workFolders: of => ipcRenderer.invoke('work-folders', of),
+  /** Shows a file inside one of those in its folder. False where there is none. */
+  reveal: (of, path) => ipcRenderer.invoke('reveal', of, path),
   // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.
   /** The main window shows this company; the windows torn off before come back. */
   signedIn: company => ipcRenderer.invoke('signed-in', company),
