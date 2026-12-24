@@ -41,6 +41,8 @@ let stopWatching = () => {};
 const START_MS = 15_000;
 /** Until when each server takes no more sign-ins, after too many wrong passwords. */
 const heldUntil = new Map();
+/** The server that has just ended the sign-in in use, until that is said where a new one is asked for, or another server is chosen. */
+let endedAt = null;
 
 /** Asks which Serve to use. */
 function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
@@ -112,6 +114,7 @@ async function signInAgain(session) {
 
 /** Connects to a Serve at `origin`; "" is the server this page itself came from. `chosen`: the person named it, so it is used from now on. */
 async function connect(origin, { chosen = false } = {}) {
+  if (endedAt !== origin) endedAt = null;
   const session = createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
     stores: { session: browser.windowStorage, remembered: browser.storage } });
   let status;
@@ -149,6 +152,8 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
   const login = el('input', { type: 'text', name: 'login', required: true, autofocus: true, autocomplete: 'username' });
   const password = el('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' });
   const remember = el('input', { type: 'checkbox', name: 'remember' });
+  if (endedAt === session.origin) message ||= 'You have been signed out. Sign in again to go on.';
+  endedAt = null;
   const error = el('p', { class: 'error', role: 'alert' }, message);
   const button = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
   // A server that has had too many wrong passwords says so once and then nothing, so no more are sent until it listens again.
@@ -158,7 +163,7 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
     if (left > 0) { error.textContent = `Too many attempts. Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`; setTimeout(() => { if (button.isConnected) hold(); }, 1000); }
     else if (heldUntil.delete(session.origin)) error.textContent = '';
   }
-  show(...heading('Sign in to Headcount', nameOf(session)), silent ? el('p', { class: 'quiet' }, 'This server has not answered yet. One on the internet says nothing before you sign in.') : null,
+  show(...heading('Sign in to Headcount', nameOf(session)), silent && !message ? el('p', { class: 'quiet' }, 'This server has not answered yet. One on the internet says nothing before you sign in.') : null,
     el('form', { class: 'card', onsubmit: async event => {
       event.preventDefault();
       button.disabled = true; error.textContent = '';
@@ -242,7 +247,8 @@ async function open(session, remember, companies, company) {
   stopWatching();
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
-    onSignedOut: () => { stopWatching(); connect(session.origin); } }));
+    onSignedOut: () => { stopWatching(); endedAt = session.origin; connect(session.origin); } }));
+  endedAt = null;
   const live = createLiveCompany({ client, name: company?.name ?? 'Headcount' });
   // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
   const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');

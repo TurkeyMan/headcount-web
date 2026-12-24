@@ -106,6 +106,7 @@ try {
       const { origin, pathname, search } = new URL(url);
       if (origin === 'https://nowhere.example') throw new Error('net::ERR_NAME_NOT_RESOLVED');
       if (origin !== 'https://quiet.example') return before.call(net, url, init);
+      if ((globalThis as any).offline && pathname.endsWith('/status')) throw new Error('net::ERR_INTERNET_DISCONNECTED');
       if ((globalThis as any).stalled) return new Promise(() => {});
       if (!init.headers?.authorization && !/\/auth\/(login|refresh)$/.test(pathname)) throw new Error('net::ERR_EMPTY_RESPONSE');
       return before.call(net, real + pathname + search, init);
@@ -121,6 +122,29 @@ try {
   await team(page, 'Ada');
   await page.reload();
   await team(page, 'Ada');
+  // Signed out from elsewhere, it is said so, and not that the server has yet to answer.
+  const asked = async (path: string, token: string | null, body?: object) => (await fetch(north.origin + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) } })).json() as any;
+  const { token } = await asked('/api/auth/login', null, { login: north.account.login, password: north.account.password, mode: 'token' });
+  const { current } = await asked('/api/auth/sessions', token);
+  const endAll = async () => { for (const one of (await asked('/api/auth/sessions', token)).sessions) if (one.id !== current) await asked('/api/auth/sessions/revoke', token, { session_id: one.id }); };
+  const offline = (is: boolean) => driven.app.evaluate((_, is) => { (globalThis as any).offline = is; }, is);
+  // The second time the server cannot be reached at first. The reason is kept until it is.
+  for (const away of [false, true]) {
+    await offline(away);
+    await endAll();
+    if (away) {
+      await page.getByRole('heading', { name: 'Could not reach the server' }).waitFor({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.getByRole('heading', { name: 'Could not reach the server' }).waitFor();
+      await offline(false);
+      await page.getByRole('button', { name: 'Try again' }).click();
+    }
+    await page.getByText('You have been signed out.').waitFor({ timeout: 15_000 });
+    assert.equal(await page.getByText('This server has not answered yet.').count(), 0);
+    await signIn(page, north.account, true);
+    await team(page, 'Ada');
+  }
   // It may also leave the connection open: the app gives up on it before the page does, and the page says so.
   await driven.app.evaluate(() => { (globalThis as any).stalled = true; });
   await page.reload();
@@ -131,7 +155,7 @@ try {
   await page.getByRole('button', { name: 'Account', exact: true }).click();
   await page.getByText('Sign out and change server…').click();
   await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
-  pass('a server that says nothing before a sign-in is signed in to, and an address with no server is said at once');
+  pass('a server that says nothing before a sign-in is signed in to, a sign-in ended elsewhere is said, and an address with no server at once');
 
   // What a server answers is never a page of the app: a page cannot go to it, and one shown all the same runs nothing.
   await page.getByLabel('Serve address').fill(`http://127.0.0.1:${(harmful.address() as AddressInfo).port}`);
