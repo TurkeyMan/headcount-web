@@ -152,6 +152,11 @@ try {
   assert.equal(await picture(), '*[Riley]');
   await side(4);
   assert.equal(await picture(), '*[Ada]');
+  await page.keyboard.press('Control+k');
+  await side(3);
+  await page.keyboard.press('Alt+ArrowLeft');
+  assert.equal(await picture(), '*[Ada]', 'nothing moves behind the search');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Alt+ArrowLeft');
   assert.equal(await picture(), '*[Riley]');
   pass('model and effort change in place; mouse side buttons and Alt+arrows go back and forward');
@@ -328,6 +333,37 @@ try {
   await nav('Serve').click();
   await shot('11-settings-serve');
   pass('settings pages are one kind of form: saved or discarded, listed, confirmed and found');
+
+  // Back and forward, by mouse or keys, go through the settings pages visited, and nothing behind them moves.
+  const behind = await picture(), press = (button: number) => settings.dispatchEvent('mouseup', { button, bubbles: true, cancelable: true });
+  const titled = (title: string) => settings.locator('.pane-head h3').filter({ hasText: new RegExp(`^${title}$`) }).waitFor();
+  await nav('Projects').click();
+  await settings.locator('.item-list .row', { hasText: 'Field kit' }).click();
+  await titled('Projects › Field kit');
+  await press(3);
+  await titled('Projects');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await titled('Serve');
+  await press(4);
+  await press(4);
+  await titled('Projects › Field kit');
+  await press(4);
+  await titled('Projects › Field kit');
+  // What is not saved is not lost to it.
+  await settings.getByLabel('Name', { exact: true }).fill('Field kit 2');
+  await press(3);
+  await settings.locator('.save-bar.insist').waitFor();
+  assert.equal(await settings.getByLabel('Name', { exact: true }).inputValue(), 'Field kit 2');
+  await settings.getByRole('button', { name: 'Discard' }).click();
+  await press(3);
+  await titled('Projects');
+  // A page gone to from there takes the place of those that were ahead.
+  await nav('Appearance').click();
+  await press(4);
+  await titled('Appearance');
+  await nav('Serve').click();
+  assert.equal(await picture(), behind);
+  pass('back and forward go through the settings while they are open');
   await nav('Appearance').click();
   await page.getByLabel('Theme').selectOption('midnight');
   await page.keyboard.press('Escape');

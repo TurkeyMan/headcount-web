@@ -3,7 +3,7 @@ import * as L from '../../core/workspace-layout.js';
 import { el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
-import { sayRefused } from '../ui/overlay.js';
+import { sayRefused, travelOverlay } from '../ui/overlay.js';
 import { idOf } from '../ui/parts.js';
 import { createMark, enableDrag } from './drag.js';
 import { findAgain, openFind } from '../ui/find.js';
@@ -150,7 +150,9 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
   });
 
   // The side buttons of a mouse go back and forward in the view under the pointer; Alt+Left and Alt+Right in the view in use.
+  // While something lies over the workspace, such as the settings, both go back and forward in that.
   const travel = (step, stackId = layout.get().focus) => {
+    if (travelOverlay(step)) return;
     const stack = L.findStack(layout.get(), stackId)?.stack;
     if (stack) change(l => L.travel(L.focusStack(l, stack.id), stack.active, step));
   };
