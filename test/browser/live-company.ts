@@ -127,6 +127,19 @@ try {
   assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) n FROM messages WHERE conversation_id=? AND body=?', talk, 'Agreed. Go ahead.')!.n, 1, 'Serve has the message once');
   pass('a chat shows its messages and sends a new one');
 
+  // A chat that is new to the reader shows what they have not read from its first message on; those that were there do not.
+  h.openConversation({ by: ada.id, title: 'News for you', members: ['operator', 'bo'], message: 'It is up.' });
+  await mode('Chats');
+  await row('News for you').locator('.count').waitFor({ timeout: 15_000 });
+  assert.equal(await row('News for you').locator('.count').innerText(), '1');
+  assert.equal(await row('Planning').locator('.count').count(), 0);
+  await page.reload();
+  await row('News for you').locator('.count').waitFor({ timeout: 15_000 });
+  await row('News for you').click();
+  await row('News for you').locator('.count').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Close News for you' }).click();
+  pass('the first message of a new chat counts as unread until it is opened');
+
   // A chat with one person opens with their first message.
   await mode('Team');
   await row('Ada').click();
