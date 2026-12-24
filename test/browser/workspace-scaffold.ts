@@ -425,6 +425,10 @@ try {
   await action.locator('> summary').click();
   await action.locator('.fields dt', { hasText: 'now' }).waitFor();
   assert.equal(await shell.locator('pre.result').evaluate(node => node.scrollTop), 300);
+  // What the agent said stands in the session, one under the other; nothing of a session leaves its place on the page.
+  const words = await face.locator('.said').evaluateAll(nodes => nodes.map(node => { const { top, bottom } = node.getBoundingClientRect(); return { top, bottom }; }));
+  assert.ok(words.length > 1 && words.every((one, at) => at === 0 || one.top >= words[at - 1].bottom), 'the words of the agent follow each other');
+  assert.deepEqual(await face.evaluate(node => [...node.querySelectorAll('*')].filter(one => getComputedStyle(one).position === 'fixed').map(one => one.className)), []);
   await shot('28-session-steps');
   pass('steps say what they were; what was sent stands in the session; a long result keeps its place');
   await talk.getByLabel('Session').selectOption((await talk.getByLabel('Session').locator('option', { hasText: 'imported' }).getAttribute('value'))!);
