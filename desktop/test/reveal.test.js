@@ -60,6 +60,11 @@ test('the folders are those the server gives the session and its agent', async (
   assert.deepEqual(asks, ['/api/company/north/staff/ada', '/api/company/north/session/S-3', '/api/company/north/session/S-3/workdirs', '/api/company/north/staff/ada/workdirs']);
   assert.deepEqual(await foldersOf(async path => path.endsWith('/workdirs') ? null : answers[path.slice(5)], { company: null, person: 'ada', session: 'S-3' }, windows), ['D:\\homes\\S-3'], 'what is refused is left out');
   assert.deepEqual(await foldersOf(async () => null, { company: null, person: 'ada', session: 'S-3' }, windows), []);
+  // Where the session names them all, nothing else is asked. Null, as for one that ended, is not an empty list.
+  const all = [], named = folders => async path => { all.push(path.slice(5)); return path.endsWith('/S-3') ? { home: 'D:\\homes\\S-3', folders } : answers[path.slice(5)] ?? null; };
+  assert.deepEqual(await foldersOf(named(['D:\\homes\\S-3', 'E:\\ticket', '..\\up', 7]), { company: null, person: 'ada', session: 'S-3' }, windows), ['D:\\homes\\S-3', 'E:\\ticket']);
+  assert.deepEqual(all, ['staff/ada', 'session/S-3']);
+  assert.deepEqual(await foldersOf(named(null), { company: null, person: 'ada', session: 'S-3' }, windows), ['D:\\homes\\S-3', 'N:\\far', 'C:\\work']);
   const none = [];
   for (const of of [null, {}, { company: '..', person: 'ada', session: 'S-3' }, { company: 'north', person: '../x', session: 'S-3' }, { company: 'north', person: 'ada', session: 'S-3/../S-4' }]) assert.deepEqual(await foldersOf(read(none), of, windows), []);
   assert.deepEqual(none, []);
