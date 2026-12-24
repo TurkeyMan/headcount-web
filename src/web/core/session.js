@@ -20,8 +20,8 @@ const REFRESH_MARGIN_MS = 60_000;
 const STATUS_MS = 8_000, SIGN_IN_MS = 30_000, SIGN_OUT_MS = 10_000;
 /** How much longer where the page is hosted by what it asks. That may be asking a server itself, within the limits above, and is to answer first. */
 const HOSTED_MS = 5_000;
-/** Whether an answer stands for none: a proxy's word that the server behind it says nothing, or the empty 404 of one reached without a proxy. */
-const isNone = (response, text) => [502, 503, 504].includes(response.status) || response.status === 404 && !text && !response.headers.get('content-type');
+/** Whether an answer stands for none: a proxy's word that the server behind it says nothing (from 520 on they are Cloudflare's own), or the empty 404 of one reached without a proxy. */
+const isNone = (response, text) => [502, 503, 504, 520, 521, 522, 523, 524].includes(response.status) || response.status === 404 && !text && !response.headers.get('content-type');
 
 export class NoAnswer extends Error {
   constructor() { super('No answer came in time.'); }
