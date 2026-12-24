@@ -10,10 +10,10 @@ const KINDS = [['task', 'Task'], ['epic', 'Epic'], ['issue', 'Issue']];
 const ITEMS = [['scope', 'In scope'], ['risk', 'Risk'], ['consideration', 'Consideration'], ['check', 'Check before it is done']];
 const optionsOf = pairs => pairs.map(([value, label]) => ({ value, label }));
 const lines = text => text.split('\n').map(line => line.trim()).filter(Boolean);
-const tagsOf = text => [...new Set(text.split(/[\s,]+/).map(tag => tag.replace(/^#/, '').toLowerCase()).filter(Boolean))];
+export const tagsOf = text => [...new Set(text.split(/[\s,]+/).map(tag => tag.replace(/^#/, '').toLowerCase()).filter(Boolean))];
 
 /** Everyone who can be chosen, with `kept`, who may have left, and a way to choose nobody. */
-function peopleOptions(company, kept, nobody) {
+export function peopleOptions(company, kept, nobody) {
   const team = [...company.people].sort((a, b) => a.name.localeCompare(b.name)).map(person => ({ value: person.handle, label: `${person.name} (@${person.handle})` }));
   return [...(nobody ? [{ value: '', label: nobody }] : []), ...(kept && !team.some(one => one.value === kept) ? [{ value: kept, label: '@' + kept }] : []), ...team];
 }

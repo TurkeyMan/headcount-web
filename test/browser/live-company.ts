@@ -863,17 +863,28 @@ try {
   await two.getByRole('button', { name: 'Chat', exact: true }).click();
   h.post(Number(String(pair).replace(/\D/g, '')), operator.id, 'I will look.');
   await two.locator('.message', { hasText: 'I will look.' }).waitFor({ timeout: 15_000 });
-  // Opened again before the company's chats are read, the tab does not know yet whom it is with; it learns that, and
-  // stays with the chat it was opened on though a later one with the same agent is there.
+  // Opened again before the company's chats are read, the tab learns from the chat itself what it is called and whom it is
+  // with. It stays with the chat it was opened on though a later one with the same agent is there.
   h.openConversation({ by: held.id, members: ['operator'], message: 'Something else.' });
   let letRead = () => {};
   const chatsRead = new Promise<void>(done => { letRead = done; }), chatList = (url: URL) => url.pathname.endsWith('/conversation-page');
   await page.route(chatList, async route => { await chatsRead; await route.continue(); });
   await page.reload();
   await two.getByText('They read badly.').waitFor({ timeout: 15_000 });
-  await two.getByRole('heading', { name: 'C-' + String(pair).replace(/\D/g, '') }).waitFor();
-  assert.equal(await two.getByRole('button', { name: /^Settings for/ }).count(), 0);
+  await two.getByRole('heading', { name: 'Forms ↔ errors' }).waitFor();
+  await two.getByRole('button', { name: `Settings for ${held.name}` }).waitFor();
+  // Somebody else comes in, and it is no longer that agent's alone, though its name stays and the list is still not read.
+  await two.getByRole('button', { name: 'Context', exact: true }).click();
+  h.invite(Number(String(pair).replace(/\D/g, '')), held.id, ['ada']);
+  await two.locator('.view-head .facts .ref', { hasText: '@ada' }).waitFor({ timeout: 15_000 });
+  await two.getByText('They read badly.').waitFor();
+  assert.equal(await two.getByRole('button', { name: `Settings for ${held.name}` }).isVisible(), false);
+  assert.equal(await two.getByRole('button', { name: 'Session', exact: true }).isVisible(), false);
+  h.db.run('DELETE FROM conversation_members WHERE conversation_id=? AND staff_id=?', Number(String(pair).replace(/\D/g, '')), h.staff('ada').id);
+  await two.getByRole('button', { name: `Settings for ${held.name}` }).waitFor({ timeout: 15_000 });
+  const chatsListed = page.waitForResponse(answer => chatList(new URL(answer.url())));
   letRead();
+  await chatsListed;
   await two.getByRole('heading', { name: 'Forms ↔ errors' }).waitFor({ timeout: 15_000 });
   await two.getByRole('button', { name: `Settings for ${held.name}` }).waitFor();
   await two.getByRole('button', { name: 'Context', exact: true }).click();
