@@ -136,6 +136,20 @@ export function liveSettings(client, company, serve = null) {
   /** The repositories a project can be linked to: every one a live connection reaches. */
   const reachable = slug => (projectForge[slug]?.accounts ?? []).filter(account => account.state !== 'disconnected')
     .flatMap(account => (account.repositories ?? []).map(repo => ({ value: account.id + '|' + repo.id, label: `${repo.name} · through ${forgeName(account)}`, base: repo.base ?? '' })));
+  // Linking a repository to a project, asked from either of the two.
+  const linkFields = [{ key: 'base', label: 'Base branch', help: 'Empty uses the repository\'s own.', kind: 'text' },
+    { key: 'access', label: 'Agents may', kind: 'choice', options: [{ value: 'read_write', label: 'Push branches and change pull requests' }, { value: 'read_only', label: 'Look only' }] }];
+  const linkTo = (slug, offered, { which, base, access }) => {
+    const [account, repo] = which.split('|');
+    return api.forge.setProjectRepository({ project: slug, account_id: Number(account), repository_id: repo, base: (base ?? '').trim() || offered.find(one => one.value === which).base, access });
+  };
+  const reachedBy = one => (one.repositories ?? []).map(repo => ({ value: one.id + '|' + repo.id, label: repo.name, base: repo.base ?? '' }));
+  /** The projects a repository is linked to, in words. Those whose links could not be read are named as such. */
+  const linkedTo = (one, repo) => {
+    const named = projects.filter(project => projectForge[project.slug]?.repositories.some(link => link.account_id === one.id && link.repo_id === repo.id)).map(project => project.name);
+    const unread = projects.filter(project => !projectForge[project.slug]).map(project => project.name);
+    return [named.join(', '), unread.length ? 'could not read ' + unread.join(', ') : null].filter(Boolean).join(' · ') || 'none yet';
+  };
   const reaches = one => { const n = one.repositories?.length ?? 0; return n ? `${n} ${n === 1 ? 'repository' : 'repositories'}` : 'no repositories'; };
   const person = {}, folders = {}, projectPolicy = {};
   const missing = ({ configured, available }) => { const gone = configured.filter(path => !available.includes(path)); return gone.length ? 'Not found now, and so not given: ' + gone.join(', ') : null; };
@@ -299,16 +313,26 @@ export function liveSettings(client, company, serve = null) {
             { key: 'label', label: 'Called', kind: 'text' }],
           async run(made) { const { connection } = await api.forge.connectToken({ token: (made.token ?? '').trim(), label: (made.label ?? '').trim() }); return String(connection.id); } }; },
         page: id => ({ get title() { return forgeName(forgeOf(id)); },
-          async load() { forge = await api.forge.accounts(); },
+          async load() {
+            [forge, projects] = await Promise.all([api.forge.accounts(), api.projects.list().then(given => listOf(given, 'projects'))]);
+            await Promise.all(projects.map(async ({ slug }) => { projectForge[slug] = await api.forge.project(slug).catch(() => null); }));
+          },
           values: () => ({ access: forgeOf(id).access ?? 'read_only' }),
           save: values => api.forge.setTokenAccess(forgeOf(id).id, forgeOf(id).generation, values.access),
           sections: () => { const one = forgeOf(id), token = one.provider === 'github_pat', live = one.state !== 'disconnected', at = [one.id, one.generation]; return [
             { fields: [
               { key: 'state', label: 'State', kind: 'info', value: one.state, source: one.detail || null },
-              ...(token && live ? [{ key: 'reaches', label: 'Reaches', kind: 'info', value: reaches(one), source: one.repositories.map(repo => repo.name).join(', ') || null },
+              ...(token && live ? [{ key: 'reaches', label: 'Reaches', kind: 'info', value: reaches(one) },
                 { key: 'refresh', label: 'Read the repositories again', help: 'After the token was given more or fewer repositories on GitHub.', kind: 'action', run: () => api.forge.refreshToken(...at) },
                 { key: 'access', label: 'Agents may', help: 'With look only, a person pushes and opens pull requests. Pushes never reach the base branch.', kind: 'choice',
                   options: [{ value: 'read_only', label: 'Look only' }, { value: 'read_write', label: 'Push branches and change pull requests' }] }] : [])] },
+            ...(live && one.repositories?.length ? [{ title: 'Repositories', fields: [
+              { key: 'repositories', label: 'For which project', help: 'A ticket\'s agents work on the repositories of its project.', kind: 'table', columns: [['name', 'Repository'], ['project', 'Project']],
+                rows: () => one.repositories.map(repo => ({ name: repo.name, project: linkedTo(one, repo) })),
+                add: { label: 'Link to a project', none: 'To link one, make a project first, under Projects.', fields: () => [
+                  { key: 'which', label: 'Repository', kind: 'choice', options: reachedBy(one) },
+                  { key: 'project', label: 'Project', kind: 'choice', options: projects.map(project => ({ value: project.slug, label: project.name })) },
+                  ...linkFields], run: made => linkTo(made.project, reachedBy(one), made) } }] }] : []),
             ...(live ? [{ title: 'Disconnecting', danger: true, fields: [{ key: 'disconnect', label: 'Disconnect', help: 'Tickets waiting on its checks wait until it is back.', kind: 'action', danger: true,
               confirm: 'Disconnect this connection to GitHub?', run: () => token ? api.forge.disconnectToken(...at) : api.forge.clearConnection(...at) }] }] : [])]; } }) } },
     { id: 'pulls', scope: 'Company', title: 'Pull requests', about: 'When the author of a pull request is reminded to rebase.',
@@ -353,12 +377,7 @@ export function liveSettings(client, company, serve = null) {
                   run: row => { const [account, repo] = row.id.split('|'); return api.forge.setProjectRepository({ project: slug, account_id: Number(account), repository_id: repo, base: null }); } }],
                 add: !reachable(slug).length ? null : { label: 'Link a repository', fields: () => [
                   { key: 'which', label: 'Repository', kind: 'choice', options: reachable(slug) },
-                  { key: 'base', label: 'Base branch', help: 'Empty uses the repository\'s own.', kind: 'text' },
-                  { key: 'access', label: 'Agents may', kind: 'choice', options: [{ value: 'read_write', label: 'Push branches and change pull requests' }, { value: 'read_only', label: 'Look only' }] }],
-                  run(made) {
-                    const which = made.which || reachable(slug)[0].value, [account, repo] = which.split('|');
-                    return api.forge.setProjectRepository({ project: slug, account_id: Number(account), repository_id: repo, base: (made.base ?? '').trim() || reachable(slug).find(one => one.value === which).base, access: made.access || 'read_write' });
-                  } } },
+                  ...linkFields], run: made => linkTo(slug, reachable(slug), made) } },
               { key: 'gate', label: 'A change waits for its checks', help: 'A ticket of this project is not signed off until the checks GitHub runs on its pull request have passed.', kind: 'toggle',
                 source: projectForge[slug].ci_gate.active ? null : 'Checks are not being read at the moment' }] }] : [])] }) } },
     { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
