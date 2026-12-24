@@ -1,6 +1,7 @@
 // A made-up company for the scaffold. Nothing here comes from a server and nothing is saved.
 // Addresses name things the workspace can open: chat/@handle, chat/C-n, ticket/T-n, pr/n, kb/slug, decision/D-n.
 
+import { resetsAt } from '../../core/format.js';
 import { still } from '../ui/follow.js';
 import { createStore } from '../ui/store.js';
 import { ticketDetail } from './ticket-detail.js';
@@ -299,15 +300,16 @@ export const notice = 'Sample company. Nothing here is real or saved.';
 export const ticketOf = id => tickets.find(one => one.id === id);
 export const pullOf = id => pulls.find(one => one.id === id);
 
+const inHours = hours => resetsAt(Date.now() + hours * 3_600_000);
 /**
  * The accounts the agents run on: there may be several with one maker, and each has its own limits, few or many.
  * For each limit: used is the percentage used, elapsed the percentage of its period gone by.
  */
 export const accounts = [
-  { name: 'Claude Max · work', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 71, elapsed: 66, resets: '1 h 40 m' }, { label: 'Week', short: 'wk', used: 38, elapsed: 57, resets: '3 d' }, { label: 'Week, Opus', short: 'wk Opus', used: 64, elapsed: 57, resets: '3 d' }] },
-  { name: 'Claude Max · spare', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 4, elapsed: 3, resets: '4 h 50 m' }, { label: 'Week', short: 'wk', used: 92, elapsed: 86, resets: '1 d' }] },
-  { name: 'ChatGPT Pro', maker: 'OpenAI', windows: [{ label: '5 hours', short: '5h', used: 12, elapsed: 20, resets: '4 h' }, { label: 'Week', short: 'wk', used: 100, elapsed: 98, resets: '3 h' }] },
-  { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: '5 d' }] },
+  { name: 'Claude Max · work', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 71, elapsed: 66, resets: inHours(1.7) }, { label: 'Week', short: 'wk', used: 38, elapsed: 57, resets: inHours(72) }, { label: 'Week, Opus', short: 'wk Opus', used: 64, elapsed: 57, resets: inHours(72) }] },
+  { name: 'Claude Max · spare', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 4, elapsed: 3, resets: inHours(4.8) }, { label: 'Week', short: 'wk', used: 92, elapsed: 86, resets: inHours(24) }] },
+  { name: 'ChatGPT Pro', maker: 'OpenAI', windows: [{ label: '5 hours', short: '5h', used: 12, elapsed: 20, resets: inHours(4) }, { label: 'Week', short: 'wk', used: 100, elapsed: 98, resets: inHours(3) }] },
+  { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: inHours(120) }] },
 ];
 
 export const tickets = [

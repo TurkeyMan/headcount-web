@@ -1,7 +1,7 @@
 // A company read from Serve, in the shape the interface draws from: the same shape as the sample company.
 // It follows the company's shared state, its tickets and its chats, and turns what Serve gives into that shape;
 // `revision` counts the changes, so what shows the company can draw again.
-import { ago, until, when } from '../../core/format.js';
+import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
 
@@ -164,7 +164,7 @@ export function createLiveCompany({ client, name }) {
       const left = w.resets_at ? Date.parse(w.resets_at) - Date.now() : null;
       return { label: w.label, short: WINDOW_SHORT[w.label] ?? w.label, used: Math.round(w.used_pct),
         elapsed: left != null && w.duration_ms ? Math.max(0, Math.min(100, Math.round(100 * (1 - left / w.duration_ms)))) : null,
-        resets: until(w.resets_at).replace(/^resets in /, '') };
+        resets: resetsAt(w.resets_at) };
     }) }));
   }
 
