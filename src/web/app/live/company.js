@@ -246,6 +246,7 @@ export function createLiveCompany({ client, name, files = null }) {
       says: ready === null ? 'Not read yet' : !ready ? usage.error ?? 'It offers no models' : [given.find(each => each.id === model)?.name ?? model, used >= 0 ? `${Math.round(used)}% used` : null].filter(Boolean).join(' · ') };
   };
 
+  const titles = new Map();   // of tickets known by no more than that
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
   const pullOf = id => pulls.get(id) ?? null;
   /** The outcome of a change to a ticket. Either way the ticket is read again: a change whose answer was lost may have been made. */
@@ -679,6 +680,13 @@ export function createLiveCompany({ client, name, files = null }) {
       return client.api.attention.answer({ request: id, ...(choice === null ? {} : { choice: String.fromCharCode(97 + choice) }), ...(note ? { answer: note } : {}), expected_card: decision.card });
     },
 
+    /** Reads the title of a ticket not met before, so that describe() can say it. */
+    async learn(address) {
+      const [kind, id] = address.split('/');
+      if (kind !== 'ticket' || ticketOf(id) || titles.has(id)) return;
+      titles.set(id, (await client.api.refLabels([id]))[id]?.title ?? id);
+    },
+
     /** What an address stands for; see the sample company. Something not read yet is described by its address alone. */
     describe(address) {
       const kind = address.slice(0, address.indexOf('/')), id = address.slice(address.indexOf('/') + 1);
@@ -692,7 +700,7 @@ export function createLiveCompany({ client, name, files = null }) {
         const other = !chat.peer && chat.members.length === 2 && chat.members.includes(bare(me)) && personOf(chat.members.find(one => one !== bare(me)));
         if (other) return { kind: 'chat', icon: 'chats', title: [`@${bare(me)} ↔ @${other.handle}`, `@${other.handle} ↔ @${bare(me)}`].includes(chat.title) ? other.name : chat.title, subtitle: other.role, unread: chat.unread, chat, person: other };
         return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: chat.peer ? `With @${chat.members.find(one => one.includes(':')) ?? 'someone'}, of another company` : `${chat.members.length} people`, unread: 0, chat }; }
-      if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
+      if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: titles.get(id) ?? id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'cost') { const name = id === 'all' ? null : id[0] === '@' ? personOf(id.slice(1))?.name ?? id : id.replace(/^P:/, ''); return { kind: 'cost', icon: 'cost', title: name ? 'Cost of ' + name : 'Cost', of: id }; }

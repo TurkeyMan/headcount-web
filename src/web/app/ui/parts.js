@@ -42,6 +42,11 @@ const AFAR = /^@([a-z0-9][a-z0-9_-]*):([a-z0-9][a-z0-9_-]*)$/;
 /** The name of someone in another company, whole. */
 export const afar = name => { const [, company, handle] = AFAR.exec(name) ?? []; return el('span', { class: 'ref afar', title: company ? `@${handle} of the company ${company}` : null }, name); };
 
+/** What a thing is, in one line, from what describe() gives of it: said when a reference to it is pointed at. Null where only its id is known. */
+export const standsFor = ({ kind, title, subtitle, ticket, decision, pull, article }) => ticket ? ticket.title === ticket.id ? null : [ticket.title, ticket.status, ticket.assignee && '@' + ticket.assignee].filter(Boolean).join(' · ')
+  : decision ? decision.question === decision.id ? null : decision.question : pull ? pull.title || null : article ? article.title === article.slug ? null : article.title
+  : kind === 'chat' ? /^C-\d+$/.test(title) ? null : [title, subtitle].filter(Boolean).join(' · ') : null;
+
 /** The tickets and pull requests a person has in hand, as references. */
 export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, '#' + id))];
 
