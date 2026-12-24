@@ -440,12 +440,15 @@ try {
   });
   // Whether the match itself lies near enough to the top to ask for it depends on how it is laid out, so the view is taken
   // there, and again where the folds still opening moved it away.
-  await talk.locator('.view-body').evaluate(async node => {
-    while (document.querySelectorAll('.session .session-start').length < 2) {
+  const sessionsShown = await talk.locator('.view-body').evaluate(async node => {
+    const shown = () => document.querySelectorAll('.session .session-start').length;
+    for (let tries = 0; shown() < 2 && tries < 100; tries++) {
       node.scrollTop = 0; node.dispatchEvent(new Event('scroll'));
       await new Promise(done => setTimeout(done, 100));
     }
+    return shown();
   });
+  assert.ok(sessionsShown >= 2, 'at the top, the session before was not read in; sessions shown: ' + sessionsShown);
   await page.waitForFunction(() => { const marks = [...(CSS as any).highlights.get('find')]; return marks.length > 1 && marks.every((range: Range) => range.startContainer.nodeType === 3 && range.startContainer.isConnected) && marks[0].startContainer.parentElement.closest('.session-start, [data-key]').compareDocumentPosition(document.querySelectorAll('.session .session-start')[1]) & Node.DOCUMENT_POSITION_FOLLOWING; });
   assert.equal(await standsIn(), stoodIn);
   const [first, all] = await counted();
