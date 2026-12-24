@@ -56,7 +56,8 @@ async function isThere(path, system) {
 }
 
 /**
- * The folders the server gives an agent's session to work in: its home, and those listed for it and for the agent.
+ * The folders the server gives an agent's session to work in. The session names them all while it runs, to those who may
+ * manage them; where it does not, they are its home, and those listed for it and for the agent.
  * read(path): the server's answer to a GET, or null. of: { company, person, session }, as a page names them; there are
  * none unless the server says that the session is that agent's.
  */
@@ -66,8 +67,13 @@ export async function foldersOf(read, of, { platform } = SYSTEM) {
   const base = company === null ? '/api/' : `/api/company/${company}/`;
   const agent = await read(`${base}staff/${person}`);
   if (!Array.isArray(agent?.sessions) || !agent.sessions.some(one => one?.id === session)) return [];
-  const [about, own, persons] = await Promise.all([`session/${session}`, `session/${session}/workdirs`, `staff/${person}/workdirs`].map(path => read(base + path)));
-  const folders = [about?.home, ...own?.available ?? [], ...persons?.available ?? []].map(folder => pathHere(folder, platform));
+  const about = await read(`${base}session/${session}`);
+  let given = about?.folders;
+  if (!Array.isArray(given)) {
+    const [own, persons] = await Promise.all([`session/${session}/workdirs`, `staff/${person}/workdirs`].map(path => read(base + path)));
+    given = [about?.home, ...own?.available ?? [], ...persons?.available ?? []];
+  }
+  const folders = given.map(folder => pathHere(folder, platform));
   return [...new Set(folders.filter(folder => folder !== null))];
 }
 
