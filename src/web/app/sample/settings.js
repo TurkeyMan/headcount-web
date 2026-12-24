@@ -67,9 +67,9 @@ const roleStore = title => kept({
   quota: 'wait for the limit to reset', responsibilities: `What a ${title.toLowerCase()} is answerable for, in a sentence or two.`,
   prompt: `You are a ${title.toLowerCase()}.\n\nThis is the standing guidance every holder of the role is given before their first turn. It is long text, written and read as a document, so it gets the width of the page and grows with what is in it.\n\n- Search what the company knows before investigating.\n- Keep the ticket's "now" current.\n- Ask when a choice belongs to someone else.`,
   runsOn: [{ pair: `${models[0].name} on ${accounts[0].name}`, effort: 'high' }, { pair: `${models.find(m => m.maker === 'OpenAI').name} on ${accounts[2].name}`, effort: 'medium' }],
-  network: true, shell: false });
+  network: true, shell: '' });
 const roles = Object.fromEntries(roleNames.map(title => [slug(title), roleStore(title)]));
-const personStore = p => kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused', folders: p.handle === 'steve' ? [{ path: 'D:\\work\\ui' }] : [] });
+const personStore = p => kept({ name: p.name, role: p.role, expertise: 'web, design', persona: p.kind === 'agent' ? 'Plain-spoken. Shows the work before the conclusion.' : '', paused: p.state === 'paused', shell: '', network: '', folders: p.handle === 'steve' ? [{ path: 'D:\\work\\ui' }] : [] });
 const persons = Object.fromEntries(people.map(p => [p.handle, personStore(p)]));
 // Adding to the sample: what is made lasts until the page is loaded again.
 const named = (made, taken) => { const id = slug(made.name ?? ''); if (!id) throw new Error('Give it a name.'); if (taken(id)) throw new Error('That name is taken.'); return id; };
@@ -145,9 +145,9 @@ export const settings = [
             { key: 'pair', label: 'Model, and the account it runs on', options: accounts.flatMap(a => models.filter(m => m.maker === a.maker && !m.old).map(m => `${m.name} on ${a.name}`)) },
             { key: 'effort', label: 'Effort', options: efforts, width: '150px' }] },
           { key: 'quota', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: ['wait for the limit to reset', 'move the session to another of these', 'start afresh on another, from a brief'] }] },
-        { title: 'What its holders may reach', fields: [
-          { key: 'network', label: 'The network', kind: 'toggle' },
-          { key: 'shell', label: 'A full shell', help: 'Only where the host runs on the same computer.', kind: 'toggle', source: 'Changed by a human manager only' }] },
+        { title: 'What its holders may reach', about: 'A change holds from their next turn on.', fields: [
+          { key: 'shell', label: 'Shell access', help: 'What commands may touch on the server\'s computer.', kind: 'choice', options: [{ value: '', label: 'As the server is set: confined' }, { value: 'confined', label: 'Confined' }, { value: 'full', label: 'Full access' }] },
+          { key: 'network', label: 'Internet access', kind: 'toggle' }] },
         { title: 'Removing it', danger: true, fields: [
           { key: 'clone', label: 'Make a copy', help: 'A new role with the same guidance and choices.', kind: 'action', run: () => {} },
           dangerOf('this role', 'Delete the role', 'Its holders keep their work but lose the role\'s guidance and model choices.')] }] }) } },
@@ -160,7 +160,10 @@ export const settings = [
           { key: 'role', label: 'Role', kind: 'choice', options: roleNames },
           { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask.', kind: 'text' },
           { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long', max: 2000 }] },
-        ...(people.find(p => p.handle === id)?.kind === 'agent' ? [{ title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
+        ...(people.find(p => p.handle === id)?.kind === 'agent' ? [{ title: 'What it may reach', about: 'Follows its role until something else is chosen here. A change holds from its next turn on.', fields: [
+          { key: 'shell', label: 'Shell access', help: 'What commands may touch on the server\'s computer.', kind: 'choice', options: [{ value: '', label: 'As its role: confined' }, { value: 'confined', label: 'Confined' }, { value: 'full', label: 'Full access' }] },
+          { key: 'network', label: 'Internet access', kind: 'choice', options: [{ value: '', label: 'As its role: on' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] }] },
+        { title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
           { key: 'folders', label: 'Full paths', help: 'On the computer the server runs on.', kind: 'list', max: 64, add: 'Add a folder', anyOrder: true, columns: [{ key: 'path', label: 'Folder' }] }] }] : []),
         { title: 'Stopping and leaving', danger: true, fields: [
           { key: 'paused', label: 'Paused', help: 'They finish the step they are on and wait.', kind: 'toggle' },

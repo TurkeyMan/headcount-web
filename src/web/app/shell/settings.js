@@ -72,8 +72,14 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
         barSays.textContent = 'Saving…';
         try { await shown.save(clone(draft)); saved = clone(draft); await open(at.page, at.item); }
         catch (error) {
-          // A page saved in part names the values that were not; the others are no longer changes.
-          if (error.unsaved) for (const key of Object.keys(draft)) if (!error.unsaved.includes(key)) saved[key] = clone(draft[key]);
+          // A page saved in part names the values that were not; the others are no longer changes. It is drawn again, as
+          // what it says may follow from those, and what was not saved stands in it as it was given.
+          if (error.unsaved) {
+            for (const key of Object.keys(draft)) if (!error.unsaved.includes(key)) saved[key] = clone(draft[key]);
+            const top = body.scrollTop;
+            draw();
+            body.scrollTop = top;
+          }
           barSays.textContent = error.unsaved ? error.message : 'Not saved: ' + error.message; bar.classList.add('insist');
         }
         for (const part of parts) part.inert = false;

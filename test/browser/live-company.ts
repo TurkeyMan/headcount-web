@@ -504,6 +504,34 @@ try {
   assert.equal(h.db.get<{ description: string }>(`SELECT description FROM positions WHERE slug='builder'`)!.description, 'Builds what the tickets ask for.');
   assert.deepEqual(JSON.parse(h.db.get<{ worker_model_pairs: string }>(`SELECT worker_model_pairs FROM positions WHERE slug='builder'`)!.worker_model_pairs).map((pair: { model: string }) => pair.model), ['gpt-fixture']);
   assert.equal(await settings.getByLabel('Model, and the account it runs on 1').inputValue(), codexAccount.id + '|gpt-fixture');
+  // What its holders may reach follows the server until it is set, and does so again once that is taken back.
+  const reach = () => { const { codex_sandbox, network } = h.position('builder'); return [codex_sandbox, network]; }, shellAccess = settings.getByLabel('Shell access'), internet = settings.getByRole('switch', { name: 'Internet access' });
+  const keep = async () => { await settings.getByRole('button', { name: 'Save', exact: true }).click(); await settings.locator('.save-bar').waitFor({ state: 'hidden' }); };
+  assert.deepEqual([reach(), await shellAccess.inputValue(), await internet.getAttribute('aria-checked')], [[null, null], '', 'true']);
+  await shellAccess.selectOption({ label: 'Full access' });
+  await internet.click();
+  await keep();
+  assert.deepEqual([reach(), await shellAccess.inputValue(), await internet.getAttribute('aria-checked')], [['full', 0], 'full', 'false']);
+  await shellAccess.scrollIntoViewIfNeeded();
+  await shot('l5-role-reach');
+  await shellAccess.selectOption({ index: 0 });
+  await internet.click();
+  await keep();
+  assert.deepEqual(reach(), [null, null]);
+  // Who may not change them, or on a server that cannot hold agents to them, reads what is set; saving something else leaves them alone.
+  const rolesRead = (url: URL) => url.pathname.endsWith('/positions'), defined: Record<string, unknown>[] = [], define = (url: URL) => url.pathname.endsWith('/tool/position_define');
+  const fixed = <T extends { slug: string }>(role: T) => role.slug === 'builder' ? { ...role, codex_sandbox: 'full', codex_sandbox_editable: false, network: 0, network_applies: false } : role;
+  await page.route(rolesRead, async route => { const answer = await route.fetch(), given = await answer.json(); await route.fulfill({ response: answer, json: Array.isArray(given) ? given.map(fixed) : { ...given, positions: given.positions.map(fixed) } }); });
+  await page.route(define, async route => { defined.push(route.request().postDataJSON()); await route.continue(); });
+  await nav('Roles').click();
+  await settings.locator('.item-list .row', { hasText: 'Builder' }).click();
+  await settings.getByText('This server cannot hold agents to it').waitFor();
+  assert.deepEqual([await shellAccess.count(), await internet.count(), await settings.locator('.setting[data-key="shell"] .control').innerText(), await settings.locator('.setting[data-key="network"] .control').innerText()],
+    [0, 0, 'Full access\nChanged by a person who manages', 'Off\nThis server cannot hold agents to it']);
+  await settings.getByLabel('Answerable for').fill('Builds what the tickets ask for, and no more.');
+  await keep();
+  assert.deepEqual(defined, [{ slug: 'builder', description: 'Builds what the tickets ask for, and no more.' }]);
+  await page.unrouteAll({ behavior: 'wait' });
   // A role, a person and a project are added from their lists, and what is added is opened.
   await nav('Roles').click();
   await settings.getByRole('button', { name: 'New role' }).click();
@@ -575,6 +603,80 @@ try {
   assert.deepEqual(h.tagsOf('staff', ada.id).sort(), ['forms', 'sign-in']);
   await page.keyboard.press('Escape');
   pass('a person is set up from their row');
+
+  // An agent's own shell and internet access come before its role's. The server these tests run keeps them for roles
+  // alone, and nothing is said of them; what one that keeps them would say is put into its answers.
+  const openAda = async () => { await row('Ada').click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Settings for Ada…' }).click(); await about.getByLabel('Knows about').waitFor(); };
+  await openAda();
+  assert.equal(await about.getByLabel('Shell access').count(), 0);
+  await page.keyboard.press('Escape');
+  const own: Record<string, unknown> = { codex_sandbox: null, network_own: null }, sent: object[] = [];
+  let everyone = true, may = true, refusing = false;
+  const adaRead = (url: URL) => url.pathname.endsWith('/staff/ada'), adaSet = (url: URL) => url.pathname.endsWith('/tool/staff_set');
+  await page.route(adaRead, async route => { const answer = await route.fetch(); await route.fulfill({ response: answer, json: { ...await answer.json(), runtime: { model: '', account: '', provider: 'codex' }, ...own, codex_sandbox_default: 'confined', network_default: false,
+    codex_sandbox_effective: own.codex_sandbox ?? 'confined', network_effective: everyone && (own.codex_sandbox === 'full' || (own.network_own ?? false)), network: 'as the server says it', codex_sandbox_editable: may } }); });
+  await page.route(adaSet, async route => { const { handle, ...change } = route.request().postDataJSON(); sent.push(change);
+    if (!('codex_sandbox' in change || 'network' in change)) return route.continue();
+    if (refusing) return route.fulfill({ status: 400, json: { ok: false, error: 'Not now.' } });
+    for (const [name, value] of Object.entries(change)) own[name === 'network' ? 'network_own' : name] = value; await route.fulfill({ json: { ok: true, result: { handle } } }); });
+  await openAda();
+  const itsShell = about.getByLabel('Shell access'), itsNetwork = about.getByLabel('Internet access'), keepIts = async () => { await about.getByRole('button', { name: 'Save', exact: true }).click(); await about.locator('.save-bar').waitFor({ state: 'hidden' }); };
+  assert.deepEqual([await itsShell.locator('option:checked').innerText(), await itsNetwork.locator('option:checked').innerText()], ['As its role: confined', 'As its role: off']);
+  assert.equal(await about.getByText('A Claude agent').count(), 0, 'only what counts for the kind of agent it is');
+  await itsShell.selectOption({ label: 'Full access' });
+  await keepIts();
+  await about.getByText('On all the same: with full shell access it cannot be held back').waitFor();
+  await itsNetwork.selectOption({ label: 'On' });
+  await shot('l6-agent-reach');
+  await keepIts();
+  assert.deepEqual(sent.splice(0), [{ codex_sandbox: 'full' }, { network: true }]);
+  everyone = false;
+  await itsShell.selectOption({ index: 0 });
+  await keepIts();
+  await about.getByText('Off all the same: whoever runs the server turned it off for everyone').waitFor();
+  await itsNetwork.selectOption({ index: 0 });
+  await keepIts();
+  assert.deepEqual(sent.splice(0), [{ codex_sandbox: null }, { network: null }]);
+  // Saved while the folders are refused, it says at once what holds now; the folders stay as typed, and only they are sent again.
+  everyone = true;
+  const place = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-place-'))), barOf = (text: string) => about.locator('.save-bar', { hasText: text }).waitFor(), saveIts = () => about.getByRole('button', { name: 'Save', exact: true }).click();
+  await itsShell.selectOption({ label: 'Full access' });
+  await about.getByRole('button', { name: 'Add a folder' }).click();
+  await about.getByLabel('Folder 1').fill(join(place, 'nowhere'));
+  await saveIts();
+  await barOf('The list of folders was not saved: Configured worker directory is unavailable');
+  await about.getByText('On all the same: with full shell access it cannot be held back').waitFor();
+  assert.deepEqual([await itsShell.inputValue(), await about.getByLabel('Folder 1').inputValue()], ['full', join(place, 'nowhere')]);
+  await about.getByLabel('Folder 1').fill(place);
+  await keepIts();
+  assert.deepEqual([sent.splice(0), h.additionalWorkdirs(operator.id, 'worker', 'ada').configured], [[{ codex_sandbox: 'full' }], [place]]);
+  // Refused while the rest is saved, it stays as chosen, and only it is sent again.
+  refusing = true;
+  await itsShell.selectOption({ index: 0 });
+  await about.getByLabel('Knows about').fill('forms, reach');
+  await about.getByRole('button', { name: 'Remove 1' }).click();
+  await saveIts();
+  await barOf('What it may reach was not saved: Not now. The rest was saved.');
+  assert.deepEqual([h.tagsOf('staff', ada.id).sort(), h.additionalWorkdirs(operator.id, 'worker', 'ada').configured, await itsShell.inputValue()], [['forms', 'reach'], [], '']);
+  assert.deepEqual(sent.splice(0), [{ expertise: ['forms', 'reach'] }, { codex_sandbox: null }]);
+  await about.getByText('On all the same: with full shell access it cannot be held back').waitFor();
+  refusing = false;
+  await keepIts();
+  assert.deepEqual(sent.splice(0), [{ codex_sandbox: null }]);
+  rmSync(place, { recursive: true });
+  // Who may not change it reads what is set, and saving something else leaves it alone.
+  Object.assign(own, { codex_sandbox: 'full', network_own: true });
+  may = false;
+  await page.keyboard.press('Escape');
+  await openAda();
+  const said = (where: typeof about, key: string) => where.locator(`.setting[data-key="${key}"] .control`).innerText();
+  assert.deepEqual([await itsShell.count(), await itsNetwork.count(), await said(about, 'shell'), await said(about, 'network')], [0, 0, 'Full access\nChanged by a person who manages', 'On\nChanged by a person who manages']);
+  await about.getByLabel('Knows about').fill('forms');
+  await keepIts();
+  assert.deepEqual(sent, [{ expertise: ['forms'] }]);
+  await page.unrouteAll({ behavior: 'wait' });   // the agent is read again now and then
+  await page.keyboard.press('Escape');
+  pass("an agent's own shell and internet access come before its role's, and go back to them");
 
   // An agent's settings open from the top of its tab too, and hold the folders it may use. What Serve refuses is said.
   await row('Ada').click();
