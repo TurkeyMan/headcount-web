@@ -24,9 +24,10 @@ import { badgeOf, waitingOn } from './waiting.js';
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
  * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
+ * `say`, when given, is one line the person is told as it opens. It covers nothing they need and goes by itself.
  * Gives { stop() }, which ends the app's hold on the page.
  */
-export function startShell(root, { company, memory, account = null, settings = [], windows = null }) {
+export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null }) {
   const state = createStore({ mode: 'attention', theme: 'system', ...memory.read('choices') });
   const layout = createStore(L.restoreLayout(memory.read('layout')) ?? L.emptyLayout());
   state.subscribe(now => memory.write('choices', now));
@@ -114,6 +115,12 @@ export function startShell(root, { company, memory, account = null, settings = [
     };
     toldApp.push(company.revision.subscribe(tell), windows.onOpenView(workspace.open), () => windows.waiting({ items: null, count: 0 }));
     tell();
+  }
+
+  if (say) {
+    const said = el('div', { class: 'said', role: 'status' }, el('span', {}, say), el('button', { class: 'icon-button', 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => said.remove() }, icon('close')));
+    frame.append(said);
+    setTimeout(() => said.remove(), 15_000);
   }
 
   setTheme(state.get().theme);

@@ -46,12 +46,13 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     if (closed.signal.aborted) throw new Error('No longer in use');
     const signing = way({ ...asked, remember: remember === true });
     signingIn.add(signing);
-    try { await signing; }
+    let remembered;
+    try { ({ remembered } = await signing); }
     catch (error) {
       if (!(error instanceof SignInFailed) || error.status === 0) throw error;
       return json({ error: error.message }, error.status, error.retryAfter === null ? {} : { 'retry-after': String(error.retryAfter) });
     } finally { signingIn.delete(signing); }
-    return json({ ok: true });
+    return json({ ok: true, remembered });
   }
 
   async function answer(request) {

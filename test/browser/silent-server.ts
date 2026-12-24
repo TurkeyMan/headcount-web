@@ -83,6 +83,7 @@ try {
   await signIn(account.password, true);
   await shell.waitFor();
   assert.equal(logins.at(-1).remember, true);
+  assert.equal(await page.getByRole('status').filter({ hasText: 'could not be remembered' }).count(), 0);
   assert.ok(await page.evaluate(address => JSON.parse(localStorage.getItem('headcount:session:' + address)!).refresh_token, PUBLIC));
   await signOut();
   await form.waitFor();
@@ -90,7 +91,12 @@ try {
   await signIn(account.password, true);
   await shell.waitFor();
   assert.equal(await page.evaluate(address => localStorage.getItem('headcount:session:' + address), PUBLIC), null);
-  pass('signing out of it leads back to the form; a sign-in it does not remember still works');
+  const notice = page.getByRole('status').filter({ hasText: 'could not be remembered here' });
+  await notice.waitFor();
+  if (shots) await page.screenshot({ path: shots + '/q3-forgotten.png' });
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await notice.waitFor({ state: 'detached' });
+  pass('signing out of it leads back to the form; a sign-in it does not remember still works, and says so');
 
   // It says once that it has had too many wrong passwords. Until the time is up nothing more is sent.
   await signOut();

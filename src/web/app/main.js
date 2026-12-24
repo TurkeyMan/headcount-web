@@ -43,6 +43,10 @@ const START_MS = 15_000;
 const heldUntil = new Map();
 /** The server that has just ended the sign-in in use, until that is said where a new one is asked for, or another server is chosen. */
 let endedAt = null;
+/** What the workspace says once when it opens, or null. */
+let toSay = null;
+/** Notes a sign-in that `asked` to be remembered and was not, as a server may only turn out to refuse that once it is signed in to. */
+const noteForgotten = (asked, { remembered }) => { toSay = asked && remembered === false ? 'Your sign-in could not be remembered here. You will be asked for it again next time.' : null; };
 
 /** The origin of an address as a person types it. Without a scheme it is https, or http for a server on this computer. */
 function typedOrigin(typed) {
@@ -178,7 +182,7 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
       event.preventDefault();
       button.disabled = true; error.textContent = '';
       try {
-        await session.signIn({ login: login.value, password: password.value, remember: remember.checked });
+        noteForgotten(remember.checked, await session.signIn({ login: login.value, password: password.value, remember: remember.checked }));
       } catch (failure) {
         button.disabled = false;
         // A second more than it asked for, as it may count from a little later.
@@ -217,15 +221,16 @@ function setUp(session, rememberAllowed) {
       event.preventDefault();
       button.disabled = true; error.textContent = '';
       try {
-        await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: rememberAllowed && remember.checked });
+        const asked = rememberAllowed && remember.checked;
+        noteForgotten(asked, await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: asked }));
       } catch (failure) {
         if (failure instanceof SignInFailed && failure.status === 409) return signIn(session, rememberAllowed, { message: 'This server has been set up already. Sign in to it.' });
         button.disabled = false;
         error.textContent = failure.message || 'Could not set up the server.';
         return;
       }
-      // It is done and cannot be done twice. Whatever fails from here on is for the connection to say and try again.
-      await connect(session.origin);
+      // It is done and cannot be done twice. Whatever fails from here on is said by itself, and tried again without it.
+      await onward(session, rememberAllowed, () => enter(session, rememberAllowed));
     } },
       el('label', {}, 'Company', company), el('label', {}, 'Your name', name),
       el('label', {}, 'Username', username, el('small', { class: 'quiet' }, 'What you sign in with, and what agents call you.')),
@@ -272,7 +277,9 @@ async function open(session, remember, companies, company) {
   styles(true);
   const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,
     close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView };
-  const shell = startShell(app, { company: live.company, memory, windows, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
+  const say = toSay;
+  toSay = null;
+  const shell = startShell(app, { company: live.company, memory, windows, say, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => onward(session, remember, () => open(session, remember, companies, one)) }))] : []),
     'divider',

@@ -167,7 +167,7 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
 
   /**
    * Asks for a sign-in at `path` and keeps what is granted. Throws SignInFailed with Serve's reason; a throttled one carries
-   * `retryAfter` seconds.
+   * `retryAfter` seconds. Gives { remembered }: whether it is kept on this device, or null where only the server knows.
    */
   async function begin(path, asked, remember) {
     remember = remember && canRemember;
@@ -178,12 +178,13 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
       const wait = Number(response.headers.get('retry-after'));
       throw new SignInFailed(response.error, response.status, response.status === 429 && Number.isFinite(wait) ? wait : null);
     }
-    if (mode !== 'token') return;
+    if (mode !== 'token') return { remembered: response.said?.remembered ?? null };
     if (typeof response.said?.token !== 'string') throw new Error('What answered is not a Headcount server.');
     const next = { ...response.said, sign_in: newId() };
     // A remembered sign-in replaces the device's entry, so it waits its turn behind a renewal under way.
     if (next.refresh_token) await lock('headcount:refresh:' + origin, async () => keep(next));
     else keep(next);
+    return { remembered: readStore(remembered())?.sign_in === next.sign_in };
   }
 
   return {
@@ -207,7 +208,7 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     },
     /** True when a credential is held. Always null in cookie mode, where only Serve knows; ask `fetch` instead. */
     hasCredentials: () => mode === 'cookie' ? null : credentials !== null,
-    /** Signs in, or throws SignInFailed. `remember` is ignored where `canRemember` is false. */
+    /** Signs in and gives { remembered }, or throws SignInFailed. `remember` is ignored where `canRemember` is false. */
     signIn: ({ login, password, remember = false }) => begin('/api/auth/login', { login, password }, remember),
     /**
      * Makes the company and first person of a Serve that has neither, and signs them in, or throws SignInFailed. Serve offers
