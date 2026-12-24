@@ -49,6 +49,7 @@ export async function signedIn(prepare: (h: Harness, me: SignedIn['me']) => void
     await page.getByLabel('Serve address').waitFor({ timeout: 15_000 }).catch(error => { throw problems.length ? new Error('The page did not start: ' + problems.join('\n')) : error; });
     await page.getByLabel('Serve address').fill(web!.url);
     await page.getByRole('button', { name: 'Connect' }).click();
+    await page.getByLabel('Name').waitFor({ timeout: 15_000 }).catch(async error => { throw new Error(`No sign-in came. The page says: ${(await page.locator('body').innerText()).replace(/\s+/g, ' ')}\n${error.message}`); });
     await page.getByLabel('Name').fill(login.login);
     await page.getByLabel('Password').fill(login.password);
     await page.getByRole('button', { name: 'Sign in' }).click();
