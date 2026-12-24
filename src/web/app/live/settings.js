@@ -148,6 +148,15 @@ export function liveSettings(client, company, serve = null) {
     const named = (role.worker_model_pairs ?? []).map(pair => ({ value: pair.account_id + '|' + pair.model, label: `${pair.model} on ${pair.account} (not offered now)` })).filter(one => !offered.some(other => other.value === one.value));
     return [...offered, ...named];
   };
+  // Who holds a role changes where they stand in the team, so that is read again.
+  const seat = async change => { await change(); await client.watch.state().refresh?.(); };
+  const UNTIL = { key: 'until', label: 'Until, if not for good', kind: 'date' };
+  const lasting = day => day ? { until: new Date(day + 'T23:59:59').toISOString() } : {};
+  /** What keeps a role from being deleted, or null. */
+  const held = role => {
+    const under = roles.filter(one => one.reports_to === role.slug).map(one => one.title);
+    return role.occupants.length ? `First take it from everyone who holds it: ${role.occupants.join(', ')}.` : under.length ? `First let ${under.join(', ')} answer to another role.` : null;
+  };
   // What is being looked at in the stacked pages. A role belongs to a project or to the company as a whole.
   const chosen = { project: '', role: '', criteriaOf: '', criteriaOfRole: '' };
   const rolesIn = project => roles.filter(role => (role.project?.slug ?? '') === project);
@@ -190,8 +199,11 @@ export function liveSettings(client, company, serve = null) {
               { key: 'can_manage', label: 'May manage', help: 'Hire, assign, change roles and settle what the company decides.', kind: 'toggle' },
               { key: 'cross_company_send', label: 'May write to other companies', help: 'Its agents may open a chat with one person of another company on this Serve, and reply in it. Reading what arrives needs no leave.', kind: 'toggle' },
               { key: 'held', label: 'Held by', kind: 'table', columns: [['who', 'Who']], rows: () => role.occupants.map(who => ({ who })),
-                add: { label: 'Add a person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'agent', label: 'an agent' }, { value: 'human', label: 'a person' }] }],
-                  async run(made) { await api.staff.hire({ handle: idFrom(made.name, 'name'), name: made.name.trim(), kind: made.kind, position: slug }); await client.watch.state().refresh?.(); } } }] },
+                actions: [{ label: 'Take away', danger: true, confirm: 'Take this role from them?', run: row => seat(() => api.staff.removeSeat(row.who.replace(/^@/, ''), slug)) }],
+                add: [{ label: 'Give it to someone', none: 'Everyone has this role.', fields: () => [{ key: 'handle', label: 'Who', kind: 'choice', options: company.people.filter(one => !role.occupants.some(who => who.replace(/^@/, '') === one.handle)).map(one => ({ value: one.handle, label: `${one.name} (@${one.handle})` })) }, UNTIL],
+                  run: made => seat(() => api.staff.assignSeat({ handle: made.handle, position: slug, ...lasting(made.until) })) },
+                { label: 'Add a person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'agent', label: 'an agent' }, { value: 'human', label: 'a person' }] }],
+                  async run(made) { await api.staff.hire({ handle: idFrom(made.name, 'name'), name: made.name.trim(), kind: made.kind, position: slug }); await client.watch.state().refresh?.(); } }] }] },
             { title: 'What it does', fields: [
               { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
               { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
@@ -201,13 +213,18 @@ export function liveSettings(client, company, serve = null) {
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
                 { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] },
-            roleReach(role)]; } }) } },
+            roleReach(role),
+            { title: 'Copying and deleting', danger: true, fields: [
+              { key: 'copy', label: 'Copy this role', help: 'The copy has the same settings, and neither its holders nor its memories. Folders are copied only by a person, and shell access only by one who may give it.', kind: 'adder',
+                add: { label: 'Copy', fields: [{ key: 'name', label: 'Title', kind: 'text', value: role.title + ' (copy)' }], async run(made) { const id = idFrom(made.name, 'title'); await api.roles.clone(slug, id, made.name.trim()); return id; } } },
+              { key: 'delete', label: 'Delete this role', help: held(role) ?? 'Those who held it, their sessions and tickets stay on record.', kind: 'action', danger: true, disabled: held(role) ? '' : null, confirm: `Delete ${role.title} for good?`, leaves: true,
+                run: () => seat(() => api.roles.delete(slug, role.id)) }] }]; } }) } },
     // A person's own settings are opened from where the person stands in the lists, so the page is not among the others.
     { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
           // The folders are Serve's to show: it keeps them from anyone but a person who manages, and only an agent has any.
-          async load() { [person[handle], folders[handle]] = await Promise.all([api.staff.get(handle), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null]); },
+          async load() { [person[handle], roles, folders[handle]] = await Promise.all([api.staff.get(handle), api.roles.list().then(given => listOf(given, 'positions')), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null]); },
           values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '', shell: person[handle].codex_sandbox ?? '', network: ownNetwork(person[handle]),
             ...(folders[handle] ? { folders: folders[handle].configured.map(path => ({ path })) } : {}) }),
           async save(values) {
@@ -235,7 +252,10 @@ export function liveSettings(client, company, serve = null) {
           },
           sections: () => [{ fields: [
             { key: 'name', label: 'Name', kind: 'text' },
-            { key: 'role', label: 'Role', kind: 'info', value: person[handle].positions.map(one => one.title).join(', ') || 'None' },
+            { key: 'roles', label: 'Roles', kind: 'table', columns: [['title', 'Role']], rows: () => person[handle].positions,
+              actions: [{ label: 'Take away', danger: true, confirm: 'Take this role from them?', run: row => seat(() => api.staff.removeSeat(handle, row.slug)) }],
+              add: { label: 'Give a role', none: `${person[handle].name} has every role.`, fields: () => [{ key: 'position', label: 'Role', kind: 'choice', options: roles.filter(one => !person[handle].positions.some(own => own.slug === one.slug)).map(one => ({ value: one.slug, label: one.title })) }, UNTIL],
+                run: made => seat(() => api.staff.assignSeat({ handle, position: made.position, ...lasting(made.until) })) } },
             { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask, with commas between.', kind: 'text' },
             { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long' }] },
             ...agentReach(person[handle]),
@@ -266,7 +286,8 @@ export function liveSettings(client, company, serve = null) {
               { key: 'check', label: 'Check now', help: 'Asks the maker again for this account\'s limits and models.', kind: 'action', run: () => api.accounts.refresh(name) },
               { key: 'default_model', label: 'Usual model', help: 'Used when neither the person nor the role names one.', kind: 'choice', options: [{ value: '', label: 'Left to the maker' }, ...(account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ value: model.id, label: model.name || model.id }))] },
               { key: 'note', label: 'Note', kind: 'text' }] },
-            { title: 'Stopping its use', danger: true, fields: [{ key: 'disabled', label: 'Do not start new sessions on it', kind: 'toggle', source: account.disabled_reason || null }] }]; } }) } },
+            { title: 'Stopping its use', danger: true, fields: [{ key: 'disabled', label: 'Do not start new sessions on it', kind: 'toggle', source: account.disabled_reason || null },
+              { key: 'delete', label: 'Delete this account', help: 'Its folder and its sign-in stay on the computer. Roles that name it keep doing so until they are changed.', kind: 'action', danger: true, confirm: `Delete ${name}?`, leaves: true, run: () => api.accounts.delete(name) }] }]; } }) } },
     // A connection to GitHub is a token a person pasted, or an installation of the company's GitHub App. The App is
     // installed from the page Serve itself serves, as GitHub sends the person back to that address.
     { id: 'github', scope: 'Company', title: 'GitHub', about: 'How the company reaches its repositories. Agents push branches and change pull requests only through a connection that allows it.',
