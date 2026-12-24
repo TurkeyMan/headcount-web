@@ -568,6 +568,11 @@ export function createLiveCompany({ client, name, files = null }) {
       try { return await mine; } finally { if (firsts.get(id) === mine) firsts.delete(id); }
     },
 
+    /** Whether an answer sent as the page went has arrived after all: the decision no longer waits. */
+    async reached({ decision }) {
+      return !(await client.api.state(undefined, { retired: false })).decisions.some(one => one.id === decision);
+    },
+
     /** Answers a decision or a request for help: the choice by its place in the list, and a note. Serve refuses it if the request changed since it was read. */
     answer(id, { choice, note }) {
       const decision = decisions.find(one => one.id === id);

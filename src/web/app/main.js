@@ -268,8 +268,8 @@ async function open(session, remember, companies, company) {
     folders: (person, session) => desktop.workFolders({ company: company?.id ?? null, person, session }),
     reveal: (person, session, path) => desktop.reveal({ company: company?.id ?? null, person, session }, path),
   } : null });
-  // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
-  const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');
+  // The person's choices go with them from company to company; what is open and what is typed belong to the company they are in.
+  const kept = key => 'workspace:' + key + (key !== 'choices' && company ? ':' + company.id : '');
   const memory = {
     read(key) { if (secondary && key === 'layout') return server.window.layout; try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
     write(key, value) { if (secondary && key === 'layout') return void desktop.keepLayout(value); client.memory.set(kept(key), JSON.stringify(value)); },

@@ -212,15 +212,17 @@ export function chatView({ what, sample, life, inside = null }) {
     // The field clears and the message shows before Serve answers, so writing is never held up by the network.
     const kept = chat ? pictures.splice(0) : [], mine = { id: 'sending:' + ++sent, from: sample.company.me.handle, when: 'sending', text: text + (attached.length ? `\n\n*${attached.length === 1 ? 'A picture' : attached.length + ' pictures'} on the way*` : ''), sending: true };
     const settled = Promise.withResolvers();
-    root.dispatchEvent(new CustomEvent('sending', { detail: settled.promise }));
+    const back = says => ({ unsent: { [to]: text }, pictures: kept, says: { [to]: says } });
+    // Nothing in the chat says which message came of this one, as the same words may have been sent from elsewhere. In doubt it is kept.
+    const doubt = back('This may not have been sent. Check the chat before sending it again.');
+    root.dispatchEvent(new CustomEvent('sending', { detail: { ended: settled.promise, typed: doubt } }));
     field.value = reasons[to] = ''; note.textContent = 'Sending…'; drawTray();
     if (chat) { sending.push(mine); drawTalk(); place.toEnd(); }
     const done = () => { if (sending.includes(mine)) { sending.splice(sending.indexOf(mine), 1); if (face === 'Chat') drawTalk(); } };
     try { await say(); note.textContent = 'Sent'; }
     catch (error) {
       // It goes back to where it was written, which may by now be another view of this chat, or none yet.
-      done(); root.dispatchEvent(new CustomEvent('returned', { detail: { unsent: { [to]: text }, pictures: kept,
-        says: { [to]: error.code === 'OUTCOME_UNKNOWN' ? 'This may not have been sent. Check the chat before sending it again.' : 'Not sent: ' + error.message } } }));
+      done(); root.dispatchEvent(new CustomEvent('returned', { detail: error.code === 'OUTCOME_UNKNOWN' ? doubt : back('Not sent: ' + error.message) }));
       return;
     } finally { settled.resolve(); }
     try { await talk.refresh?.(); } finally { done(); }

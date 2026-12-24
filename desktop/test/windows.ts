@@ -384,6 +384,8 @@ try {
   await becomes(torn, '[Ada]');
   await stand(torn, { x: 700, y: 120, width: 640, height: 500 });
   const stood = await stand(torn);
+  await messageIn(torn).fill('begun in its own window');
+  await messageIn(main).fill('begun in the main one');
   await torn.waitForTimeout(600);
   await driven.close();
   main = await driven.open();
@@ -395,7 +397,9 @@ try {
   await becomes(torn, '[Ada]');
   await becomes(main, '[Bo]');
   assert.deepEqual(await stand(torn), stood);
-  pass('a torn-off window comes back where it stood, with what it held');
+  await torn.waitForTimeout(500);
+  assert.deepEqual([await messageIn(torn).inputValue(), await messageIn(main).inputValue()], ['begun in its own window', 'begun in the main one']);
+  pass('a torn-off window comes back where it stood, with what it held and what was typed');
 
   // Closing the main window ends the app and keeps the other; signing out closes the other for good.
   await main.getByRole('button', { name: 'Account', exact: true }).click();

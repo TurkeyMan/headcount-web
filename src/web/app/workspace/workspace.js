@@ -7,6 +7,7 @@ import { sayRefused, travelOverlay } from '../ui/overlay.js';
 import { idOf } from '../ui/parts.js';
 import { createMark, enableDrag } from './drag.js';
 import { findAgain, openFind } from '../ui/find.js';
+import { createUnsent } from './unsent.js';
 
 const MIN_COLUMN_WIDTH = 360;   // a new column is taken only while every column can be this wide
 const EDGE = 0.22;              // the share of a stack, from each side, that means "a new column here"
@@ -18,13 +19,15 @@ const HALF = 0.28;              // the share of a stack, from top and bottom, th
  * renderView(address) gives the element that shows it. The element of a view may hold what was typed and not yet sent: it is
  * asked for with a 'packing' event, whose detail it adds to, and given to the view that takes its place with 'unpacking'.
  * What it gives up later, such as a message that could not be sent, it hands back with a 'returned' event of the same detail.
- * It tells of a message being sent with 'sending', whose detail is a promise of the end of it.
+ * It tells of a message being sent with 'sending': { ended, typed }, a promise of the end of it, and what it hands back if that
+ * is never known, as after a reload. Where it can be told later whether it arrived, that has `going`, for reached(going).
  * empty(), when given, makes what stands in the workspace while nothing is open, or gives null for the usual hints. It is asked
  * again with retitle(), and an element it gives twice is left as it is.
+ * unsent keeps what was typed and not sent for the next start: { read(), write(entries), reached(going) }.
  * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
  * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
-export function createWorkspace({ root, layout, describe, renderView, empty = null, windows = null }) {
+export function createWorkspace({ root, layout, describe, renderView, unsent, empty = null, windows = null }) {
   const change = fn => layout.set(fn);
   const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
   const open = address => change(l => L.open(l, address));
@@ -35,6 +38,7 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
   // What was typed in a view that has gone waits here, by address, for the next view of the same.
   // What is being sent is known by address too, as it may yet come back when the view it was sent from has gone.
   const shown = new Map(), waiting = new Map(), sending = new Map();
+  const kept = createUnsent(unsent);
   const unpack = (element, typed) => element.dispatchEvent(new CustomEvent('unpacking', { detail: typed }));
   const keep = (address, typed) => waiting.set(address, [...waiting.get(address) ?? [], typed]);
   const pack = element => { const typed = {}; element.dispatchEvent(new CustomEvent('packing', { detail: typed })); return typed; };
@@ -43,19 +47,27 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
     if (ending.signal.aborted) return;
     const now = L.viewAt(layout.get(), address);
     if (now) unpack(elementFor(now), typed); else keep(address, typed);
+    saveSoon();
   };
+  const underWay = (address, one) => {
+    sending.set(address, [...sending.get(address) ?? [], one]);
+    one.ended.then(() => { sending.set(address, sending.get(address).filter(other => other !== one)); save(); });
+  };
+  /** Gives back what was not sent. Where that is not known, it stays under way until it is found to have arrived or not. */
+  const comeBack = (address, { going, ...typed }) => going
+    ? underWay(address, { ended: unsent.reached(going).catch(() => false).then(was => { if (!was) giveBack(address, typed); }), typed: { ...typed, going } }) : giveBack(address, typed);
   const elementFor = view => {
     const address = L.addressOf(view), key = view.id + ' ' + address;
     if (shown.has(key)) return shown.get(key);
-    const element = renderView(address), kept = waiting.get(address) ?? [];
+    const element = renderView(address), held = waiting.get(address) ?? [];
     shown.set(key, element);
     waiting.delete(address);
-    for (const typed of kept) unpack(element, typed);
-    element.addEventListener('sending', ({ detail: ended }) => {
-      sending.set(address, [...sending.get(address) ?? [], ended]);
-      ended.then(() => sending.set(address, sending.get(address).filter(one => one !== ended)));
+    for (const typed of held) unpack(element, typed);
+    kept.take(address).then(left => { for (const typed of left) comeBack(address, typed); });
+    element.addEventListener('sending', ({ detail }) => {
+      underWay(address, detail);
     });
-    element.addEventListener('returned', event => giveBack(address, event.detail));
+    element.addEventListener('returned', event => comeBack(address, event.detail));
     return element;
   };
   const moving = new Set();   // the elements of views on their way to another window, which have what was typed with them
@@ -68,6 +80,17 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
       element.dispatchEvent(new Event('gone'));
     }
   };
+  // Text is kept shortly after it was typed, and at once when the page goes.
+  let saving = null;
+  const save = () => {
+    clearTimeout(saving); saving = null;
+    if (ending.signal.aborted) return;
+    const typed = new Map(waiting);
+    for (const [address, all] of sending) if (all.length) typed.set(address, [...typed.get(address) ?? [], ...all.map(one => one.typed)]);
+    for (const [key, element] of shown) { const address = key.slice(key.indexOf(' ') + 1); typed.set(address, [...typed.get(address) ?? [], pack(element)]); }
+    kept.save(typed);
+  };
+  const saveSoon = () => { saving ??= setTimeout(save, 400); };
 
   function tab(stack, view) {
     const what = describe(L.addressOf(view)), active = view.id === stack.active;
@@ -116,6 +139,7 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
 
   // A change of focus alone only moves the highlight: rebuilding under the pointer would lose the click that caused it.
   const stopDrawing = layout.subscribe((current, previous) => {
+    saveSoon();
     if (current.columns !== previous.columns) return draw(current);
     for (const stack of root.querySelectorAll('.stack')) stack.classList.toggle('focused', stack.dataset.stack === current.focus);
   });
@@ -158,6 +182,8 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
   };
   const sideButton = event => event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
   const ending = new AbortController(), whileShown = { signal: ending.signal };   // what listens on the window stops with the workspace
+  for (const kind of ['input', 'click']) root.addEventListener(kind, saveSoon);
+  addEventListener('pagehide', save, whileShown);
   addEventListener('mousedown', event => { if (sideButton(event)) event.preventDefault(); }, whileShown);
   addEventListener('mouseup', event => {
     if (!sideButton(event)) return;
@@ -318,7 +344,7 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
     const stays = () => { leaving.delete(address); if (element) element.inert = false; };
     // A message on its way may yet come back unsent, and only here, so it is waited for.
     const first = view && sending.get(address) || [];
-    if (first.length && !await Promise.race([Promise.all(first).then(() => true), new Promise(done => setTimeout(done, PATIENCE, false))])) {
+    if (first.length && !await Promise.race([Promise.all(first.map(one => one.ended)).then(() => true), new Promise(done => setTimeout(done, PATIENCE, false))])) {
       stays(); windows.carryBack();
       return sayRefused(`${describe(address).title} was not moved`, 'A message in it is still being sent. Move it once that is done.');
     }
@@ -373,6 +399,6 @@ export function createWorkspace({ root, layout, describe, renderView, empty = nu
     }
   };
   /** Ends the workspace: its views stop following what they show, and nothing listens any more. */
-  const stop = () => { stopDrawing(); ending.abort(); noLonger(); for (const stopOne of stopWindows) stopOne(); for (const element of shown.values()) element.dispatchEvent(new Event('gone')); shown.clear(); };
+  const stop = () => { save(); kept.stop(); stopDrawing(); ending.abort(); noLonger(); for (const stopOne of stopWindows) stopOne(); for (const element of shown.values()) element.dispatchEvent(new Event('gone')); shown.clear(); };
   return { open, openBeside, openInTab, menuForAddress, land, retitle, stop };
 }
