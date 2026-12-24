@@ -172,8 +172,12 @@ export function createApi({ read, ask, query, change, run }) {
       /** One batch of a search: { query?, tags, types, continuation? }. Repeat with the continuation it gives until `complete`. */
       search: (request, signal) => query('knowledge_query', request, signal),
       read: (slug, signal) => query('kb_read', { slug }, signal),
+      version: (slug, version, signal) => query('kb_read', { slug, version }, signal),
       history: (slug, signal) => query('kb_history', { slug }, signal),
-      /** { slug?, title, body, tags, note? }; gives { slug } as "kb:<slug>". */
+      /**
+       * { slug?, title, body, tags, note?, expected_version? }; gives { slug } as "kb:<slug>". Where the article is at another
+       * version than the one expected, the server refuses with code 'VERSION_CHANGED'; an older server does not look.
+       */
       write: (article, options) => run('kb_write', article, options),
       archive: (slug, options) => run('kb_archive', { slug }, options),
     },

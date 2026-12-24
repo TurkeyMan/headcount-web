@@ -312,6 +312,9 @@ export function createLiveCompany({ client, name, files = null }) {
   const seenChats = new Map();
   const NOTICES = 60, MOST_UNREAD = 50;   // as many as Serve gives, and as far as it counts those not read
   const noticeList = () => client.watch.custom('notices', signal => client.api.attention.inbox({}, signal), 15000);
+  const articleShape = article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body, version: article.version, archived: article.archived });
+  const watchArticle = slug => client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000);
+  const thenReadArticle = (slug, change) => change.finally(() => { if (slug) watchArticle(slug).refresh?.(); articlePage.refresh?.(); });
   const thenReadChat = (id, change) => change.finally(() => { if (id) client.watch.conversation(id).refresh?.(); chatPage.refresh?.(); });
   // The chats that were concluded are read when they are asked for, a page at a time.
   const ended = { rows: [], next: null, more: false, failed: false, read: false };
@@ -514,8 +517,8 @@ export function createLiveCompany({ client, name, files = null }) {
     watch: {
       ticket: id => shaped(client.watch.ticket(id), ticketShape),
       chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
-      article: slug => shaped(client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000),
-        article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body })),
+      article: slug => shaped(watchArticle(slug),
+        articleShape),
       // The session in progress, else the latest, until another of the agent's sessions is chosen. Each watch has its
       // own choice, so two views of one agent can read different sessions.
       session(handle) {
@@ -601,6 +604,13 @@ export function createLiveCompany({ client, name, files = null }) {
       add: (id, people) => thenReadChat(id, client.api.conversations.invite(id, people)),
       edit: (id, changes) => thenReadChat(id, client.api.conversations.edit(id, changes)),
       conclude: (id, summary) => thenReadChat(id, client.api.conversations.conclude(id, summary)).then(() => { if (ended.read) void readConcluded(); }),
+    },
+    /** Articles are written, read as they were, and put away. write gives the slug, new where it is given none. */
+    articleWork: {
+      read: async (slug, version) => articleShape(await (version ? client.api.knowledge.version('kb:' + slug, version) : client.api.knowledge.read('kb:' + slug))),
+      write: ({ slug, ...article }) => thenReadArticle(slug, client.api.knowledge.write({ ...(slug ? { slug: 'kb:' + slug } : {}), ...article })).then(written => written?.slug?.replace(/^kb:/, '') ?? slug),
+      versions: async slug => (await client.api.knowledge.history('kb:' + slug)).map(one => ({ version: one.version, by: bare(one.author), when: ago(one.created_at), note: one.note })),
+      archive: slug => thenReadArticle(slug, client.api.knowledge.archive('kb:' + slug)),
     },
     /** Making and changing tickets, for the forms in shell/ticket-forms.js. People go by their handles here, and a status by Serve's word for it. */
     ticketWork: {

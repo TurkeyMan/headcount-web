@@ -215,6 +215,8 @@
 .priority.high { color: var(--waiting); } .priority.urgent { color: var(--failed); }
 .outcome-line { margin: 10px var(--pad) 0; }
 .outcome-line p { margin-top: 2px; }
+.outcome-line .link { text-decoration: underline; }
+.article-says { margin: 10px var(--pad) 0; }
 .held-line { padding: 6px 8px; border-left: 3px solid var(--failed); background: var(--failed-soft); cursor: pointer; }
 .held-line b { display: block; margin-bottom: 2px; color: var(--failed); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
