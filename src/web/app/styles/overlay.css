@@ -156,6 +156,22 @@
 .import-about { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); }
 .import .refused { color: var(--failed); }
 .import footer { display: flex; justify-content: flex-end; gap: 8px; }
+/* A form with a field on each line: what it is called, then the field with a word of help under it. */
+.form { width: min(640px, 94vw); }
+.form label { grid-template-columns: 104px minmax(0, 1fr); align-items: start; }
+.form label > span:first-child { padding-top: 5px; }
+.form .holds { display: grid; gap: 2px; }
+.form .holds .quiet { font-size: var(--text-small); }
+.form .field { width: 100%; }
+.form textarea.field { resize: vertical; }
+.form details[open] { display: grid; gap: 10px; }
+.form details > label { margin-top: 10px; }
+.form summary { cursor: pointer; font-weight: 650; }
+/* What the form does stays in sight however long it is. */
+.form footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+.form footer .spacer { flex: 1; }
+.form .refused:empty { display: none; }
+.form .link { text-decoration: underline; }
 .hire .runs-on { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; }
 .hire .runs-on[hidden] { display: none; }
 .hire .runs-on > span { padding-top: 7px; }

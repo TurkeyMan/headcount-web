@@ -16,6 +16,7 @@ import { showPalette } from './palette.js';
 import { pauseItems } from './pause.js';
 import { showSettings } from './settings.js';
 import { setTheme } from './theme.js';
+import { showTicket } from './ticket-forms.js';
 import { badgeOf, waitingOn } from './waiting.js';
 
 /**
@@ -65,9 +66,11 @@ export function startShell(root, { company, memory, account = null, settings = [
   };
   enableLinks(frame, { ...workspace, menuForAddress });
 
+  const newTicket = company.ticketWork ? () => showTicket(company, null, { then: id => id && workspace.open('ticket/' + id) }) : null;
   const search = () => showPalette([
     ...company.everything().map(entry => ({ ...entry, run: beside => beside ? workspace.openBeside(entry.address) : workspace.open(entry.address) })),
     ...MODES.map(mode => ({ title: 'Show ' + mode.title, group: 'Go to', run: () => state.set(now => ({ ...now, mode: mode.id })) })),
+    ...(newTicket ? [{ title: 'New ticket', group: 'Do', run: newTicket }] : []),
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ]);
 
@@ -97,6 +100,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   const list = createNavigator(navigator, { sample: company,
     isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
+    onTicket: newTicket,
     onImport: pool => showImport(company, pool, { then: meet }) });
 
   // In the desktop app the bars of its windows go with the colours of the page. They have one setting between them, which is the main window's to make.

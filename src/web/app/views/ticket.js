@@ -1,7 +1,9 @@
 // A ticket. What is true now comes first: where it is, what holds it up, and a row of tiles that sum up the rest.
 // Every detail is below in a section that folds, open only where something is still to do. A tile opens its section.
 // In a wide pane the facts and what the ticket is tied to stand in a column at the side.
+import { showCode, showItem, showItemMenu, showStatuses, showTicket } from '../shell/ticket-forms.js';
 import { el, fill } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import { ref, skeleton } from '../ui/parts.js';
 import { inline, prose } from '../ui/prose.js';
 
@@ -18,18 +20,18 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const progress = (done, all) => el('span', { class: 'progress' + (done === all ? ' complete' : ''), role: 'img', 'aria-label': `${done} of ${all}` },
   el('span', { class: 'fill', style: `width: ${all ? 100 * done / all : 0}%` }));
 
-/** One item: its mark, what it says, and how it was settled. */
-const itemRow = item => el('li', { class: 'item ' + item.state },
-  el('span', { class: 'mark', role: 'img', 'aria-label': item.state }, item.state === 'done' ? '✓' : item.state === 'struck' ? '×' : ''),
+/** One item: its mark, what it says, and how it was settled. change(item), where given, is what pressing the mark does. */
+const itemRow = (item, change) => el('li', { class: 'item ' + item.state },
+  el(change ? 'button' : 'span', { class: 'mark', ...(change ? { title: 'Settle or change this', 'aria-haspopup': 'menu', 'aria-label': `${item.state}: ${item.text}`, onclick: event => change(item, event.currentTarget.getBoundingClientRect()) } : { role: 'img', 'aria-label': item.state }) }, item.state === 'done' ? '✓' : item.state === 'struck' ? '×' : ''),
   el('span', { class: 'item-text' }, el('span', { class: 'says' }, item.text), item.outcome ? el('span', { class: 'outcome' }, item.outcome) : null));
 
 /** The items of one kind: those still open in sight, those settled behind a line that unfolds. `fold` makes that line. */
-function itemGroup(title, items, fold) {
+function itemGroup(title, items, fold, change) {
   const open = items.filter(item => !settled(item)), closed = items.filter(settled);
   return el('div', { class: 'item-group' },
     el('div', { class: 'group-head' }, el('span', { class: 'group-title' }, title), el('span', { class: 'faint' }, `${closed.length}/${items.length}`), progress(closed.length, items.length)),
-    open.length ? el('ul', { class: 'items' }, open.map(itemRow)) : null,
-    closed.length ? fold('settled:' + title, open.length ? `${closed.length} settled` : `All ${closed.length} settled`, el('ul', { class: 'items' }, closed.map(itemRow))) : null);
+    open.length ? el('ul', { class: 'items' }, open.map(item => itemRow(item, change))) : null,
+    closed.length ? fold('settled:' + title, open.length ? `${closed.length} settled` : `All ${closed.length} settled`, el('ul', { class: 'items' }, closed.map(item => itemRow(item, change)))) : null);
 }
 
 /**
@@ -60,9 +62,21 @@ function ticketParts({ ticket, detail }, sample, folded) {
   const fold = (key, title, ...content) => el('details', { class: 'settled', open: isOpen(key, false), ontoggle: event => folded.set(key, event.currentTarget.open) }, el('summary', {}, title), content);
   const text = words => inline(words, sample.addressOfRef);
   const statusPill = status => el('span', { class: 'pill ' + (STATUS_TONE[status] ?? '') }, status);
+  // What can be changed is changed where it stands, or in a form that has all of it.
+  const work = Boolean(sample.ticketWork), others = Boolean(ticket.assignee) && ticket.assignee !== sample.company.me.handle;
+  const statusChoice = () => el('button', { class: 'pill choice ' + (STATUS_TONE[ticket.status] ?? ''), 'aria-haspopup': 'menu', 'aria-label': `Status: ${ticket.status}`, title: 'Change the status', onclick: event => {
+    const at = event.currentTarget.getBoundingClientRect();
+    showStatuses(sample, ticket.id, ticket.status, at.left, at.bottom + 4);
+  } }, ticket.status, icon('down'));
+  const changeItem = work ? (item, at) => showItemMenu(sample, ticket.id, item, at.left, at.bottom + 4, { others }) : null;
+  const add = (says, run) => el('button', { class: 'link add', onclick: run }, icon('plus'), says);
 
   /** A ticket this one is tied to, on one line: its reference, what it is, and where it stands. */
   const ticketRow = id => { const t = ticketOf(id); return el('div', { class: 'tied' }, ref('ticket/' + id, id), el('span', { class: 'truncate' }, t?.title ?? ''), t ? statusPill(t.status) : null); };
+  /** A place the code is in that is no pull request, or its other facts where it is one. */
+  const codeRow = code => el('div', { class: 'tied code' }, icon('file'), el('span', { class: 'truncate', title: [code.repo_url, code.local_path, code.branch].filter(Boolean).join('\n') },
+    code.title || [code.repo_url?.replace(/^https:\/\/(github\.com\/)?/, '') ?? code.local_path, code.branch?.replace(/^refs\/heads\//, '')].filter(Boolean).join(' · ')));
+  const changeCode = code => detail.may?.code && work ? el('button', { class: 'icon-button', title: 'Change this', 'aria-label': 'Change where the code is: ' + (code.pr_label ?? code.title ?? code.branch ?? ''), onclick: () => showCode(sample, ticket.id, code) }, icon('more')) : null;
   const pullRow = id => { const p = pullOf(id); return el('div', { class: 'tied' }, ref('pr/' + id, '#' + id), el('span', { class: 'truncate' }, p?.title ?? ''), p ? el('span', { class: 'pill ' + (PULL_TONE[p.state] ?? '') }, p.state) : null); };
 
   // Sections fold. Each says in its heading what it holds, so a closed one still reads.
@@ -99,8 +113,9 @@ function ticketParts({ ticket, detail }, sample, folded) {
     el('header', { class: 'view-head' }, el('div', { class: 'main' },
       detail.parent ? el('div', { class: 'under' }, ref('ticket/' + detail.parent, detail.parent), el('span', { class: 'faint truncate' }, ticketOf(detail.parent)?.title)) : null,
       el('h2', {}, ticket.title),
-      el('div', { class: 'facts' }, el('span', { class: 'faint' }, ticket.id), statusPill(ticket.status), el('span', { class: 'priority ' + detail.priority }, detail.priority),
-        ticket.assignee ? person(ticket.assignee) : el('span', { class: 'faint' }, 'Unassigned'), el('span', {}, ticket.project)))),
+      el('div', { class: 'facts' }, el('span', { class: 'faint' }, ticket.id), work ? statusChoice() : statusPill(ticket.status), el('span', { class: 'priority ' + detail.priority }, detail.priority),
+        ticket.assignee ? person(ticket.assignee) : el('span', { class: 'faint' }, 'Unassigned'), el('span', {}, ticket.project))),
+      work ? el('button', { class: 'button', onclick: () => showTicket(sample, ticket.id) }, 'Change…') : null),
     el('div', { class: 'view-body scroll' }, el('div', { class: 'ticket-columns' },
       el('div', { class: 'ticket-main' },
         ticket.now ? el('div', { class: 'now-line' }, el('b', {}, 'Now'), text(ticket.now)) : null,
@@ -108,8 +123,8 @@ function ticketParts({ ticket, detail }, sample, folded) {
         tiles.some(Boolean) ? el('div', { class: 'tiles' }, tiles) : null,
         section('brief', 'Brief', detail.brief.find(line => !line.startsWith('## ')) ?? '', ticket.status === 'open',
           el('div', { class: 'prose' }, prose(detail.brief.join('\n\n'), sample.addressOfRef))),
-        items.length ? section('items', 'Items', openItems.length ? `${openItems.length} open of ${items.length}` : `all ${items.length} settled`, openItems.length > 0,
-          groups.map(group => itemGroup(group.title, group.items, fold))) : null,
+        items.length || work ? section('items', 'Items', openItems.length ? `${openItems.length} open of ${items.length}` : items.length ? `all ${items.length} settled` : 'none yet', openItems.length > 0,
+          groups.map(group => itemGroup(group.title, group.items, fold, changeItem)), work ? add('Add an item', () => showItem(sample, ticket.id, null, { others })) : null) : null,
         detail.rounds.length || detail.criteria.length ? section('review', 'Review',
           last ? `round ${last.round}: ${VERDICT[last.verdict].word.toLowerCase()}` + (unfixed ? `, ${plural(unfixed, 'finding')} open` : '') : 'not yet requested', Boolean(last) && last.verdict !== 'approved',
           detail.rounds.map(round => el('div', { class: 'round' },
@@ -123,7 +138,9 @@ function ticketParts({ ticket, detail }, sample, folded) {
           detail.log.slice(0, SHOWN_LOG).map(logLine),
           detail.log.length > SHOWN_LOG ? fold('log-earlier', `${detail.log.length - SHOWN_LOG} earlier`, detail.log.slice(SHOWN_LOG).map(logLine)) : null) : null),
       el('aside', { class: 'ticket-side' },
-        pulls.length ? section('pulls', 'Pull requests', String(pulls.length), true, detail.prs.map(pullRow)) : null,
+        detail.code ? detail.code.length || detail.may.code && work ? section('pulls', 'Code', detail.code.length ? String(detail.code.length) : 'none yet', detail.code.length > 0,
+          detail.code.map(code => el('div', { class: 'code-line' }, code.pr_url ? pullRow(code.pr_url.split('/').pop()) : codeRow(code), changeCode(code))), detail.may.code && work ? add('Add a branch or pull request', () => showCode(sample, ticket.id)) : null) : null
+          : pulls.length ? section('pulls', 'Pull requests', String(pulls.length), true, detail.prs.map(pullRow)) : null,
         tied ? section('tied', 'Tied to', String(tied), true,
           detail.parent ? [el('div', { class: 'group-title' }, 'Under'), ticketRow(detail.parent)] : null,
           detail.dependsOn.length ? [el('div', { class: 'group-title' }, 'Depends on'), detail.dependsOn.map(ticketRow)] : null,

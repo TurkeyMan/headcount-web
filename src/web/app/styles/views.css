@@ -247,6 +247,11 @@
 .item .mark { display: grid; place-items: center; width: 14px; height: 14px; flex: none; margin-top: 2px; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 800; line-height: 1; }
 .item.done .mark { border-color: var(--working); background: var(--working); color: var(--surface); }
 .item.struck .mark { color: var(--ink-3); }
+button.mark { padding: 0; cursor: pointer; }
+button.mark:hover { border-color: var(--accent); }
+.link.add { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--text-small); }
+.link.add:hover { color: var(--ink); text-decoration: underline; }
+.code-line { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; }
 .item.struck .says { color: var(--ink-3); text-decoration: line-through; }
 .item-text { min-width: 0; }
 .item .says { display: block; }

@@ -36,9 +36,9 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
 
 /**
  * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
- * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool, onHire adds an agent. Gives { draw(mode) }.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket. Gives { draw(mode) }.
  */
-export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onHire = null }) {
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onHire = null, onTicket = null }) {
   // What the person has narrowed or folded, kept while the app is open.
   const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false };
   let mode = 'attention';
@@ -171,6 +171,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
     keepTyping(root, () => fill(root,
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
         mode === 'team' && onHire && sample.hiring.offered ? el('button', { class: 'icon-button', 'aria-label': 'Add an agent', title: 'Add an agent', onclick: onHire }, icon('plus')) : null,
+        mode === 'tickets' && onTicket ? el('button', { class: 'icon-button', 'aria-label': 'New ticket', title: 'New ticket', onclick: onTicket }, icon('plus')) : null,
         el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
       // What waits on the person is in sight from every mode.
       mode !== 'attention' && first ? el('button', { class: 'attention-strip', onclick: onAttention }, icon('attention'),
