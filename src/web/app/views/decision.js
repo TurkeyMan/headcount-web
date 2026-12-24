@@ -32,7 +32,7 @@ export function decisionView({ what, sample, life }) {
     const who = sample.people.find(p => p.handle === decision.from)?.name ?? '@' + decision.from;
     talk = chatView({ what: sample.describe('chat/' + decision.chat), sample, life, inside: { ask: `Ask ${who} a question` + (decision.kind === 'help' ? '' : ' before you answer'), none: 'No questions yet.' } });
     // The view speaks to the workspace for the conversation in it.
-    talk.addEventListener('sending', event => root.dispatchEvent(new CustomEvent('sending', { detail: event.detail })));
+    talk.addEventListener('sending', event => root.dispatchEvent(new CustomEvent('sending', { detail: { ended: event.detail.ended, typed: { talk: [event.detail.typed] } } })));
     talk.addEventListener('returned', event => root.dispatchEvent(new CustomEvent('returned', { detail: { talk: [event.detail] } })));
     aside.hidden = false;
     fill(aside, el('h3', { class: 'section-title' }, 'Questions'), talk);
@@ -70,12 +70,13 @@ export function decisionView({ what, sample, life }) {
       // Until Serve has said, what was answered stays as it is and in sight.
       const given = { choice: chosen.choice, note: note.value }, settled = Promise.withResolvers();
       answering = true; problem.textContent = ''; draw();
-      root.dispatchEvent(new CustomEvent('sending', { detail: settled.promise }));
+      const doubt = { ...given, says: 'This may not have been answered. Check before answering again.', going: { decision: id } };
+      root.dispatchEvent(new CustomEvent('sending', { detail: { ended: settled.promise, typed: doubt } }));
       try { await sample.answer(id, { choice: given.choice, note: given.note.trim() }); answering = false; note.value = ''; chosen.choice = null; }
       catch (error) {
         answering = false;
         // It goes back to where it was given, which may by now be another view of this decision, or none yet.
-        root.dispatchEvent(new CustomEvent('returned', { detail: { ...given, says: error.code === 'OUTCOME_UNKNOWN' ? 'This may not have been answered. Check before answering again.' : 'Not answered: ' + error.message } }));
+        root.dispatchEvent(new CustomEvent('returned', { detail: error.code === 'OUTCOME_UNKNOWN' ? doubt : { ...given, says: 'Not answered: ' + error.message } }));
       } finally { settled.resolve(); }
     } }, help ? 'Done' : 'Answer');
     // A choice, the reader's own words, or both will do.

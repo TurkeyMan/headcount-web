@@ -47,7 +47,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     if (!company.ready || !company.hiring?.offered || company.people.some(p => p.kind === 'agent')) return first = null;
     return first ??= el('div', { class: 'workspace-first' }, hireForm(company, { first: true, then: meet }));
   };
-  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), empty, windows });
+  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows });
   const showSettingsOf = handle => showSettings(state, settings, 'people/' + handle, { alone: true });
   frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
   // An agent's menu also changes its model, from wherever the agent is named.
