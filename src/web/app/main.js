@@ -5,7 +5,7 @@ import { browser } from '../core/browser.js';
 import { createCompanyClient } from '../core/client.js';
 import { loadCompanyRegistry } from '../core/company.js';
 import { loadServeUser, SignInRequired, userHeaders } from '../core/identity.js';
-import { createSession, SignInFailed } from '../core/session.js';
+import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
 import { createLiveCompany } from './live/company.js';
 import { liveSettings } from './live/settings.js';
 import { startShell } from './shell/shell.js';
@@ -37,6 +37,10 @@ const show = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); app.
 const heading = (title, detail) => [el('h1', {}, title), detail ? el('p', { class: 'quiet' }, detail) : null];
 
 let stopWatching = () => {};
+/** How long opening the workspace may take after a sign-in. It may include renewing it, which goes on by itself if it takes longer. */
+const START_MS = 15_000;
+/** Until when each server takes no more sign-ins, after too many wrong passwords. */
+const heldUntil = new Map();
 
 /** Asks which Serve to use. */
 function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
@@ -51,7 +55,7 @@ function askForServe(message, address = (desktop ? server.last : remembered.get(
       let origin;
       try { origin = new URL(input.value.trim()).origin; } catch { error.textContent = 'Enter a full address, such as https://serve.example.'; return; }
       button.disabled = true; error.textContent = '';
-      if (!desktop) return connect(origin);
+      if (!desktop) return connect(origin, { chosen: true });
       const refused = await desktop.useServer(origin);
       if (refused.error) { error.textContent = refused.error; button.disabled = false; }
     } }, own ? el('h2', {}, 'On another server') : null, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
@@ -96,8 +100,18 @@ async function ownStopped() {
 /** Asks for another Serve. The desktop app signs out of this one first and asks on a page of its own. */
 const elsewhere = () => el('p', {}, el('button', { class: 'link', onclick: () => desktop ? desktop.leaveServer() : askForServe() }, 'Use a different Serve'));
 
-/** Connects to a Serve at `origin`; "" is the server this page itself came from. */
-async function connect(origin) {
+/** The server gave no answer to someone who has a sign-in for it. It may be stopped, or no longer know that sign-in and not say so. */
+const unanswered = (session, remember) => show(...heading('Could not reach the server', `${nameOf(session)} does not answer. It may not be running, or your sign-in may be too old for it.`),
+  el('div', { class: 'card choices' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(session.origin) }, 'Try again'), el('button', { onclick: () => signIn(session, remember) }, 'Sign in again')), secondary ? null : elsewhere());
+
+/** Asks for a sign-in after signing out, also of a server that is not there to say whether it remembers people. */
+async function signInAgain(session) {
+  const status = await session.status().catch(() => null);
+  signIn(session, Boolean(status?.remember_allowed && session.canRemember));
+}
+
+/** Connects to a Serve at `origin`; "" is the server this page itself came from. `chosen`: the person named it, so it is used from now on. */
+async function connect(origin, { chosen = false } = {}) {
   const session = createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
     stores: { session: browser.windowStorage, remembered: browser.storage } });
   let status;
@@ -108,45 +122,65 @@ async function connect(origin) {
       el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), secondary ? null : elsewhere());
     return askForServe(`Could not reach a Headcount Serve at ${origin}. Check the address, and that the Serve allows this page's address (${location.origin}) in its allowed origins.`, origin);
   }
-  if (origin) remembered.set(SERVE_KEY, origin);
+  if (chosen) remembered.set(SERVE_KEY, origin);
+  const remember = Boolean(status.remember_allowed && session.canRemember);
+  // A silent server is asked nothing it would not answer.
+  if (status.silent && !(session.hasCredentials() ?? status.signed_in)) return signIn(session, remember, { silent: true });
   if (!status.bootstrapped) {
-    if (status.setup) return setUp(session, status.remember_allowed && session.canRemember);
+    if (status.setup) return setUp(session, remember);
     return show(...heading('This Serve has no users yet', `Open ${nameOf(session)} in a browser once to create its first user, then come back.`),
       elsewhere());
   }
-  try { await enter(session, await loadServeUser(session.fetch)); }
+  await onward(session, remember, () => enter(session, remember), status.silent);
+}
+
+/** Carries out a step towards the workspace, and says what stopped it. `silent`: the server may leave unanswered what it does not like. */
+async function onward(session, remember, step, silent = false) {
+  try { await step(); }
   catch (error) {
-    if (error instanceof SignInRequired) signIn(session, status.remember_allowed && session.canRemember);
-    else show(...heading('Something went wrong', error.message), el('p', {}, el('button', { onclick: () => connect(origin) }, 'Try again')));
+    if (error instanceof SignInRequired) signIn(session, remember);
+    else if (silent || error instanceof NoAnswer) unanswered(session, remember);
+    else show(...heading('Something went wrong', error.message), el('p', {}, el('button', { onclick: () => connect(session.origin) }, 'Try again')));
   }
 }
 
-function signIn(session, rememberAllowed, message = '') {
+/** Asks for a sign-in. `message` says why, and `silent` that the server has not been heard yet. */
+function signIn(session, rememberAllowed, { message = '', silent = false } = {}) {
   const login = el('input', { type: 'text', name: 'login', required: true, autofocus: true, autocomplete: 'username' });
   const password = el('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' });
   const remember = el('input', { type: 'checkbox', name: 'remember' });
   const error = el('p', { class: 'error', role: 'alert' }, message);
   const button = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
-  show(...heading('Sign in to Headcount', nameOf(session)),
+  // A server that has had too many wrong passwords says so once and then nothing, so no more are sent until it listens again.
+  function hold() {
+    const left = Math.ceil(((heldUntil.get(session.origin) ?? 0) - Date.now()) / 1000);
+    button.disabled = left > 0;
+    if (left > 0) { error.textContent = `Too many attempts. Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`; setTimeout(() => { if (button.isConnected) hold(); }, 1000); }
+    else if (heldUntil.delete(session.origin)) error.textContent = '';
+  }
+  show(...heading('Sign in to Headcount', nameOf(session)), silent ? el('p', { class: 'quiet' }, 'This server has not answered yet. One on the internet says nothing before you sign in.') : null,
     el('form', { class: 'card', onsubmit: async event => {
       event.preventDefault();
       button.disabled = true; error.textContent = '';
       try {
         await session.signIn({ login: login.value, password: password.value, remember: remember.checked });
-        await enter(session, await loadServeUser(session.fetch));
       } catch (failure) {
         button.disabled = false;
-        error.textContent = failure instanceof SignInFailed && failure.retryAfter !== null
-          ? `Too many attempts. Try again in ${Math.ceil(failure.retryAfter)} seconds.`
-          : failure instanceof SignInFailed && failure.status === 401 ? 'That name and password do not match.'
+        // A second more than it asked for, as it may count from a little later.
+        if (failure instanceof SignInFailed && failure.retryAfter !== null) { heldUntil.set(session.origin, Date.now() + (failure.retryAfter + 1) * 1000); hold(); }
+        else error.textContent = failure instanceof SignInFailed && failure.status === 401 ? 'That name and password do not match.'
+          : failure instanceof SignInFailed && failure.status === 0 ? `No answer from ${nameOf(session)}. Check the address, and that the server is running. After too many wrong passwords it may also say nothing for a while.`
           : failure.message || 'Could not sign in.';
         password.select();
+        return;
       }
+      await onward(session, rememberAllowed, () => enter(session, rememberAllowed), silent);
     } },
       el('label', {}, 'Name', login), el('label', {}, 'Password', password),
       rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
       error, el('div', {}, button)),
     session.origin || desktop ? elsewhere() : null);
+  if (heldUntil.has(session.origin)) hold();
 }
 
 /** A handle made from a person's name: the first word of it, in the letters a handle can have. */
@@ -170,7 +204,7 @@ function setUp(session, rememberAllowed) {
       try {
         await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: rememberAllowed && remember.checked });
       } catch (failure) {
-        if (failure instanceof SignInFailed && failure.status === 409) return signIn(session, rememberAllowed, 'This server has been set up already. Sign in to it.');
+        if (failure instanceof SignInFailed && failure.status === 409) return signIn(session, rememberAllowed, { message: 'This server has been set up already. Sign in to it.' });
         button.disabled = false;
         error.textContent = failure.message || 'Could not set up the server.';
         return;
@@ -188,24 +222,27 @@ function setUp(session, rememberAllowed) {
 }
 
 /** Signed in: choose a company and open it. */
-async function enter(session, user) {
-  const { companies } = await loadCompanyRegistry({ fetch: session.fetch, headers: userHeaders(user) });
+async function enter(session, remember) {
+  const { companies } = await within(START_MS, async signal => {
+    const fetch = (path, init) => session.fetch(path, { ...init, signal });
+    return loadCompanyRegistry({ fetch, headers: userHeaders(await loadServeUser(fetch)) });
+  });
   const last = secondary ? server.window.company : remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
-  if (companies.length === 0 || company) return open(session, companies, company);
+  if (companies.length === 0 || company) return open(session, remember, companies, company);
   show(...heading('Choose a company'), el('div', { class: 'card' },
-    companies.map(c => el('p', {}, el('button', { onclick: () => open(session, companies, c) }, c.name)))),
+    companies.map(c => el('p', {}, el('button', { onclick: () => onward(session, remember, () => open(session, remember, companies, c)) }, c.name)))),
     signOutLine(session));
 }
 
-const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } }, 'Sign out'));
+const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: async () => { stopWatching(); await session.signOut(); await signInAgain(session); } }, 'Sign out'));
 
 /** Opens a company in the workspace. The pages before it have their own plain styles; the workspace brings its own. */
-async function open(session, companies, company) {
+async function open(session, remember, companies, company) {
   stopWatching();
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
-  const client = await createCompanyClient({ session, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
-    onSignedOut: () => { stopWatching(); connect(session.origin); } });
+  const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, newId: browser.newId,
+    onSignedOut: () => { stopWatching(); connect(session.origin); } }));
   const live = createLiveCompany({ client, name: company?.name ?? 'Headcount' });
   // The person's choices go with them from company to company; what is open belongs to the company it was opened in.
   const kept = key => 'workspace:' + key + (key === 'layout' && company ? ':' + company.id : '');
@@ -218,9 +255,9 @@ async function open(session, companies, company) {
     close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView };
   const shell = startShell(app, { company: live.company, memory, windows, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
-    ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => open(session, companies, one) }))] : []),
+    ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => onward(session, remember, () => open(session, remember, companies, one)) }))] : []),
     'divider',
-    { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); signIn(session, (await session.status()).remember_allowed && session.canRemember); } },
+    { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); await signInAgain(session); } },
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
   ] });
   if (desktop && !secondary) desktop.signedIn(company?.id ?? null);

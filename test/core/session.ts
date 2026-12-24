@@ -13,7 +13,7 @@ import { startWeb } from '../fixtures/start-serve.ts';
 import { ServeAuth } from '#headcount/serve-auth.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { loadServeUser, SignInRequired } from '../../src/web/core/identity.js';
-import { createSession, credentialsKey, SignInFailed } from '../../src/web/core/session.js';
+import { createSession, credentialsKey, NoAnswer, SignInFailed } from '../../src/web/core/session.js';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const memoryStore = () => {
@@ -346,6 +346,46 @@ try {
     assert.deepEqual(requests[1], { url: '/api/state', init: { headers: { 'X-Headcount-User': '1' } } });
     assert.equal(stores.session.values.size + stores.remembered.values.size, 0);
     pass('cookie mode sends same-origin requests and stores no credential');
+  }
+
+  {
+    // Long waits pass a hundred times as fast here.
+    const wait = globalThis.setTimeout;
+    globalThis.setTimeout = ((run: () => void, ms = 0) => wait(run, ms >= 5000 ? ms / 100 : ms)) as typeof setTimeout;
+    try {
+      const never = (signal?: AbortSignal | null) => new Promise<never>((_, fail) => signal?.addEventListener('abort', () => fail(signal.reason)));
+      // The connection stays open, with nothing said, or with an answer begun and never finished.
+      const mute = (_: string, { signal }: RequestInit) => never(signal);
+      const halting = (status = 200) => async (_: string, { signal }: RequestInit) => new Response(new ReadableStream({
+        start(body) { body.enqueue(new TextEncoder().encode('{')); signal?.addEventListener('abort', () => body.error(signal.reason)); } }), { status });
+      const to = (fetch: unknown, origin = 'https://serve.example', stores = newStores()) => createSession({ fetch, origin, stores, lock, newId: () => 'id' } as Parameters<typeof createSession>[0]);
+      const silent = { bootstrapped: true, remember_allowed: true, silent: true };
+      const noAnswer = (error: unknown) => error instanceof SignInFailed && error.status === 0;
+      // A server reached without the proxy before it answers with an empty 404 and no word of what it is.
+      const empty = async () => new Response(null, { status: 404 }), notFound = async () => Response.json({ error: 'Not found' }, { status: 404 });
+      assert.deepEqual(await to(empty).status(), silent);
+      await assert.rejects(to(empty).signIn({ login: 'ada', password: 'x' }), noAnswer);
+      await assert.rejects(to(notFound).status(), /Not found/);
+      await assert.rejects(to(notFound).signIn({ login: 'ada', password: 'x' }), (error: unknown) => error instanceof SignInFailed && error.status === 404);
+      for (const stalls of [mute, halting(), halting(401)]) {
+        assert.deepEqual(await to(stalls).status(), silent);
+        await assert.rejects(to(stalls, 'http://127.0.0.1:9').status(), NoAnswer, 'only one with an https address may be silent');
+        await assert.rejects(to(stalls).signIn({ login: 'ada', password: 'x', remember: true }), noAnswer);
+      }
+      // A sign-in due for renewal: what was asked goes on with the one that is held, which is kept.
+      for (const stalls of [mute, halting()]) {
+        const stores = newStores(), held = { token: 'old', refresh_token: 'r', sign_in: 'one', expires_at: new Date(Date.now() + 1000).toISOString() };
+        stores.remembered.setItem(credentialsKey('https://serve.example'), JSON.stringify(held));
+        const session = to((url: string, init: RequestInit) => url.endsWith('/refresh') ? stalls(url, init) : Promise.resolve(Response.json(init.headers)), undefined, stores);
+        assert.deepEqual(await (await session.fetch('/api/x')).json(), { authorization: 'Bearer old' });
+        assert.deepEqual(JSON.parse(stores.remembered.values.get(credentialsKey('https://serve.example'))!), held);
+        const parting = to(mute, undefined, stores);
+        await parting.signOut();
+        assert.equal(parting.hasCredentials(), false);
+        assert.equal(stores.remembered.values.size, 0);
+      }
+    } finally { globalThis.setTimeout = wait; }
+    pass('a server that never answers is not waited for without end');
   }
 } finally {
   if (before === undefined) delete process.env.HARNESS_ALLOWED_ORIGINS; else process.env.HARNESS_ALLOWED_ORIGINS = before;

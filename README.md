@@ -34,7 +34,7 @@ import { createCompanyClient } from '../core/client.js';
 // 1. A session with one Serve. origin is '' when Serve hosts the page.
 const session = createSession({ fetch: browser.fetch, origin: 'https://serve.example', lock: browser.lock, newId: browser.newId,
   stores: { session: browser.windowStorage, remembered: browser.storage } });
-await session.status();                                  // { bootstrapped, remember_allowed }
+await session.status();                                  // { bootstrapped, remember_allowed }, and silent: true for one that answers only a sign-in
 await session.signIn({ login, password, remember });     // throws SignInFailed
 
 // 2. A client for one company.

@@ -27,6 +27,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: .6; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
 .card h2 { margin-top: 0; }
+.card.choices { display: flex; flex-wrap: wrap; gap: .6rem; }
 .place { overflow-wrap: anywhere; }
 .bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; justify-content: space-between; }
 .counts { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }

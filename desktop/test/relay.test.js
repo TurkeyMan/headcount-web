@@ -32,7 +32,7 @@ function setUp({ available = true, grantAfter = 0, answer = () => json({ said: '
   let ids = 0;
   const make = () => createRelay({ core, origin: ORIGIN, fetch, vault, newId: () => 'id-' + ++ids });
   const ask = (relay, path, body, headers = {}) => relay.answer(new Request('app://page' + path, body === undefined ? { headers } : { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } }));
-  return { asked, kept, make, ask };
+  return { asked, kept, make, ask, fetch };
 }
 const said = async response => JSON.stringify([...response.headers]) + await response.text();
 
@@ -154,6 +154,52 @@ test('without encryption nothing is offered to be remembered, or is', async () =
   const { kept, make, ask } = setUp({ available: false }), relay = make();
   assert.equal((await (await ask(relay, '/api/auth/status')).json()).remember_allowed, false);
   await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.equal(kept.size, 0);
+});
+
+test('a server that says nothing before a sign-in is told of as silent, and signed in to', async () => {
+  const { ask } = setUp(), failed = { status: null, login: null };
+  const closed = new Error('net::ERR_EMPTY_RESPONSE'), nowhere = new Error('net::ERR_NAME_NOT_RESOLVED');
+  const server = setUp();
+  const relay = createRelay({ core, origin: ORIGIN, vault: { available: false }, newId: () => 'id', mayBeSilent: error => error !== nowhere,
+    fetch: async (url, init) => { const why = failed[url.split('/').at(-1)]; if (why) throw why; return server.fetch(url, init); } });
+  failed.status = closed;
+  assert.deepEqual(await (await ask(relay, '/api/auth/status')).json(), { bootstrapped: true, remember_allowed: false, silent: true, signed_in: false });
+  failed.login = closed;
+  await assert.rejects(ask(relay, '/api/auth/login', { login: 'ada', password: 'right' }), 'no answer is no answer for the page either');
+  failed.login = null;
+  assert.equal((await ask(relay, '/api/auth/login', { login: 'ada', password: 'right' })).status, 200);
+  assert.equal((await (await ask(relay, '/api/auth/status')).json()).signed_in, true);
+  failed.status = nowhere;
+  await assert.rejects(ask(relay, '/api/auth/status'), 'an address with no server is not a silent one');
+});
+
+test('a server that leaves the connection open holds nothing up for long', async t => {
+  // Long waits pass a hundred times as fast here.
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (run, ms = 0) => wait(run, ms >= 5000 ? ms / 100 : ms);
+  t.after(() => { globalThis.setTimeout = wait; });
+  let stalls = [];
+  const server = setUp(), { kept, ask } = server;
+  const make = () => createRelay({ core, origin: ORIGIN, newId: () => 'id', vault: { available: true, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: key => { kept.delete(key); } },
+    fetch: (url, init) => stalls.includes(url.split('/').at(-1)) ? new Promise((_, fail) => { init.signal.throwIfAborted(); init.signal.addEventListener('abort', () => fail(init.signal.reason)); }) : server.fetch(url, init) });
+  await ask(make(), '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  // The app starts with a remembered sign-in that is due to be renewed.
+  const [[key, value]] = kept;
+  kept.set(key, JSON.stringify({ ...JSON.parse(value), expires_at: new Date(Date.now() + 1000).toISOString() }));
+  stalls = ['status', 'refresh', 'login'];
+  const relay = make();
+  assert.deepEqual(await (await ask(relay, '/api/auth/status')).json(), { bootstrapped: true, remember_allowed: true, silent: true, signed_in: true });
+  assert.equal((await ask(relay, '/api/auth/me')).status, 200, 'it goes on with the sign-in it has');
+  assert.equal(server.asked.at(-1).headers.authorization, 'Bearer secret-1');
+  await assert.rejects(ask(relay, '/api/auth/login', { login: 'ada', password: 'right' }));
+  // The page gives up what takes it too long, and it is given up here too.
+  stalls = ['me', 'refresh'];
+  const given = new AbortController(), late = assert.rejects(relay.answer(new Request('app://page/api/auth/me', { signal: given.signal })));
+  given.abort();
+  await late;
+  stalls = ['logout', 'refresh'];
+  assert.equal((await ask(relay, '/api/auth/logout', {})).status, 200);
   assert.equal(kept.size, 0);
 });
 
