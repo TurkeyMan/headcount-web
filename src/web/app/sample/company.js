@@ -155,6 +155,7 @@ const promptParts = [['Organisation', 'the same for everyone'], ['Role guidance'
  *   context(handle)   what shapes an agent: { prompt: [{ title, note, text? }], memories: [{ scope, key, summary }] or null }
  */
 export const watch = {
+  failure: handle => still('No account available'),
   ticket: id => still({ ticket: ticketOf(id), detail: ticketDetail(ticketOf(id)) }),
   chat(id) {
     const speakers = id.startsWith('@') ? [id.slice(1), company.me.handle] : chats.find(one => one.id === id).members;
@@ -275,6 +276,23 @@ export function remove(handle) {
   revision.set(n => n + 1);
   return { left: [] };
 }
+/** Adding an agent with a job of its own (see shell/hire.js). One of the sample's sign-ins is signed out until it is checked again. */
+let signedOut = true;
+export const hiring = {
+  offered: true,
+  jobs: () => [...new Set(people.filter(p => p.kind === 'agent').map(p => p.role))],
+  joins: job => hiring.jobs().filter(title => title.toLowerCase() === job.toLowerCase()).map(title => ({ id: title, title }))[0] ?? null,
+  accounts: () => ({ makers: [], accounts: [{ name: 'Claude Max · work', maker: 'claude', title: 'Claude Max · work', ready: true, says: 'Opus 5.5 · 71% used' },
+    { name: 'codex', maker: 'codex', title: 'Codex', ready: !signedOut, says: signedOut ? 'Not signed in' : 'GPT-5.1', command: 'codex login' }] }),
+  check() { signedOut = false; return hiring.accounts(); },
+  run({ name, job }) {
+    const handle = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (people.some(p => p.handle === handle)) throw new Error(`@${handle} is already taken. Choose a different name.`);
+    people.push({ handle, name, role: job, kind: 'agent', state: 'idle', reportsTo: company.me.handle, unread: 0, doing: 'Just added', tickets: [], prs: [] });
+    revision.set(n => n + 1);
+    return handle;
+  },
+};
 // The sessions the sample offers for import. The first answers say newer ones are still being read, as a real listing does.
 const importable = [
   { id: 'a1', title: 'Fix the flaky upload test', cwd: 'D:/Code/uploader', launch: 'original', model: 'gpt-5.1', effort: 'high', updated: Date.UTC(2026, 4, 2, 9, 30) },

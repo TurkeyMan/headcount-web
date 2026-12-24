@@ -236,6 +236,8 @@ export function chatView({ what, sample, life, inside = null }) {
   let queued = null, recalled = faces[lastFace.get(id)] ? lastFace.get(id) : null;
   const queuedNow = () => { if (!queued && sample.watch.queued && isAgent()) life.follow(queued = sample.watch.queued(handleNow()), drawHead); return queued; };
   const asks = el('div', { class: 'asks' });
+  let failure = null;
+  const failureNow = () => { if (!failure && sample.watch.failure) life.follow(failure = sample.watch.failure(handleNow()), drawHead); return failure; };
   const drawHead = () => {
     const person = personNow();
     drawAsks(person);
@@ -253,7 +255,8 @@ export function chatView({ what, sample, life, inside = null }) {
     const canChange = person.kind === 'agent' && sample.modelChoices;   // also for an agent whose model is not known yet
     // While a change of model waits on the session, the choice gives way to what is waiting and a way to withdraw it.
     const waiting = canChange ? queuedNow()?.value : null;
-    fill(facts, statePill(person.state), el('span', {}, person.role),
+    const why = person.state === 'failed' ? failureNow()?.value : null;
+    fill(facts, statePill(person.state), why ? el('span', { class: 'why truncate', role: 'status', title: why }, why) : null, el('span', {}, person.role),
       !model && !canChange ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
         : waiting ? [el('span', { class: 'pill choice' }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
           el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {

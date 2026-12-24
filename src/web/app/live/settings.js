@@ -201,7 +201,16 @@ export function liveSettings(client, company, serve = null) {
                 source: missing(folders[handle]) }] }] : [])] }) } },
     { id: 'accounts', scope: 'Company', title: 'Model accounts', about: 'The sign-ins agents run on. A key or password is never typed here: an account names where the host finds it.',
       async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
-      items: { noun: 'account', list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account)].filter(Boolean).join(' · ') })),
+      items: { noun: 'account', add: { label: 'Add an account', fields: [{ key: 'name', label: 'Name', kind: 'text' },
+          { key: 'provider', label: 'Maker', kind: 'choice', options: [{ value: 'claude', label: 'Claude' }, { value: 'codex', label: 'Codex' }, { value: 'gemini', label: 'Gemini' }] },
+          { key: 'kind', label: 'Signs in with', kind: 'choice', options: [{ value: 'default', label: 'the computer\'s own' }, { value: 'config_dir', label: 'a profile folder' }, { value: 'api_key_env', label: 'a key in a variable' }] },
+          { key: 'value', label: 'Its folder, or the variable\'s name', kind: 'text' }],
+          async run(made) {
+            const { name } = await api.accounts.define({ name: idFrom(made.name, 'name'), provider: made.provider, kind: made.kind, ...(made.kind !== 'default' && made.value.trim() ? { value: made.value.trim() } : {}) });
+            await api.accounts.refresh(name).catch(() => {});   // why it could not be read is shown on its page
+            return name;
+          } },
+        list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account)].filter(Boolean).join(' · ') })),
         page: name => ({ title: name,
           async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
           values: () => { const account = accountOf(name); return { note: account.note ?? '', default_model: account.default_model ?? '', disabled: Boolean(account.disabled) }; },

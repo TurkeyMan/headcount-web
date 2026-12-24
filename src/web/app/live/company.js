@@ -19,6 +19,7 @@ const makerOf = (name, runtime) => /claude|fable|opus|sonnet|haiku/.test(name) ?
   : /gemini|carbon|neon|hydrogen/.test(name) ? 'google' : MAKER_OF_RUNTIME[runtime] ?? 'anthropic';
 
 const WARMTH = { warm: 'warm', cold: 'cold', likely_warm: 'unsure', unknown: 'unknown' };
+const MAKERS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };   // whose models agents can run on
 const WINDOW_SHORT = { '5-hour': '5h', Weekly: 'wk', 'Weekly, Opus': 'wk Opus', 'Weekly, Sonnet': 'wk Sonnet' };
 const VERDICT = { pass: 'approved', changes_requested: 'changes' };
 
@@ -210,6 +211,24 @@ export function createLiveCompany({ client, name }) {
     if (!known && handle && !handle.includes(':')) readRetired();
     return known;
   };
+  // The roles the reader holds.
+  const mine = () => state.value?.staff.find(p => p.handle === me)?.positions ?? [];
+  // Serve tells roles apart by the slug made from the title, so "Release-Scribe" is the job "Release Scribe".
+  let roles = null;   // as last read for the form that adds an agent; what is read all the time does not tell one from another made in its place
+  const jobNamed = job => {
+    const all = roles ?? state.value?.org ?? [];
+    return all.find(one => one.title.toLowerCase() === job.toLowerCase()) ?? all.find(one => one.slug === handleFromName(job));
+  };
+  /** An account as something an agent can be put on. It is ready once its maker has said what models it gives. */
+  const signIn = one => {
+    const usage = one.usage, given = usage?.models ?? [], models = given.filter(model => !model.alias_of);
+    // A model that was chosen for it, or is its maker's own choice, counts only while it is among those it offers.
+    const model = [one.default_model, usage?.default_model].find(id => id && given.some(each => each.id === id)) ?? models.find(each => each.default)?.id ?? [...models].sort(byStrength)[0]?.id ?? null;
+    const ready = usage ? Boolean(usage.ok && model) : null, used = Math.max(-1, ...(usage?.windows ?? []).map(window => window.used_pct ?? -1));
+    return { id: one.id, name: one.name, maker: one.provider, title: one.name === one.provider ? MAKERS[one.provider] ?? one.name : one.name, ready, model, command: one.sign_in ?? null,
+      says: ready === null ? 'Not read yet' : !ready ? usage.error ?? 'It offers no models' : [given.find(each => each.id === model)?.name ?? model, used >= 0 ? `${Math.round(used)}% used` : null].filter(Boolean).join(' · ') };
+  };
+
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
   const pullOf = id => pulls.get(id) ?? null;
 
@@ -292,6 +311,54 @@ export function createLiveCompany({ client, name }) {
       await client.watch.state().refresh?.();
       readState(state.value); draw();
       return { left: [...(done?.files_failed ?? []), ...(done?.native_unresolved ?? [])] };
+    },
+
+    /**
+     * Adding an agent with a job of its own (see shell/hire.js). The job becomes a role that answers to the reader's, and
+     * is told what it runs on, so whoever joins it later runs on the same.
+     */
+    hiring: {
+      get offered() { return !!state.value && state.value.worker_controls !== false; },
+      jobs: () => (state.value?.org ?? []).filter(role => !mine().some(own => own.slug === role.slug)).map(role => role.title),
+      async accounts() {
+        const [given, read] = await Promise.all([client.api.accounts.list(), client.api.roles.list()]), all = given.accounts ?? given;
+        roles = read;
+        const usable = all.filter(one => one.runnable !== false && !one.disabled && !one.parent_account);
+        return { accounts: usable.map(signIn), makers: Object.entries(MAKERS).filter(([maker]) => !all.some(one => one.provider === maker))
+          .map(([maker, title]) => ({ name: null, maker, title, ready: null, says: 'Uses the sign-in of the computer the server runs on', command: null })) };
+      },
+      async check(one) {
+        const name = one.name ?? (await client.api.accounts.define({ name: one.maker, provider: one.maker, kind: 'default' })).name;
+        const failed = await client.api.accounts.refresh(name).then(() => null, error => error), read = await this.accounts();
+        // Why there is no reading is kept with the account; only what is not is said here.
+        if (failed && read.accounts.find(each => each.name === name)?.ready !== false) throw failed;
+        return read;
+      },
+      joins(job) {
+        const role = jobNamed(job);
+        return role && !mine().some(own => own.slug === role.slug) ? { id: role.id, title: role.title } : null;
+      },
+      async run({ name, job, joins, account }) {
+        const handle = handleFromName(name), slug = handleFromName(job);
+        if (!handle) throw new Error('The name needs a letter or a digit to make a handle from.');
+        if (!slug) throw new Error('The job needs a letter or a digit in it.');
+        // Both are looked at before anything is made, as a job made for an agent that is then refused would be left over.
+        const [read, taken] = await Promise.all([client.api.roles.list(), client.api.staff.get(handle).then(() => true, () => false)]);
+        roles = read;
+        const role = jobNamed(job);
+        if (role && mine().some(own => own.slug === role.slug)) throw new Error(`${role.title} is your own job. Give the agent another.`);
+        if (role?.id !== joins?.id) throw new Error(role ? `The job ${role.title} has been made in the meantime. Add ${name} again to join it.` : `The job ${job} is no longer there. Choose what ${name} runs on to make it.`);
+        if (taken) throw new Error(`@${handle} is taken. Choose another name.`);
+        if (!role) await client.api.roles.define({ slug, title: job, kind: 'standing', ...(mine()[0] ? { reports_to: mine()[0].slug } : {}), worker_model_pairs: [{ account_id: account.id, model: account.model }] });
+        try { await client.api.staff.hire({ handle, name, kind: 'agent', position: role?.slug ?? slug }); }
+        catch (error) {
+          [roles] = await Promise.all([client.api.roles.list().catch(() => roles), state.refresh?.()]);
+          // The new job stays: Serve does not say which role it made, so another's could be deleted in its place.
+          throw role ? error : new Error(`${error.message} The job ${job} had been made for ${name} by then.`, { cause: error });
+        }
+        await state.refresh?.();
+        return handle;
+      },
     },
 
     /**
@@ -408,6 +475,8 @@ export function createLiveCompany({ client, name }) {
             } });
       },
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
+      /** Why an agent that failed did, in words, or null. */
+      failure: handle => shaped(client.watch.staff(handle), person => person.state === 'failed' ? person.start_error?.reason ?? person.sessions[0]?.error ?? null : null),
       /** A change of model waiting on an agent's session, or null: { says, cancel() }. */
       queued: handle => shaped(client.watch.staff(handle), person => {
         const session = person.active?.session, queue = session ? person.sessions.find(one => one.id === session)?.switching : null;
