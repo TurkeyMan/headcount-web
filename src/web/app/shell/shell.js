@@ -60,7 +60,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     const leaves = person?.kind === 'agent' && company.retire && person.handle !== company.company.me.handle ? ['divider',
       person.state !== 'retired' ? { label: `Retire ${person.name}…`, run: () => showLeave(company, person, 'retire') } : { label: `Restore ${person.name}…`, run: () => showLeave(company, person, 'restore') },
       { label: `Delete ${person.name}…`, run: () => showLeave(company, person, 'delete') }] : [];
-    return [...workspace.menuForAddress(address), ...(details.length || runsOn.length || pauses.length ? ['divider', ...details, ...runsOn, ...pauses] : []), ...leaves];
+    return [...workspace.menuForAddress(address, at.post), ...(details.length || runsOn.length || pauses.length ? ['divider', ...details, ...runsOn, ...pauses] : []), ...leaves];
   };
   enableLinks(frame, { ...workspace, menuForAddress });
 
