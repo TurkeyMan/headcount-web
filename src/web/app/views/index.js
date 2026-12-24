@@ -8,9 +8,10 @@ import { decisionView } from './decision.js';
 import { limitsView } from './limits.js';
 import { noticesView } from './notice-list.js';
 import { pullView } from './pull.js';
+import { stoppedView } from './stopped.js';
 import { ticketView } from './ticket.js';
 
-const VIEWS = { chat: chatView, ticket: ticketView, article: articleView, decision: decisionView, pull: pullView, notices: noticesView, cost: costView, limits: limitsView };
+const VIEWS = { chat: chatView, ticket: ticketView, article: articleView, decision: decisionView, pull: pullView, notices: noticesView, cost: costView, limits: limitsView, stopped: stoppedView };
 
 /**
  * The element that shows `address`. A view follows what it shows through `life` and so stays current;

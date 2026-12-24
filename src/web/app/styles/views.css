@@ -364,3 +364,10 @@ button.mark:hover { border-color: var(--accent); }
 .table-wrap { overflow-x: auto; }
 .limits-view .view-head select { flex: none; width: auto; max-width: 100%; }
 .limit .chart { margin: 14px 0 10px; }
+
+/* Stopped work: who or what, for how long, and what would help. */
+.stopped-list { margin: 0; padding: 0; list-style: none; }
+.stopped-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.stopped-row time { color: var(--ink-3); font-size: var(--text-small); }
+.stopped-row p { overflow-wrap: anywhere; }
+.stopped-view section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }

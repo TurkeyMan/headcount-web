@@ -84,6 +84,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     ...(company.unreadNotices == null ? [] : [opens({ title: 'Notices', group: 'Go to', address: 'notices/all' })]),
     ...(company.watch.cost ? [opens({ title: 'Cost', group: 'Go to', address: 'cost/all' })] : []),
     ...(company.watch.fullness ? [opens({ title: 'Limits over time', group: 'Go to', address: 'limits/all' })] : []),
+    ...(company.watch.stopped ? [opens({ title: 'Stopped work', group: 'Go to', address: 'stopped/all' })] : []),
     ...(company.announce ? [{ title: 'Announce something', group: 'Do', run: () => showAnnounce(company) }] : []),
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ], company.search && ((words, show) => company.search(words, (rows, busy) => show(rows.map(opens), busy))));

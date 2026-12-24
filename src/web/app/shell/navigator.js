@@ -121,6 +121,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       sample.unreadNotices == null ? null : [section('Sent to you'), row({ address: 'notices/all', title: 'Notices', detail: sample.unreadNotices ? null : 'All read', trailing: count(sample.unreadNotices < sample.MOST_UNREAD ? sample.unreadNotices : sample.MOST_UNREAD + '+'), lead: el('span', { class: 'kind' }, icon('attention')) })],
       sample.watch.cost ? [section('The company'), row({ address: 'cost/all', title: 'Cost', lead: el('span', { class: 'kind' }, icon('cost')) })] : null,
       sample.watch.fullness ? row({ address: 'limits/all', title: 'Limits over time', lead: el('span', { class: 'kind' }, icon('gauge')) }) : null,
+      sample.watch.stopped ? row({ address: 'stopped/all', title: 'Stopped work', trailing: count(sample.stoppedWork, true), lead: el('span', { class: 'kind' }, icon('rest')) }) : null,
     ],
     team: () => {
       // The retired may be read only once they are asked for; how many there are is always known.

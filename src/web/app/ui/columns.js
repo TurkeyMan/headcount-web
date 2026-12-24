@@ -11,12 +11,13 @@ function roundUp(most, lines) {
 /**
  * series: [{ key, label, colour }], the lowest first, colour being the name of a colour token. points: [{ label, short,
  * values: { [key]: number or null }, note }], in the order of time; null is what is not known, and is said so. says(number)
- * gives a number as text; a series may have a says of its own. top fixes the end of the scale. about names the chart for those who do not see it.
+ * gives a number as text; a series may have a says of its own. top fixes the end of the scale; whole keeps the scale to
+ * whole numbers. about names the chart for those who do not see it.
  * A column says its numbers when pointed at; with the chart in focus the arrows go from one to the next.
  */
-export function columns({ series, points, says, about, top = null }) {
+export function columns({ series, points, says, about, top = null, whole = false }) {
   const sum = point => series.reduce((all, one) => all + (point.values[one.key] ?? 0), 0);
-  const lines = 4, end = top ?? roundUp(Math.max(0, ...points.map(sum)), lines);
+  const lines = 4, most = Math.max(0, ...points.map(sum)), end = top ?? (whole ? Math.max(1, Math.ceil(roundUp(most, lines) / lines)) * lines : roundUp(most, lines));
   const tip = el('div', { class: 'chart-tip', role: 'status', hidden: '' });
   const bars = points.map(point => el('div', { class: 'bar' }, el('div', { class: 'pile', style: `height: ${100 * Math.min(1, sum(point) / end)}%` },
     series.filter(one => point.values[one.key] > 0).reverse().map(one => el('span', { style: `flex-grow: ${1000 * point.values[one.key] / sum(point)}; background: var(--${one.colour})` })))));
