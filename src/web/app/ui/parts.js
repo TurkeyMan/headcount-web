@@ -47,7 +47,7 @@ export const stateTone = state => STATE_TONE[state] ?? '';
  * Use ahead of the marker is burning faster than the period allows, and is coloured as a warning; near the end it is coloured as failed.
  */
 export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed' : w.elapsed != null && w.used > w.elapsed ? 'waiting' : ''),
-  title: [`${w.label}: ${w.used}% used`, w.elapsed != null ? `${w.elapsed}% of the period gone` : null, w.resets ? `resets in ${w.resets}` : null].filter(Boolean).join(', ') },
+  title: [w.label, w.resets, w.elapsed != null ? `${w.elapsed}% of the period gone` : null].filter(Boolean).join(', ') },
   el('span', { class: 'label truncate' }, w.short), el('span', { class: 'track' }, el('span', { class: 'fill', style: `width: ${Math.min(100, w.used)}%` }),
     w.elapsed != null ? el('span', { class: 'cursor', style: `left: ${Math.min(100, w.elapsed)}%` }) : null),
   el('span', { class: 'value' }, w.used + '%'));

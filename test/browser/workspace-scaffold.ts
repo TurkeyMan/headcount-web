@@ -88,6 +88,8 @@ try {
   assert.equal(await row('Quinn').locator('.model-badge.working').count(), 0);
   pass('an agent row shows model, state and work in hand; usage limits stay in sight');
   await shot('1-team');
+  // A usage bar tells of its limit when pointed at, without what is written beside it.
+  assert.match((await page.locator('.meter').first().getAttribute('title'))!, /^5 hours, resets (tomorrow )?at .*, 66% of the period gone$/);
 
   // The count on a row goes to what waits: straight there for one thing, through a choice for several.
   await page.getByRole('button', { name: '1 waiting on you from Morgan' }).click();

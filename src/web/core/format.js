@@ -21,6 +21,18 @@ export function until(at) {
   return minutes <= 0 ? 'resetting' : minutes < 60 ? `resets in ${minutes} min` : minutes < 1440 ? `resets in ${Math.round(minutes / 60)} h` : `resets in ${Math.round(minutes / 1440)} d`;
 }
 
+/** When a usage limit resets: at a time today, tomorrow at a time, or on a date. */
+export function resetsAt(at, now = Date.now()) {
+  if (!at) return '';
+  const then = new Date(at);
+  if (then <= now) return 'resetting';
+  const day = date => new Date(date).toDateString(), next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  const time = then.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return day(then) === day(now) ? 'resets at ' + time : day(then) === day(next) ? 'resets tomorrow at ' + time
+    : `resets ${then.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} at ${time}`;
+}
+
 /** A token count: "?", "950", "12k", "3.4M". */
 export const tokens = n => n == null ? '?' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 
