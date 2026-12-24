@@ -8,6 +8,7 @@
   "private": true,
   "type": "module",
   "main": "src/main.js",
+  "desktopName": "headcount-desktop.desktop",
   "engines": {
     "node": ">=24"
   },
@@ -17,13 +18,13 @@
     "test:app": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/app.ts",
     "test:own": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/own-server.ts",
     "test:manners": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/manners.ts",
+    "package": "electron-forge package",
     "make": "electron-forge make",
     "test:installed": "node test/installed.js",
     "test:windows": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/windows.ts"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.1.2",
-    "@electron-forge/maker-deb": "8.1.2",
     "@electron-forge/maker-squirrel": "8.1.2",
     "@electron-forge/plugin-fuses": "8.1.2",
     "@electron/fuses": "2.1.3",

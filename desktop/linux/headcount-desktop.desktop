@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Headcount
+Comment=Work with your company of people and agents
+Exec=headcount-desktop
+Icon=headcount-desktop
+Terminal=false
+Categories=Office;
+StartupWMClass=headcount-desktop

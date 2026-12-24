@@ -1,0 +1,13 @@
+# Takes the files from $tree and the version from $version, as linux/package.sh gives them.
+pkgname=headcount-desktop
+pkgver=$version
+pkgrel=1
+pkgdesc='Headcount, as an app on your desktop'
+arch=(x86_64)
+license=(LicenseRef-Proprietary)
+depends=(alsa-lib at-spi2-core cairo dbus expat gcc-libs glib2 glibc gtk3 libcups libnotify libsecret libx11 libxcb libxcomposite libxdamage libxext libxfixes libxkbcommon libxrandr mesa nspr nss pango systemd-libs xdg-utils)
+options=(!strip !debug)
+
+package() {
+  cp -a "$tree/." "$pkgdir/"
+}
