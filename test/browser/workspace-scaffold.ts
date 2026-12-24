@@ -50,6 +50,26 @@ try {
   assert.equal(await row('Riley').evaluate(node => node.classList.contains('open')), true, 'the navigator marks what is open');
   pass('a click goes there in the view in use, and back returns');
 
+  // What was typed in a view is there again when the reader is: gone from and come back to, or closed and opened again.
+  const message = page.getByLabel('Message');
+  await message.fill('half a thought');
+  await row('Ada').click();
+  assert.equal(await message.inputValue(), '');
+  await message.fill('for Ada');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(await message.inputValue(), 'half a thought');
+  await tab('Riley').getByRole('button').click();
+  await page.getByText('Nothing open').waitFor();
+  await row('Ada').click();
+  assert.equal(await message.inputValue(), 'for Ada');
+  await message.fill('');
+  await row('Riley').click();
+  assert.equal(await message.inputValue(), 'half a thought');
+  await message.fill('');
+  await page.reload();
+  await tab('Riley').waitFor();
+  pass('what was typed waits where it was typed');
+
   // An agent's row says what matters at a glance, and each part opens on its own.
   const riley = page.locator('.navigator .row.person', { hasText: 'Riley' });
   assert.match((await riley.innerText()).replace(/\s+/g, ' '), /Riley T-425 Needs a decision: replay depth/);

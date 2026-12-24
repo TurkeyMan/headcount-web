@@ -9,12 +9,15 @@ import { findAgain, openFind } from '../ui/find.js';
 
 const MIN_COLUMN_WIDTH = 360;   // a new column is taken only while every column can be this wide
 const EDGE = 0.22;              // the share of a stack, from each side, that means "a new column here"
+const PATIENCE = 4000;          // milliseconds a view that goes to another window waits for a message being sent
 const HALF = 0.28;              // the share of a stack, from top and bottom, that means "split into rows"
 
 /**
  * layout: a store holding the layout. describe(address) says what an address is.
  * renderView(address) gives the element that shows it. The element of a view may hold what was typed and not yet sent: it is
  * asked for with a 'packing' event, whose detail it adds to, and given to the view that takes its place with 'unpacking'.
+ * What it gives up later, such as a message that could not be sent, it hands back with a 'returned' event of the same detail.
+ * It tells of a message being sent with 'sending', whose detail is a promise of the end of it.
  * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
  * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
@@ -26,15 +29,41 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
   const openInTab = address => change(l => L.openInTab(l, address));
 
   // The element of each view is kept while the view stays on the same address, so what was typed or scrolled is not lost.
-  const shown = new Map();
-  const elementFor = view => {
-    const key = view.id + ' ' + L.addressOf(view);
-    if (!shown.has(key)) shown.set(key, renderView(L.addressOf(view)));
-    return shown.get(key);
+  // What was typed in a view that has gone waits here, by address, for the next view of the same.
+  // What is being sent is known by address too, as it may yet come back when the view it was sent from has gone.
+  const shown = new Map(), waiting = new Map(), sending = new Map();
+  const unpack = (element, typed) => element.dispatchEvent(new CustomEvent('unpacking', { detail: typed }));
+  const keep = (address, typed) => waiting.set(address, [...waiting.get(address) ?? [], typed]);
+  const pack = element => { const typed = {}; element.dispatchEvent(new CustomEvent('packing', { detail: typed })); return typed; };
+  /** Puts what was typed where it is seen next: in the view of that address, or with what waits for one. */
+  const giveBack = (address, typed) => {
+    if (ending.signal.aborted) return;
+    const now = L.viewAt(layout.get(), address);
+    if (now) unpack(elementFor(now), typed); else keep(address, typed);
   };
+  const elementFor = view => {
+    const address = L.addressOf(view), key = view.id + ' ' + address;
+    if (shown.has(key)) return shown.get(key);
+    const element = renderView(address), kept = waiting.get(address) ?? [];
+    shown.set(key, element);
+    waiting.delete(address);
+    for (const typed of kept) unpack(element, typed);
+    element.addEventListener('sending', ({ detail: ended }) => {
+      sending.set(address, [...sending.get(address) ?? [], ended]);
+      ended.then(() => sending.set(address, sending.get(address).filter(one => one !== ended)));
+    });
+    element.addEventListener('returned', event => giveBack(address, event.detail));
+    return element;
+  };
+  const moving = new Set();   // the elements of views on their way to another window, which have what was typed with them
   const forget = current => {
-    const keep = new Set(current.columns.flatMap(c => c.stacks.flatMap(s => s.views.map(v => v.id + ' ' + L.addressOf(v)))));
-    for (const [key, element] of shown) if (!keep.has(key)) { shown.delete(key); element.dispatchEvent(new Event('gone')); }
+    const stays = new Set(current.columns.flatMap(c => c.stacks.flatMap(s => s.views.map(v => v.id + ' ' + L.addressOf(v)))));
+    for (const [key, element] of shown) if (!stays.has(key)) {
+      const address = key.slice(key.indexOf(' ') + 1), typed = moving.has(element) ? {} : pack(element);
+      shown.delete(key);
+      if (Object.keys(typed).length) keep(address, typed);
+      element.dispatchEvent(new Event('gone'));
+    }
   };
 
   function tab(stack, view) {
@@ -256,23 +285,35 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
   const packed = address => {
     const view = L.viewAt(layout.get(), address), carried = { address, title: describe(address).title };
     if (!view) return carried;
-    const typed = {};
-    elementFor(view).dispatchEvent(new CustomEvent('packing', { detail: typed }));
-    return { ...carried, trail: view.trail, at: view.at, typed };
+    return { ...carried, trail: view.trail, at: view.at, typed: pack(elementFor(view)) };
   };
   /** Gives a view to another window by `way`, and closes it here once it has a place there. What was not open here is only opened there. */
   const leaving = new Set();
   async function sendAway(address, way) {
     if (leaving.has(address)) return;
     leaving.add(address);
-    const view = L.viewAt(layout.get(), address), element = view && elementFor(view), carried = packed(address);
+    const view = L.viewAt(layout.get(), address), element = view && elementFor(view);
+    // The tab can be closed meanwhile, and the same opened again: that is another view, and stays with what is typed in it.
+    const still = () => { const now = L.viewAt(layout.get(), address); return now && elementFor(now) === element ? now : null; };
     if (element) element.inert = true;   // what was typed from here on would not go along
-    const got = await way(carried).catch(() => false);
-    leaving.delete(address);
-    if (element) element.inert = false;
-    if (!got) return sayRefused(`${carried.title} was not moved`, 'The other window did not take it in. It is still here as it was.');
-    const left = L.viewAt(layout.get(), address);
-    if (left) change(l => L.close(l, left.id));
+    const stays = () => { leaving.delete(address); if (element) element.inert = false; };
+    // A message on its way may yet come back unsent, and only here, so it is waited for.
+    const first = view && sending.get(address) || [];
+    if (first.length && !await Promise.race([Promise.all(first).then(() => true), new Promise(done => setTimeout(done, PATIENCE, false))])) {
+      stays(); windows.carryBack();
+      return sayRefused(`${describe(address).title} was not moved`, 'A message in it is still being sent. Move it once that is done.');
+    }
+    if (view && !still()) { stays(); return windows.carryBack(); }
+    // From here until the other window has answered, what was typed is on its way, whatever becomes of the view here.
+    const carried = packed(address);
+    moving.add(element);
+    const got = await way(carried).catch(() => false), left = view && still();
+    if (got && left) change(l => L.close(l, left.id));
+    moving.delete(element);
+    stays();
+    if (got) return;
+    if (view && !left) giveBack(address, carried.typed);
+    sayRefused(`${carried.title} was not moved`, 'The other window did not take it in. It is still here as it was.');
   }
   /** Takes in a view another window gave, at a point of this one where it can land there, else as a tab of the stack in use. True when it is held here. */
   function takeIn({ x, y, carried }) {
@@ -282,7 +323,7 @@ export function createWorkspace({ root, layout, describe, renderView, windows = 
       return view && carried.trail ? L.withTrail(opened, view.id, carried.trail, carried.at) : opened;
     });
     const view = L.viewAt(layout.get(), carried.address);
-    if (view && carried.typed) elementFor(view).dispatchEvent(new CustomEvent('unpacking', { detail: carried.typed }));
+    if (view && carried.typed) unpack(elementFor(view), carried.typed);
     return Boolean(view);
   }
   /** Takes in what another window gave as `landing`, unless that window has been told meanwhile that it stays there. */
