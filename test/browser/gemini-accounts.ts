@@ -98,7 +98,8 @@ try {
     assert.deepEqual({ plan: h.account('gem-agy').plan, usd: h.account('gem-agy').plan_usd_month }, { plan: 'custom', usd: 30 });
     await page.getByLabel('Google plan').selectOption('ai-ultra-5x');
     await page.getByRole('button', { name: 'Save' }).click();
-    await page.waitForFunction(() => /Google AI Ultra 5x · \$99\.99\/month/.test(document.querySelector('.detail')?.textContent ?? ''), null, { timeout: 10_000 });
+    // The page names every plan among the choices, so only Serve can tell that this one was saved.
+    for (const end = Date.now() + 10_000; h.account('gem-agy').plan !== 'ai-ultra-5x' && Date.now() < end;) await page.waitForTimeout(50);
     assert.equal(h.account('gem-agy').plan, 'ai-ultra-5x');
     agyText = await detail.innerText();
     assert.match(agyText, /Google AI Ultra 5x/);
