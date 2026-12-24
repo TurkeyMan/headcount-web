@@ -125,7 +125,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   }
 
   if (say) {
-    const said = el('div', { class: 'said', role: 'status' }, el('span', {}, say), el('button', { class: 'icon-button', 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => said.remove() }, icon('close')));
+    const said = el('div', { class: 'opening-notice', role: 'status' }, el('span', {}, say), el('button', { class: 'icon-button', 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => said.remove() }, icon('close')));
     frame.append(said);
     setTimeout(() => said.remove(), 15_000);
   }
