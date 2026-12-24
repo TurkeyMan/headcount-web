@@ -71,7 +71,8 @@ export function liveSettings(client, company, serve = null) {
               madeToken = { label: made.label, token };
             } } }] }] }];
   // Who may sign in and what they may open: for an administrator of the server only, which Serve checks on every request.
-  const readAdmin = async () => { admin = await ask('/api/serve/admin'); };
+  // Asked with a POST, as a browser says only then which page asks, and Serve wants to know for all that is the server's own.
+  const readAdmin = async () => { admin = await ask('/api/serve/admin', {}); };
   const server = !serve || client.watch.state().value?.server_admin === false ? [] : [
     { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can open is set under Company access.',
       load: readAdmin,
