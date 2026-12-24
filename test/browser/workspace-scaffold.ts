@@ -277,6 +277,7 @@ try {
   await page.keyboard.press('Control+k');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Find a setting');
   await page.getByLabel('Theme').selectOption('midnight');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'midnight');
   await shot('5-settings-dark');

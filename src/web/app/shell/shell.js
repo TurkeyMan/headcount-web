@@ -44,6 +44,9 @@ export function startShell(root, { company, memory, account = null, settings = [
   const main = el('main', { class: 'workspace', 'aria-label': 'Workspace' });
   const frame = el('div', { class: 'shell' + (windows?.secondary ? ' alone' : '') }, rail, navigator, main);
   fill(root, frame);
+  // A narrow window has room for one of the two: the list, or what is open. See styles/narrow.css.
+  const showList = yes => frame.classList.toggle('at-list', yes);
+  showList(!windows?.secondary && layout.get().columns.length === 0);
 
   // A company with no agents has nothing to open, so its workspace offers to add the first. The form is made once and kept.
   let first = null;
@@ -51,9 +54,10 @@ export function startShell(root, { company, memory, account = null, settings = [
   const meet = handle => { workspace.open('chat/@' + handle); main.querySelector('.stack.focused .composer textarea')?.focus(); };
   const empty = () => {
     if (!company.ready || !company.hiring?.offered || company.people.some(p => p.kind === 'agent')) return first = null;
+    if (!first) showList(false);
     return first ??= el('div', { class: 'workspace-first' }, hireForm(company, { first: true, then: meet }));
   };
-  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows });
+  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows, opened: () => showList(false) });
   // Changes of the settings that wait to be saved are kept through a reload. They are this window's: another may have its own.
   const unsaved = { read: () => memory.ofWindow?.read('settings') ?? null, write: changes => memory.ofWindow?.write('settings', changes) };
   const openSettings = (first, options) => showSettings(state, settings, first, { ...options, unsaved });
@@ -108,7 +112,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     fill(rail,
       el('div', { class: 'company-mark', title: company.company.name }, company.company.name[0]),
       MODES.map(one => el('button', { class: 'rail-button', 'aria-label': one.title, title: one.title, 'aria-pressed': String(one.id === mode),
-        onclick: () => state.set(now => ({ ...now, mode: one.id })) }, icon(one.icon),
+        onclick: () => { state.set(now => ({ ...now, mode: one.id })); showList(true); } }, icon(one.icon),
         one.id === 'attention' && company.attention.length ? el('span', { class: 'count' }, String(company.attention.length)) : null)),
       el('div', { class: 'spacer' }),
       account ? el('button', { class: 'rail-button', 'aria-label': 'Account', title: 'Account', onclick: event => {
@@ -127,7 +131,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   const tone = is => { if (!windows?.secondary) windows?.tone(is); };
   const dress = () => tone(setTheme(state.get().theme));
   state.subscribe((now, before) => { if (now.theme !== before.theme) dress(); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
-  layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); });
+  layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); if (now.columns.length === 0 && !windows?.secondary) showList(true); });
   // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
   const stopKeys = onKey(document, { 'Control+k': search, 'Control+,': () => openSettings() });
