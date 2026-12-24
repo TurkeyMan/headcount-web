@@ -47,6 +47,8 @@ try {
     if (path === '/api/auth/refresh') return on();
     return knows && request.headers().authorization ? on() : drop();
   });
+  let named: string | null = null;
+  await context.route(files.origin + '/app/server.json', route => named ? route.fulfill({ json: { address: named } }) : route.fulfill({ status: 404, body: 'Not found' }));
   const page = await context.newPage();
   page.on('pageerror', error => problems.push(String(error)));
   const form = page.getByRole('heading', { name: 'Sign in to Headcount' }), shell = page.locator('.shell'), button = page.getByRole('button', { name: 'Sign in', exact: true });
@@ -182,6 +184,29 @@ try {
   await signIn();
   await shell.waitFor();
   pass('one that leaves the connection open is not waited for without end');
+
+  // A page hosted apart from its server finds the address beside it, unless the person has named another.
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  named = PUBLIC;
+  await page.reload();
+  await form.waitFor();
+  await page.getByText(PUBLIC, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('headcount:serve')), null, 'the file goes on saying which');
+  await page.getByRole('button', { name: 'Use a different Serve' }).click();
+  await page.getByLabel('Serve address').fill(web!.url);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByText(new URL(web!.url).origin, { exact: true }).waitFor();
+  await page.reload();
+  await page.getByText(new URL(web!.url).origin, { exact: true }).waitFor();
+  // Whatever stands where the page is hosted may leave a question open as well.
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await context.route(files.origin + '/api/auth/status', () => {});
+  await page.reload();
+  await passes(page.getByText(PUBLIC, { exact: true }));
+  await context.route(files.origin + '/app/server.json', () => {});
+  await page.reload();
+  await passes(page.getByRole('heading', { name: 'Connect to Headcount' }));
+  pass('the address of the server is read from the file beside the page');
   assert.deepEqual(problems, []);
 } finally {
   await browser.close();
