@@ -51,6 +51,7 @@ try {
       if (path === 'update/check') said = { ...said, doing: 'Looking for a new version' };
       if (path === 'update/install') said = { ...said, doing: 'Fetching version 0.2.0' };
       if (path === 'update/upload') said = { ...said, doing: 'Unpacking the archive' };
+      if (path === 'update/automatic') { const { mode } = request.postDataJSON(); said = { ...said, automatic: mode, restart: mode === 'install' && said.staged ? { version: said.staged, at_latest: new Date(Date.now() + 3_600_000).toISOString() } : null }; }
       if (path === 'update/back') said = { ...said, staged: said.previous, previous: null };
     }
     return route.fulfill({ headers, json: said });
@@ -69,6 +70,7 @@ try {
   await page.getByLabel('Password').fill(login.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.locator('.company-mark').waitFor();
+  const gear = page.locator('.rail').getByRole('button', { name: 'Settings', exact: true }), dot = gear.locator('.news');
 
   // Opened, it looks for a new version by itself, once.
   await open();
@@ -78,6 +80,7 @@ try {
   await row('install').getByText('Version 0.2.0 is out').waitFor();
   await row('version').getByText('Version 0.1.0 is running').waitFor();
   assert.deepEqual(asked.map(one => one.path), ['update/check']);
+  assert.equal(await row('automatic').count(), 0, 'a server that does not know of it');
   assert.equal(await row('install').getByRole('link', { name: 'What is new' }).getAttribute('href'), 'https://github.example/release');
   await shot('u1-found');
   pass('the page says what runs and what there is');
@@ -192,16 +195,86 @@ try {
   refusal = null;
   pass('a refused restart is said, and can be asked for again');
 
+  // The server may do it by itself. Whoever runs it sees a new version without opening the page.
+  said = { ...idle, version: '0.3.0', checked_at: new Date().toISOString(), latest: { version: '0.4.0', newer: true }, automatic: 'tell', restart: null };
+  await page.reload();
+  await dot.waitFor();
+  assert.equal(await gear.getAttribute('title'), 'Settings. Version 0.4.0 of the server is out');
+  await open();
+  const listed = settings.locator('nav button[title="Version 0.4.0 of the server is out"]');
+  await listed.locator('.news').waitFor();
+  await shot('u5-news');
+  await listed.click();
+  await row('install').getByRole('button', { name: 'Install' }).click();
+  await row('doing').waitFor();
+  said = { ...said, doing: null, staged: '0.4.0' };
+  await settings.getByText('It runs once the server is restarted.').waitFor();
+  const mode = row('automatic').getByRole('combobox'), marked = (news: string | null) => page.waitForFunction(([news, title]) => document.querySelector('.rail-button[aria-label="Settings"]')!.getAttribute('title') === title
+    && [...document.querySelectorAll<HTMLElement>('.settings nav .row')].some(one => one.textContent === 'Updates' && one.title === news && Boolean(one.querySelector('.news')) === Boolean(news)), [news ?? '', ['Settings', ...(news ? [news] : [])].join('. ')], { timeout: 4000 });
+  await marked('Version 0.4.0 of the server is ready');
+  assert.equal(await mode.inputValue(), 'tell');
+  await mode.selectOption('install');
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await settings.getByText(/The server restarts into it by itself as soon as no agent is working, and .+ at the latest\./).waitFor();
+  assert.deepEqual(asked.at(-1), { path: 'update/automatic', type: 'application/json', body: { mode: 'install' } });
+  await shot('u6-planned');
+  await marked('The server will restart into version 0.4.0');
+  // A question stays while the page is read again.
+  await row('restart').getByRole('button', { name: 'Restart' }).click();
+  await row('restart').getByText('Restart now?').waitFor();
+  await page.waitForTimeout(5500);
+  assert.equal(await row('restart').getByText('Restart now?').isVisible(), true);
+  await row('restart').getByRole('button', { name: 'Not now' }).click();
+  await row('hold').getByRole('button', { name: 'Do not restart by itself' }).click();
+  await settings.getByText('It runs once the server is restarted.').waitFor();
+  assert.deepEqual(asked.at(-1)!.body, { mode: 'tell' });
+  assert.equal(await mode.inputValue(), 'tell');
+  await marked('Version 0.4.0 of the server is ready');
+  refusal = 'Only an administrator may change this.';
+  await mode.selectOption('off');
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await settings.getByText('Not saved: ' + refusal).waitFor();
+  refusal = null;
+  pass('the server updates by itself if asked to, says when, and can be held back; a new version is marked on the way there');
+
+  // It restarts when it had planned to, and nobody here asked. While it is away that is said, and nothing old can be pressed.
+  for (const works of [true, false]) {
+    const planned = said = { ...idle, version: '0.4.0', checked_at: new Date().toISOString(), staged: '0.5.0', automatic: 'install', restart: { version: '0.5.0', at_latest: new Date(Date.now() + 3_600_000).toISOString() } };
+    await page.reload();
+    await dot.waitFor();
+    await open();
+    await settings.locator('nav button', { hasText: 'Updates' }).click();
+    await row('hold').waitFor();
+    up = false;
+    await row('away').getByText('The server does not answer').waitFor({ timeout: 10_000 });
+    await row('away').getByText('It was to restart into version 0.5.0').waitFor();
+    await row('version').getByText('Version 0.4.0 was running').waitFor();
+    assert.equal(await settings.locator('.settings-section .act button').count(), 0);
+    await marked(null);
+    if (works) await shot('u7-away');
+    said = works ? { ...planned, version: '0.5.0', staged: null, restart: null, trying: true, previous: '0.4.0' } : { ...planned, staged: null, restart: null, rejected: '0.5.0' };
+    up = true;
+    if (works) {
+      await row('version').getByText('It is on trial').waitFor();
+      said = { ...said, trying: false };
+      await row('version').getByText('It has passed its trial and is kept').waitFor();
+    } else await row('rejected').getByText('Version 0.5.0 was given up').waitFor();
+    assert.equal(await row('away').count(), 0);
+    assert.equal(await row('file').getByRole('button').isEnabled(), true);
+  }
+  pass('while a planned restart is under way the server is said to be away, and what it runs is said once it is back');
+
   // One that is not run by its service has no such page, nor one that does not know the question.
   said = { version: '0.1.0', service: false };
   for (const _ of [1, 2]) {
+    const answered = page.waitForResponse(/\/api\/serve\/update$/);
     await page.reload();
     await page.locator('.company-mark').waitFor();
-    const answered = page.waitForResponse(/\/api\/serve\/update$/);
-    await open();
     await answered;
+    await open();
     await settings.locator('nav').getByRole('button', { name: 'Users', exact: true }).waitFor();
     assert.equal(await entry.isVisible(), false);
+    assert.equal(await dot.count(), 0);
     await settings.getByLabel('Find a setting').fill('version of the server');
     await settings.getByText('Nothing is called that.').waitFor();
     await page.unroute(/\/api\/serve\/(update|restart)/);

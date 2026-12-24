@@ -3,7 +3,8 @@
 // A company offers its settings as pages. The window draws any page from its description, so a company read from Serve
 // describes its own in the same shape:
 //   page     { id, scope: 'Personal' | 'Company' | 'Server', title, about, values(), save(values), sections, items }
-//            and for one the server may not have, offered(), and for one that changes by itself, again(): ms to the next load
+//            and for one the server may not have, offered(), and for one that changes by itself, again(): ms to the next load;
+//            news { every, look(), says() } for one with something to tell: says() is a line or null, read again by look() every so many ms
 //   section  { title, about, danger, fields }
 //   field    { key, label, help, kind, source, ... } where kind is one of
 //              text, secret, number (min, max, unit), toggle, choice (options), long (max)   one value, under `key`
@@ -25,16 +26,17 @@ const removeFrom = list => row => { list.splice(list.indexOf(row), 1); };
 const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // A server that takes its time: an update is put in place, tried after a restart, and kept.
-const server = { service: true, version: '0.1.0', trying: false, staged: null, previous: null, rejected: null, doing: null, error: null, checked_at: null, latest: null };
+const server = { service: true, version: '0.1.0', trying: false, staged: null, previous: null, rejected: null, doing: null, error: null, checked_at: null, latest: null, automatic: 'tell', restart: null };
 const later = (ms, change) => setTimeout(() => Object.assign(server, change()), ms);
 async function askServer(path, body) {
   const stage = (doing, version) => { server.doing = doing; later(2500, () => ({ doing: null, staged: version })); };
   if (path.endsWith('/check')) { server.doing = 'Looking for a new version'; later(1200, () => ({ doing: null, checked_at: new Date().toISOString(), latest: { version: '0.2.0', newer: server.version === '0.1.0', published_at: '2026-12-20T10:00:00Z', page: 'https://github.com/' } })); }
   if (path.endsWith('/install')) stage('Fetching version 0.2.0', '0.2.0');
   if (path.endsWith('/upload')) stage('Unpacking the archive', '0.3.0');
+  if (path.endsWith('/automatic')) Object.assign(server, { automatic: body.mode, restart: body.mode === 'install' && server.staged ? { version: server.staged, at_latest: new Date(Date.now() + 4 * 3_600_000).toISOString() } : null });
   if (path.endsWith('/back')) server.staged = server.previous;
   if (body?.dry_run === false) {
-    later(4000, () => ({ version: server.staged, previous: server.version, staged: null, trying: true, latest: null, checked_at: new Date().toISOString() }));
+    later(4000, () => ({ version: server.staged, previous: server.version, staged: null, restart: null, trying: true, latest: null, checked_at: new Date().toISOString() }));
     later(12_000, () => ({ trying: false }));
   }
   return path.endsWith('/restart') ? { interrupted: [1, 2, 3] } : { ...server };

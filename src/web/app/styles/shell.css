@@ -14,6 +14,8 @@
 .rail-button:hover { background: var(--rail-hover); color: var(--rail-ink-strong); }
 .rail-button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
 .rail-button .count { position: absolute; top: 2px; right: 3px; }
+.news { width: 7px; height: 7px; flex: none; margin-left: auto; background: var(--accent); }
+.rail-button .news { position: absolute; top: 7px; right: 9px; }
 .rail .spacer { flex: 1; }
 
 /* Navigator: what can be opened. */

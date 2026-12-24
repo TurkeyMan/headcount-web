@@ -71,8 +71,17 @@ export function startShell(root, { company, memory, account = null, settings = [
     { title: 'Settings', group: 'Go to', run: () => showSettings(state, settings) },
   ]);
 
+  // A page of the settings may have news, such as a new version of the server. It is looked for now and again, and marked
+  // on the way to that page.
+  const newsOf = () => windows?.secondary ? [] : settings.map(page => page.news?.says.get()).filter(Boolean);
+  const lookings = windows?.secondary ? [] : settings.filter(page => page.news).map(page => {
+    const { look, every, says } = page.news, looking = setInterval(look, every), stopHearing = says.subscribe(() => drawRail());
+    void look();
+    return () => { clearInterval(looking); stopHearing(); };
+  });
+
   function drawRail() {
-    const { mode } = state.get();
+    const { mode } = state.get(), news = newsOf();
     fill(rail,
       el('div', { class: 'company-mark', title: company.company.name }, company.company.name[0]),
       MODES.map(one => el('button', { class: 'rail-button', 'aria-label': one.title, title: one.title, 'aria-pressed': String(one.id === mode),
@@ -83,7 +92,7 @@ export function startShell(root, { company, memory, account = null, settings = [
         const at = event.currentTarget.getBoundingClientRect();
         showMenu(at.right + 4, at.top, account());
       } }, icon('team')) : null,
-      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: 'Settings', onclick: () => showSettings(state, settings) }, icon('settings')));
+      el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => showSettings(state, settings) }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
   }
   const list = createNavigator(navigator, { sample: company,
     isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => showSettings(state, settings, 'accounts'),
@@ -133,5 +142,5 @@ export function startShell(root, { company, memory, account = null, settings = [
   dress();
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
+  return { stop() { for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
 }
