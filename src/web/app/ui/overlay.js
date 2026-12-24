@@ -1,10 +1,17 @@
 // A window shown over the workspace. Closing it returns to the workspace exactly as it was. One overlay is open at a time.
 import { el, onKey } from './dom.js';
 
-let closeOpenOverlay = () => {};
+let closeOpenOverlay = () => {}, travelOpen = null;
 
-/** Shows `content` (an element with class "window") over everything. Gives a function that closes it. */
-export function showOverlay(content, { label }) {
+/** Goes back (-1) or forward (1) in what is shown over the workspace. False where nothing is. */
+export function travelOverlay(step) {
+  travelOpen?.(step);
+  return travelOpen !== null;
+}
+
+/** Shows `content` (an element with class "window") over everything. Gives a function that closes it.
+ * travel(step), where given, goes back or forward in it. */
+export function showOverlay(content, { label, travel = () => {} }) {
   closeOpenOverlay();
   const returnTo = document.activeElement;
   const overlay = el('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': label,
@@ -15,11 +22,11 @@ export function showOverlay(content, { label }) {
   const stopKeys = () => { stopInside(); stopOutside(); };
   function close() {
     if (!overlay.isConnected) return;
-    stopKeys(); overlay.remove(); closeOpenOverlay = () => {};
+    stopKeys(); overlay.remove(); closeOpenOverlay = () => {}; travelOpen = null;
     returnTo?.focus?.();
   }
   document.body.append(overlay);
-  closeOpenOverlay = close;
+  closeOpenOverlay = close; travelOpen = travel;
   (content.querySelector('[autofocus]') ?? content.querySelector('button, input'))?.focus();
   return close;
 }

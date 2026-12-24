@@ -56,6 +56,8 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map(), withheld = new Set();
+  const trail = [];   // the pages gone through, for going back and forward; `step` is where in it the reader is
+  let step = -1;
   let at = { page: null, item: null }, shown = null, saved = {}, draft = {};
 
   const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
@@ -215,11 +217,22 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     drawBar();
     follow();
   }
+  /** Goes back or forward to a page that was open before, past any thing that is no longer there. Refused as `open` is. */
+  function travel(by) {
+    for (let to = step + by; trail[to]; to += by) {
+      const { page, item } = trail[to], items = all.find(one => one.id === page).items;
+      if (item && !items.list().some(one => one.id === item)) continue;
+      if (dirty()) return void bar.classList.add('insist');
+      at = trail[step = to];
+      return void open(page, item);
+    }
+  }
   /** Goes to a page, or to one of its items. Refused while there are changes to save or discard. */
   let opening = 0;
   async function open(id, item = null, key = null) {
     if (shown && dirty() && (id !== at.page || item !== at.item)) { bar.classList.add('insist'); return false; }
     const page = all.find(one => one.id === id) ?? all[0], mine = ++opening;
+    if (page.id !== at.page || item !== at.item) { trail.splice(++step); trail.push({ page: page.id, item }); }
     at = { page: page.id, item };
     shown = item ? page.items.page(item) : page;
     saved = {}; draft = {};
@@ -270,6 +283,6 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
   }
   const close = showOverlay(el('div', { class: 'window settings' + (alone ? ' alone' : '') }, alone ? null : nav,
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
-      el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings' });
+      el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings', travel });
   open(...first.split('/'));
 }
