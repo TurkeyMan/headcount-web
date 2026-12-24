@@ -65,7 +65,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     if (['/api/auth/login', '/api/auth/setup', '/api/auth/logout', '/api/auth/refresh'].includes(pathname)) return json({ error: 'Not asked from here' }, 404);
     const headers = Object.fromEntries(ASKED.filter(name => request.headers.has(name)).map(name => [name, request.headers.get(name)]));
     const response = await session.fetch(pathname + search, { method: request.method, headers, signal: request.signal,
-      ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.text() }) });
+      ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.arrayBuffer() }) });
     const told = Object.fromEntries(TOLD.filter(name => response.headers.has(name)).map(name => [name, response.headers.get(name)]));
     if (ACTIVE.test(told['content-type'] ?? 'text/html')) told['content-type'] = 'text/plain; charset=utf-8';
     return new Response([204, 205, 304].includes(response.status) ? null : response.body, { status: response.status, statusText: response.statusText, headers: { ...told, ...INERT } });
