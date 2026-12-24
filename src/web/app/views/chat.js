@@ -71,7 +71,7 @@ const lastFace = new Map();
 export function chatView({ what, sample, life }) {
   // A person is looked up each time, since what they run on and what they are doing changes.
   // A chat of two is with a person as well, once the company has been read.
-  const personNow = () => { const person = what.person ?? sample.describe('chat/' + id).person; return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
+  const personNow = () => { const person = sample.describe('chat/' + id).person ?? what.person; return person ? sample.people.find(p => p.handle === person.handle) ?? person : null; };
   const handleNow = () => personNow().handle;
   // Whether this is an agent is asked each time too: a view restored before the company has been read does not know yet.
   const isAgent = () => personNow()?.kind === 'agent', id = what.chat ? what.chat.id : '@' + what.person.handle;

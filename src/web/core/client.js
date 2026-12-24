@@ -37,7 +37,8 @@ export async function createCompanyClient({ session, company = null, storage, ne
      * Use `custom` for anything not listed, with a name that tells its arguments apart.
      */
     watch: {
-      state: () => watching('state', signal => api.state(signal), 3000),
+      /** Without those who have retired, who are most of a company that has run for long. */
+      state: () => watching('state', signal => api.state(signal, { retired: false }), 3000),
       decisions: () => watching('decisions', signal => api.attention.decisions(signal), 2500),
       inbox: ({ collaborationsOnly = false } = {}) => watching('inbox:' + collaborationsOnly, signal => api.attention.inbox({ collaborationsOnly }, signal), 2500),
       conversations: filter => watching('conversations:' + JSON.stringify(filter ?? {}), signal => api.conversations.page(filter, signal), 5000),

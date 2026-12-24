@@ -37,6 +37,8 @@ const sends = async (act: () => unknown, ...expected: Call) => {
 };
 const where = { recovery: '#/tickets/T-1', draft: 'conv:C-1' };
 await sends(() => api.state(signal), 'read', 'state', undefined, signal);
+await sends(() => api.state(signal, { retired: false }), 'read', 'state?retired=0', undefined, signal);
+await sends(() => api.staff.retired(signal), 'read', 'retired', undefined, signal);
 await sends(() => api.refLabels(['T-1', 'kb:a b']), 'read', 'ref-labels?refs=T-1%2Ckb%3Aa+b');
 await sends(() => api.staff.get('sam b'), 'read', 'staff/sam%20b');
 await sends(() => api.staff.activity('sam', { before: 'c1' }), 'read', 'staff/sam/activity?before=c1');

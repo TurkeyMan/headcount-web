@@ -51,13 +51,18 @@ function folderPath(owner, id) {
 /** The named API over a transport (see createTransport). */
 export function createApi({ read, ask, query, change, run }) {
   return {
-    /** The shared picture of the company: who is here, what they are doing, what waits on the person. */
-    state: signal => read('state', signal),
+    /**
+     * The shared picture of the company: who is here, what they are doing, what waits on the person. With { retired: false }
+     * those who have retired are only counted, in `retired`; an older server sends them all the same.
+     */
+    state: (signal, { retired = true } = {}) => retired ? read('state', signal) : read('state?retired=0', signal),
     /** Display labels for references such as T-1 or kb:slug; at most 256 at a time. */
     refLabels: (refs, signal) => read(withQuery('ref-labels', { refs: refs.join(',') }), signal),
     settings: signal => read('settings', signal),
 
     staff: {
+      /** Those who have retired, as `state` gives them. An older server has no such list, and sends them with the state. */
+      retired: signal => read('retired', signal),
       get: (handle, signal) => read('staff/' + enc(handle), signal),
       progress: (handle, signal) => read(`staff/${enc(handle)}/progress`, signal),
       /** Recent activity, newest first; `before` is the `older` cursor of the page before. */
