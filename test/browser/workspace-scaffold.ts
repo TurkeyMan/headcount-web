@@ -328,6 +328,13 @@ try {
   assert.equal(await settings.locator('.save-bar').isVisible(), false);
   assert.equal(await level(2).getByLabel('Text').inputValue(), 'Changed for the role.');
   await shot('8b-settings-guidance');
+  // A long text has room: its box grows as it is written, and no further than leaves the page around it in sight.
+  const wordy = page.locator('.settings textarea').first(), boxed = async () => (await wordy.boundingBox())!.height, short = await boxed(), text = await wordy.inputValue();
+  await wordy.fill(text + '\nOne more line'.repeat(8));
+  assert.ok(await boxed() > short + 100, `${short} then ${await boxed()}`);
+  await wordy.fill(text + '\nOne more line'.repeat(200));
+  assert.ok(await boxed() <= page.viewportSize()!.height * 0.65 + 1);
+  await wordy.fill(text);
   // A thing added to a list is opened to be filled in; a name already taken is refused in place.
   await nav('Projects').click();
   await settings.getByRole('button', { name: 'New project' }).click();
