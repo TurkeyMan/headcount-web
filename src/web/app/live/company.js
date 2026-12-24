@@ -6,6 +6,7 @@ import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
 import { fullnessOf } from './fullness.js';
+import { stoppedOf } from './stopped.js';
 import { burnScope, costOf, spendOf } from './spend.js';
 
 const bare = handle => handle ? handle.replace(/^@/, '') : null;
@@ -80,7 +81,7 @@ export function createLiveCompany({ client, name, files = null }) {
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
   let sessionWatches = 0;
-  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '', full = null, allRoles = [], unread = null;
+  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '', full = null, allRoles = [], unread = null, stopped = null;
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -124,7 +125,7 @@ export function createLiveCompany({ client, name, files = null }) {
   const readRetired = async ({ again = false } = {}) => { away.wanted = true; if (again && !away.reading && away.asOf !== asOf) away.tried = null; await lookForRetired(); };
 
   function readState(s) {
-    me = s.me; unread = s.unread ?? null;
+    me = s.me; unread = s.unread ?? null; stopped = s.stopped ?? null;
     allRoles = s.org.map(role => ({ id: role.slug, title: role.title }));
     // A server that runs no agents, or an older one, does not say how many it can run at a time.
     full = s.places?.taken >= s.places?.of ? `${s.places.taken} of ${s.places.of} agents working` : null;
@@ -332,6 +333,8 @@ export function createLiveCompany({ client, name, files = null }) {
     get pools() { return pools; }, get roles() { return allRoles; },
     /** How many notices the reader has not read, older ones than those listed too, or null where the server does not say. It counts no further than MOST_UNREAD. */
     get unreadNotices() { return unread; }, NOTICES, MOST_UNREAD,
+    /** How many tickets are blocked and agents silent, or null where the server does not say. */
+    get stoppedWork() { return stopped; },
     get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
@@ -561,6 +564,8 @@ export function createLiveCompany({ client, name, files = null }) {
       fullness: account => shaped(client.watch.custom('fullness:' + account, signal => client.api.accounts.history(account, signal), 60000), fullnessOf),
       /** The same of the accounts that were deleted, all of them at once. */
       goneAccounts: () => shaped(client.watch.custom('fullness of those gone', signal => client.api.accounts.usageHistory(signal), 60000), all => all.map(fullnessOf)),
+      /** Where work is stopped and why agents stopped; see stopped.js for what it gives. */
+      stopped: () => shaped(client.watch.custom('stopped', signal => client.api.host.stoppages(signal), 15000), stoppedOf),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       /** The turn an agent is in, or null: { key, of, session, turns, stopping }. The key is that turn's alone. */
       turn: handle => shaped(client.watch.staff(handle), person => {
@@ -692,6 +697,7 @@ export function createLiveCompany({ client, name, files = null }) {
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'cost') { const name = id === 'all' ? null : id[0] === '@' ? personOf(id.slice(1))?.name ?? id : id.replace(/^P:/, ''); return { kind: 'cost', icon: 'cost', title: name ? 'Cost of ' + name : 'Cost', of: id }; }
       if (kind === 'limits') return { kind: 'limits', icon: 'gauge', title: 'Limits over time' };
+      if (kind === 'stopped') return { kind: 'stopped', icon: 'rest', title: 'Stopped work' };
       if (kind === 'notices') return { kind: 'notices', icon: 'attention', title: 'Notices' };
       if (kind === 'decision') { const decision = seenDecisions.get(id) ?? { id, question: id }; return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
