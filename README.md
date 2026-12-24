@@ -4,7 +4,7 @@ Headcount Web Client is the browser interface for [Headcount Serve](https://gith
 
 ## Hosting
 
-**Serve hosts the client.** Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL in your browser. This serves the current interface.
+**Serve hosts the client.** Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL with `/app/` after it in your browser. The Serve URL alone still opens the older interface.
 
 **Any file server hosts the client.** Serve `src/web` with any static file server and open `/app/`, for example:
 
@@ -12,15 +12,15 @@ Headcount Web Client is the browser interface for [Headcount Serve](https://gith
 python -m http.server 8080 --bind 127.0.0.1 --directory src/web
 ```
 
-Then open `http://127.0.0.1:8080/app/` and enter the Serve's address. The Serve must list the page's exact origin in `HARNESS_ALLOWED_ORIGINS` (here `http://127.0.0.1:8080`). `app/` is the start of the next interface: today it connects, signs in, chooses a company and shows the team live, using only the core.
+Then open `http://127.0.0.1:8080/app/` and enter the Serve's address. The Serve must list the page's exact origin in `HARNESS_ALLOWED_ORIGINS` (here `http://127.0.0.1:8080`).
 
 ## Layout
 
 The client has two halves under `src/web`.
 
 - `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, drafts, local memory, formatting, routes, the words for member states, and the models behind views such as ticket filters, knowledge search, references and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
-- `app/` is the entry of the client when it is hosted on its own. It loads the core by relative path.
-- Everything else under `src/web` is the current user interface, hosted by Serve. It imports the core; the core never imports it.
+- `app/` is the user interface, the same whether Serve or another file server hosts it. It loads the core by relative path; the core never imports it.
+- Everything else under `src/web` is the older interface, which only works when Serve hosts it. It is kept until the new one has taken its place.
 
 ## Using the core from a user interface
 
@@ -53,7 +53,7 @@ const stop = client.watch.state().subscribe(state => draw(state.value, state.err
 
 ## The new interface
 
-The interface that replaces the current page is growing under `src/web/app`. It has two entries, and any file server can host the folder, for example `python -m http.server` in `src/web`:
+The interface under `src/web/app` has two entries, and any file server can host the folder, for example `python -m http.server` in `src/web`:
 
 - `app/` connects to a Serve, signs in and opens the workspace on a company read from it. A Serve only answers pages from origins it allows; see its `HARNESS_ALLOWED_ORIGINS`. To spare each person the address, put a `server.json` beside the page: `{ "address": "https://serve.example" }`.
 - `app/sample.html` opens the same workspace on a made-up company, with no server, to judge how it looks and feels.
