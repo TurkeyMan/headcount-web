@@ -74,7 +74,7 @@ export function createLiveCompany({ client, name }) {
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
   let sessionWatches = 0;
-  let people = [], retired = [], pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
+  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -94,6 +94,27 @@ export function createLiveCompany({ client, name }) {
     if (p.rest && p.state !== 'working') return restLine(p.rest);
     return p.now || (p.kind === 'agent' ? STATE_LABEL[p.state] ?? p.state : null);
   }
+
+  // Those who have retired are not among what is read all the time. They are read once someone looks for them, and again
+  // when anyone has come or gone since. An older server sends them with the rest, and is asked for nothing more.
+  const away = { rows: [], asOf: null, tried: null, wanted: false, reading: null }, ending = new AbortController();
+  let apart = false, asOf = null;   // whether they are missing from the state, and what the company was when it was read
+  const lookForRetired = () => {
+    // Each version of the team is asked about once, whether or not that went well: what fails is drawn, and drawing asks again.
+    if (!away.wanted || !apart || away.tried === asOf) return away.reading;
+    return away.reading ??= (async now => {
+      away.tried = now;
+      let failed = null;
+      try { away.rows = await client.api.staff.retired(ending.signal); away.asOf = now; } catch (error) { failed = error; }
+      away.reading = null;
+      if (ending.signal.aborted) return;
+      // One that failed is tried again when anyone comes or goes, also while it was under way, or on asking.
+      if (failed) { trouble.set('retired', `Not up to date (retired): ${failed.message}`); lookForRetired(); } else { trouble.delete('retired'); readState(state.value); countUnread(); }
+      draw();
+    })(asOf);
+  };
+  /** Asks for those who have retired, from now on. Resolves once they have been read, where that is still to be done. again: also when that failed before. */
+  const readRetired = async ({ again = false } = {}) => { away.wanted = true; if (again && !away.reading && away.asOf !== asOf) away.tried = null; await lookForRetired(); };
 
   function readState(s) {
     me = s.me;
@@ -120,7 +141,14 @@ export function createLiveCompany({ client, name }) {
     };
     people = active.map(shapeOf);
     // Those who have retired stand apart from the team, the latest first.
-    retired = s.staff.filter(p => p.status === 'retired').sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? '') || b.handle.localeCompare(a.handle))
+    const along = s.staff.filter(p => p.status === 'retired');
+    retiredCount = s.retired ?? along.length;
+    apart = retiredCount > 0 && !along.length;
+    asOf = [retiredCount, ...active.map(p => p.handle)].join(' ');
+    lookForRetired();
+    // Serve counts what it keeps of a deleted agent too, so once the retired have been read they are counted here.
+    if (apart && away.asOf === asOf) retiredCount = away.rows.length;
+    retired = (apart ? away.rows.filter(p => !active.some(one => one.handle === p.handle)) : along).sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? '') || b.handle.localeCompare(a.handle))
       .map(p => ({ ...shapeOf(p), state: 'retired', reportsTo: null, warmth: null, tickets: [],
         doing: [p.admin_retired ? 'Retired by a person' : 'Finished', p.finished_at ? ago(p.finished_at) : null].filter(Boolean).join(' ') }));
     decisions = s.decisions.map(d => ({ id: d.id, kind: d.kind === 'assistance' ? 'help' : 'decision', from: bare(d.from), ticket: d.ticket, chat: d.side_chat, question: d.question, choices: d.options,
@@ -155,7 +183,7 @@ export function createLiveCompany({ client, name }) {
   // A session that was not started from a ticket is on none, so without the second its holder would seem idle.
   const UNDER_WAY = ['in progress', 'review', 'blocked'];
   const hands = () => { for (const p of people) p.tickets = [...new Set([...p.bound, ...tickets.filter(t => t.assignee === p.handle && UNDER_WAY.includes(t.status)).map(t => t.id)])]; };
-  const draw = () => { hands(); const now = JSON.stringify([people, retired, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { hands(); const now = JSON.stringify([people, retired, retiredCount, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. A chat met for the first time starts as read, and one that is open is being read.
   const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
@@ -176,7 +204,12 @@ export function createLiveCompany({ client, name }) {
     reading('articles', articlePage, page => { articles = page.articles.map(row => ({ slug: row.ref.replace(/^kb:/, ''), title: row.title, tags: row.tags, updated: ago(row.updated_at) })); }),
   ];
 
-  const personOf = handle => people.find(p => p.handle === handle) ?? retired.find(p => p.handle === handle);
+  /** Who a handle is. One that is not on the team may have retired, so those are looked through too, and drawn once read. */
+  const personOf = handle => {
+    const known = people.find(p => p.handle === handle) ?? retired.find(p => p.handle === handle);
+    if (!known && handle && !handle.includes(':')) readRetired();
+    return known;
+  };
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
   const pullOf = id => pulls.get(id) ?? null;
 
@@ -214,7 +247,12 @@ export function createLiveCompany({ client, name }) {
 
   const company = {
     company: { get name() { return name; }, me: { get handle() { return me; } } },
-    get people() { return people; }, get retired() { return retired; }, get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
+    get people() { return people; }, get retired() { return retired; }, get retiredCount() { return retiredCount; }, readRetired,
+    /** Whether those who have retired could not be read. */
+    get retiredFailed() { return trouble.has('retired'); },
+    /** The handle of the person with a number, retired or not, or null where neither the state nor the retired read so far has them. */
+    handleOf: number => (state.value?.staff.find(one => one.id === number) ?? away.rows.find(one => one.id === number))?.handle ?? null,
+    get pools() { return pools; }, get attention() { return attention; }, get accounts() { return accounts; }, get tickets() { return tickets; },
     get chats() { return chats; }, get decisions() { return decisions; }, get pulls() { return [...pulls.values()]; },
     get articles() { return articles; },
     /** Whether all that can wait on the reader has been read: until then, nothing waiting only means nothing known. */
@@ -250,7 +288,9 @@ export function createLiveCompany({ client, name }) {
     /** Deletes an agent and their records, retiring them first; gives { left } naming what could not be removed or found. */
     async remove(handle) {
       const done = await client.api.staff.delete(handle);
+      away.rows = away.rows.filter(p => p.handle !== handle);   // the count of the retired does not always tell of it
       await client.watch.state().refresh?.();
+      readState(state.value); draw();
       return { left: [...(done?.files_failed ?? []), ...(done?.native_unresolved ?? [])] };
     },
 
@@ -448,6 +488,7 @@ export function createLiveCompany({ client, name }) {
     ],
   };
   return { company, stop: () => {
+    ending.abort();
     for (const stop of stops.splice(0)) stop();
     for (const url of pictureUrls.values()) url.then(made => URL.revokeObjectURL(made), () => {});
     pictureUrls.clear();

@@ -84,10 +84,10 @@ export function liveSettings(client, company, serve = null) {
           { key: 'password', label: 'Password, 12 or more', kind: 'secret' }],
           run: made => ask('/api/serve/admin/users', { username: made.username, display_name: made.display_name, password: made.password, ...(made.email ? { email: made.email } : {}) }) } }] }] },
     { id: 'grants', scope: 'Server', title: 'Company access', about: 'Which companies a user may open, and which person of the company they are in it.',
-      load: readAdmin,
+      load: () => Promise.all([readAdmin(), company.readRetired()]),   // one who has retired can still have access
       sections: () => [{ fields: [{ key: 'grants', label: 'Access', kind: 'table', columns: [['user', 'User'], ['company', 'Company'], ['as', 'As']],
         rows: () => admin.grants.map(grant => ({ user_id: grant.user_id, company_id: grant.company_id, user: userName(grant.user_id), company: companyName(grant.company_id),
-          as: grant.company_id === serve.company ? '@' + (client.watch.state().value?.staff.find(one => one.id === grant.staff_id)?.handle ?? 'person ' + grant.staff_id) : 'person ' + grant.staff_id })),
+          as: grant.company_id === serve.company ? '@' + (company.handleOf(grant.staff_id) ?? 'person ' + grant.staff_id) : 'person ' + grant.staff_id })),
         actions: [{ label: 'Remove', danger: true, confirm: 'Remove this access? The user can no longer open the company.', run: row => ask('/api/serve/admin/grants/revoke', { user_id: row.user_id, company_id: row.company_id }) }],
         add: { label: 'Give access', fields: [
           { key: 'user', label: 'User', kind: 'choice', options: admin.users.filter(user => !user.disabled_at).map(user => ({ value: String(user.id), label: user.username })) },

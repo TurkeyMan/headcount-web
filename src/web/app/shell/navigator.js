@@ -3,7 +3,7 @@
 import { PLAIN, el, fill, keepTyping } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
-import { avatar, inHand, meter, modelBadge, stateTone } from '../ui/parts.js';
+import { avatar, inHand, meter, modelBadge, skeleton, stateTone } from '../ui/parts.js';
 
 export const MODES = [
   { id: 'attention', title: 'Attention', icon: 'attention' },
@@ -107,6 +107,9 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       sample.attention.map(item => row({ address: item.address, title: item.title, detail: item.detail, lead: el('span', { class: 'kind ' + item.kind }, icon(KIND_ICON[item.kind])) })),
     ],
     team: () => {
+      // The retired may be read only once they are asked for; how many there are is always known.
+      const gone = sample.retiredCount ?? sample.retired?.length;
+      if (view.retired) sample.readRetired?.();
       const everyone = everyoneUnder(sample.company.me.handle), keeps = TEAM_FILTERS.find(one => one.id === view.team).keeps;
       const branch = (p, depth) => { const reports = everyoneUnder(p.handle).length; return [personRow(p, depth, reports), ...(view.folded.has(p.handle) ? [] : tree(p.handle, depth + 1))]; };
       // Under one person, those who share a role stand together under its name, in the order of the roles.
@@ -133,11 +136,11 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
         // Narrowed, the team is a plain list; whole, it is drawn as who reports to whom.
         view.team === 'all' ? tree(sample.company.me.handle, 0) : everyone.filter(keeps).map(p => personRow(p, 0, 0)),
         // Those who have retired are kept out of the way under a heading of their own, shut until asked for.
-        view.team === 'all' && sample.retired?.length ? [
-          el('button', { class: 'row role-row retired-row', 'aria-expanded': String(view.retired), onclick: () => { view.retired = !view.retired; drawNow(); } },
-            el('span', { class: 'fold-toggle' }, icon(view.retired ? 'down' : 'forward')), el('span', { class: 'title truncate' }, 'Retired'), el('span', { class: 'count' }, String(sample.retired.length))),
+        view.team === 'all' && gone ? [
+          el('button', { class: 'row role-row retired-row', 'aria-expanded': String(view.retired), onclick: () => { view.retired = !view.retired; if (view.retired) sample.readRetired?.({ again: true }); drawNow(); } },
+            el('span', { class: 'fold-toggle' }, icon(view.retired ? 'down' : 'forward')), el('span', { class: 'title truncate' }, 'Retired'), el('span', { class: 'count' }, String(gone))),
           // A company that has run for long has retired hundreds: the latest are shown, the rest on asking.
-          view.retired ? [sample.retired.slice(0, view.retiredAll ? Infinity : SHOWN_RETIRED).map(p => personRow(p, 1, 0)),
+          view.retired ? [sample.retiredFailed ? el('p', { class: 'quiet retired-note' }, 'These could not be read. Close and open this to try again.') : !sample.retired.length ? skeleton(70, 55) : null, sample.retired.slice(0, view.retiredAll ? Infinity : SHOWN_RETIRED).map(p => personRow(p, 1, 0)),
             !view.retiredAll && sample.retired.length > SHOWN_RETIRED ? el('button', { class: 'row more-rows', onclick: () => { view.retiredAll = true; drawNow(); } }, `Show all ${sample.retired.length}`) : null] : null] : null];
     },
     chats: () => [

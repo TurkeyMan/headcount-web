@@ -24,6 +24,7 @@
 
 .section-title { display: flex; align-items: center; gap: 6px; height: 22px; margin-top: 4px; padding: 0 8px; color: var(--ink-3); font-size: var(--text-tiny); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .section-title .count { margin-left: auto; }
+.retired-note { margin: 4px 8px 4px 28px; font-size: var(--text-small); }
 
 /* One row for one thing. The same shape everywhere in the navigator. */
 .row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--row); padding: 2px 8px; text-align: left; cursor: pointer; user-select: none; }
