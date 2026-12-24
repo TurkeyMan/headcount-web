@@ -55,7 +55,7 @@ const stop = client.watch.state().subscribe(state => draw(state.value, state.err
 
 The interface that replaces the current page is growing under `src/web/app`. It has two entries, and any file server can host the folder, for example `python -m http.server` in `src/web`:
 
-- `app/` connects to a Serve, signs in and opens the workspace on a company read from it. A Serve only answers pages from origins it allows; see its `HARNESS_ALLOWED_ORIGINS`.
+- `app/` connects to a Serve, signs in and opens the workspace on a company read from it. A Serve only answers pages from origins it allows; see its `HARNESS_ALLOWED_ORIGINS`. To spare each person the address, put a `server.json` beside the page: `{ "address": "https://serve.example" }`.
 - `app/sample.html` opens the same workspace on a made-up company, with no server, to judge how it looks and feels.
 
 Both draw from a company of one shape: `app/sample/company.js` describes it, and `app/live/company.js` makes it from what Serve gives. A view follows what it shows through that company's `watch`, so it stays current.

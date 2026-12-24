@@ -276,16 +276,17 @@ function styles(workspace) {
   if (!workspace) document.documentElement.removeAttribute('data-theme');
 }
 
-// When Serve itself hosts this page, use it without asking. Anywhere else, ask for the Serve's address once.
+// When Serve itself hosts this page, use it without asking. Where the page is hosted apart, server.json beside it may name the
+// server, as { "address": "https://serve.example" }. Otherwise ask for the Serve's address once.
 // In the desktop app the page's address already says which server it is for, and the app's first page is for none.
 const stored = desktop ? null : remembered.get(SERVE_KEY);
 if (desktop) { if (server.address) connect(''); else askForServe(); }
 else if (stored) connect(stored);
 else {
-  let hostedByServe = false;
-  try {
-    const response = await browser.fetch('/api/auth/status');
-    hostedByServe = response.ok && typeof (await response.json()).bootstrapped === 'boolean';
-  } catch {}
-  if (hostedByServe) connect(''); else askForServe();
+  // null when there is no such answer, also when none comes in time.
+  const read = path => within(8_000, async signal => { const response = await browser.fetch(path, { signal }); return response.ok ? await response.json() : null; }).catch(() => null);
+  const hostedByServe = typeof (await read('/api/auth/status'))?.bootstrapped === 'boolean';
+  let named = null;
+  if (!hostedByServe) try { named = new URL((await read('server.json'))?.address).origin; } catch {}
+  if (hostedByServe) connect(''); else if (named) connect(named); else askForServe();
 }
