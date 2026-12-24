@@ -17,6 +17,36 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile folder', api_key_env: 'a key in an environment variable' };
 
 /**
+ * What agents may reach is set for a role, and for one agent over it. How far each kind of agent is held to it differs,
+ * and is said: all of it for a role, and for an agent what counts for the kind it is.
+ */
+const REACH = {
+  shell: { label: 'Shell access', what: 'What commands may touch on the server\'s computer.', codex: 'Confined, a Codex agent writes only in its own folders; with full access it can do all that the server\'s own account can.',
+    gemini: 'A Gemini agent runs commands only where full access is chosen for it or its role.', claude: 'A Claude agent is not held back by this.' },
+  network: { label: 'Internet access', what: '', codex: 'With this off, a Codex agent is cut off, but only while its shell access is confined.',
+    gemini: 'A Gemini agent is not held back by this.', claude: 'With this off, a Claude agent loses its web tools, but its commands still reach the internet.' },
+};
+const SHELLS = [{ value: 'confined', label: 'Confined' }, { value: 'full', label: 'Full access' }], shellSays = value => value === 'full' ? 'full access' : 'confined';
+const isOff = network => network === 0 || network === false;
+const reachField = (key, runtime, rest) => {
+  const { label, what, codex, gemini, claude } = REACH[key];
+  return { key, label, help: [what, ...({ codex: [codex], gemini: [gemini], claude: [claude] }[runtime] ?? [codex, claude, gemini])].filter(Boolean).join(' '), ...rest };
+};
+/** A choice, or where this person may not make it what it stands at. */
+const chosenBy = (may, options, value) => may ? { kind: 'choice', options } : { kind: 'info', value: options.find(one => one.value === value)?.label ?? '', source: 'Changed by a person who manages' };
+const roleReach = role => ({ title: 'What its holders may reach', about: 'A change holds from their next turn on.', fields: [
+  reachField('shell', null, chosenBy(role.codex_sandbox_editable, [{ value: '', label: 'As the server is set: ' + shellSays(role.codex_sandbox_default) }, ...SHELLS], role.codex_sandbox ?? '')),
+  reachField('network', null, role.network_applies === false ? { kind: 'info', value: isOff(role.network) ? 'Off' : 'On', source: 'This server cannot hold agents to it' } : { kind: 'toggle' })] });
+const ownNetwork = person => person.network_own == null ? '' : isOff(person.network_own) ? 'off' : 'on';
+/** Where an agent's next turn gets other than what is set, why. */
+const networkInstead = ({ network_own: own, network_default: ofRole, network_effective: given }) => given === undefined || isOff(given) === isOff(own ?? ofRole) ? {}
+  : { source: isOff(given) ? 'Off all the same: whoever runs the server turned it off for everyone' : 'On all the same: with full shell access it cannot be held back' };
+/** An agent's own, over its role's. A server that keeps them for roles alone tells nothing of them, and they are left out. */
+const agentReach = person => person.kind !== 'agent' || person.codex_sandbox_editable === undefined ? [] : [{ title: 'What it may reach', about: 'Follows its role until something else is chosen here. A change holds from its next turn on.', fields: [
+  reachField('shell', person.runtime?.provider, chosenBy(person.codex_sandbox_editable, [{ value: '', label: 'As its role: ' + shellSays(person.codex_sandbox_default) }, ...SHELLS], person.codex_sandbox ?? '')),
+  reachField('network', person.runtime?.provider, { ...chosenBy(person.codex_sandbox_editable, [{ value: '', label: 'As its role: ' + (isOff(person.network_default) ? 'off' : 'on') }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], ownNetwork(person)), ...networkInstead(person) })] }];
+
+/**
  * client: the company client from the core. company: the company as the frame draws it, for who is in it.
  * serve: { fetch, company }: requests to Serve itself as the person signed in, for what belongs to them and to the server
  * and not to one company, and the id of the company that is open.
@@ -147,10 +177,11 @@ export function liveSettings(client, company, serve = null) {
           // What a holder may run on is a choice of one model on one account, so the two are chosen together.
           async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts)]); },
           values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), cross_company_send: Boolean(role.cross_company_send), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
+            shell: role.codex_sandbox ?? '', network: !isOff(role.network),
             runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off' }; },
           save(values) {
-            const before = this.values(), { runs_on, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
-            return api.roles.define({ slug, ...rest, ...(runs_on ? { worker_model_pairs: runs_on.map(one => ({ account_id: Number(one.pair.split('|')[0]), model: one.pair.slice(one.pair.indexOf('|') + 1), ...(one.effort ? { effort: one.effort } : {}) })) } : {}) });
+            const before = this.values(), { runs_on, shell, network, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
+            return api.roles.define({ slug, ...rest, ...(shell === undefined ? {} : { codex_sandbox: shell || null }), ...(network === undefined ? {} : { network: network ? null : false }), ...(runs_on ? { worker_model_pairs: runs_on.map(one => ({ account_id: Number(one.pair.split('|')[0]), model: one.pair.slice(one.pair.indexOf('|') + 1), ...(one.effort ? { effort: one.effort } : {}) })) } : {}) });
           },
           sections: () => { const role = roleOf(slug); return [
             { fields: [
@@ -169,23 +200,30 @@ export function liveSettings(client, company, serve = null) {
                 { key: 'pair', label: 'Model, and the account it runs on', options: pairChoices(role) },
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
-                { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] }]; } }) } },
+                { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] },
+            roleReach(role)]; } }) } },
     // A person's own settings are opened from where the person stands in the lists, so the page is not among the others.
     { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
           // The folders are Serve's to show: it keeps them from anyone but a person who manages, and only an agent has any.
           async load() { [person[handle], folders[handle]] = await Promise.all([api.staff.get(handle), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null]); },
-          values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '',
+          values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '', shell: person[handle].codex_sandbox ?? '', network: ownNetwork(person[handle]),
             ...(folders[handle] ? { folders: folders[handle].configured.map(path => ({ path })) } : {}) }),
           async save(values) {
-            const before = this.values(), { expertise, folders: chosen, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
-            // The two are saved apart, so either can be refused alone: what was saved is known from then on, and only the other is left to save.
+            const before = this.values(), { expertise, folders: chosen, shell, network, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
+            // These are saved apart, so each can be refused alone: what was saved is known from then on, and only the rest is left to save.
             const parts = [
               expertise === undefined && !Object.keys(rest).length ? null : { about: 'What is said of them', keys: ['name', 'persona', 'expertise'], async save() {
                 const change = { ...rest, ...(expertise !== undefined ? { expertise: words(expertise) } : {}) };
                 await api.staff.update({ handle, ...change });
                 person[handle] = { ...person[handle], ...change };
+              } },
+              shell === undefined && network === undefined ? null : { about: 'What it may reach', keys: ['shell', 'network'], async save() {
+                const change = { ...(shell === undefined ? {} : { codex_sandbox: shell || null }), ...(network === undefined ? {} : { network: network === '' ? null : network === 'on' }) };
+                await api.staff.update({ handle, ...change });
+                // What applies now is the server's to say.
+                person[handle] = await api.staff.get(handle).catch(() => ({ ...person[handle], codex_sandbox: (shell ?? person[handle].codex_sandbox) || null, network_own: 'network' in change ? change.network : person[handle].network_own, network_effective: undefined }));
               } },
               !chosen ? null : { about: 'The list of folders', keys: ['folders'], async save() {
                 folders[handle] = await api.folders.set('staff', handle, chosen.map(one => one.path.trim()).filter(Boolean), folders[handle].version);
@@ -193,13 +231,14 @@ export function liveSettings(client, company, serve = null) {
             for (const part of parts) try { await part.save(); } catch (error) { refused.push({ ...part, error }); }
             if (refused.length === 0) return;
             if (refused.length === parts.length) throw new Error(refused.map(one => one.error.message).join(' '));
-            throw Object.assign(new Error(`${refused[0].about} was not saved: ${refused[0].error.message} The rest was saved.`), { unsaved: refused[0].keys });
+            throw Object.assign(new Error(refused.map(one => `${one.about} was not saved: ${one.error.message}`).join(' ') + ' The rest was saved.'), { unsaved: refused.flatMap(one => one.keys) });
           },
           sections: () => [{ fields: [
             { key: 'name', label: 'Name', kind: 'text' },
             { key: 'role', label: 'Role', kind: 'info', value: person[handle].positions.map(one => one.title).join(', ') || 'None' },
             { key: 'expertise', label: 'Knows about', help: 'Words others can search to find who to ask, with commas between.', kind: 'text' },
             { key: 'persona', label: 'Manner', help: 'How they come across. Added to their prompt.', kind: 'long' }] },
+            ...agentReach(person[handle]),
             ...(folders[handle] ? [{ title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
               { key: 'folders', label: 'Full paths', help: 'On the computer the server runs on.', kind: 'list', max: 64, add: 'Add a folder', anyOrder: true, columns: [{ key: 'path', label: 'Folder' }],
                 source: missing(folders[handle]) }] }] : [])] }) } },
