@@ -225,7 +225,27 @@ export function chatView({ what, sample, life, inside = null }) {
     } finally { settled.resolve(); }
     try { await talk.refresh?.(); } finally { done(); }
   } }, 'Send');
-  const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, send));
+  // While the agent is in a turn, that can be stopped: the one shown as the button is pressed, and no later one. The button
+  // waits for as long as that turn goes on. How it ended is not known, only that it did, so no more is said.
+  let turn = null, asked = null;
+  const turnNow = () => { if (!turn && sample.stop && isAgent()) life.follow(turn = sample.watch.turn(handleNow()), drawStop); return turn?.value ?? null; };
+  let shownTurn = null;
+  const stop = el('button', { class: 'button', hidden: '', title: 'Stops the turn it is in at once, maybe midway through a step. It is not paused.', onclick: async () => {
+    const mine = { turn: shownTurn, taken: false };
+    asked = mine;
+    try { await sample.stop(mine.turn); mine.taken = true; }
+    catch (error) {
+      if (asked === mine) asked = null;
+      note.textContent = error.code === 'OUTCOME_UNKNOWN' ? 'It is not known whether the turn was stopped.' : 'Not stopped: ' + error.message;
+    }
+    drawStop();
+  } }, 'Stop');
+  const drawStop = () => {
+    const now = shownTurn = turnNow(), waiting = Boolean(now) && sample.isStopping(now);
+    if (asked?.taken && asked.turn.key !== now?.key) { asked = null; note.textContent = now ? 'That turn has ended. It is in another now.' : 'That turn has ended. It carries on with your next message.'; }
+    stop.hidden = !now; stop.disabled = waiting; stop.textContent = waiting ? 'Stopping…' : 'Stop';
+  };
+  const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, el('span', { class: 'does' }, stop, send)));
 
   // The header: who, their state, and what they run on, with model and effort changed in place where the company offers it.
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
@@ -241,6 +261,7 @@ export function chatView({ what, sample, life, inside = null }) {
   const drawHead = () => {
     const person = personNow();
     drawAsks(person);
+    drawStop();
     heading.textContent = sample.describe('chat/' + id).title;
     faceChoice.hidden = !isAgent();
     mark.hidden = settings.hidden = !person;
