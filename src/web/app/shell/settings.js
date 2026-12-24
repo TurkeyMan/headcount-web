@@ -105,7 +105,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     }
     if (field.kind === 'number') return el('span', { class: 'number-field' }, el('input', { class: 'field', type: 'number', min: field.min, max: field.max, value: value ?? '', 'aria-label': name,
       oninput: event => onChange(event.target.value === '' ? '' : Number(event.target.value)) }), field.unit ? el('span', { class: 'faint' }, field.unit) : null);
-    return el('input', { class: 'field', type: field.kind === 'secret' ? 'password' : 'text', ...(field.kind === 'secret' ? { autocomplete: 'off' } : PLAIN), value: value ?? '', 'aria-label': name, oninput: event => onChange(event.target.value) });
+    return el('input', { class: 'field', type: field.kind === 'secret' ? 'password' : field.kind === 'date' ? 'date' : 'text', ...(field.kind === 'secret' ? { autocomplete: 'off' } : PLAIN), value: value ?? '', 'aria-label': name, oninput: event => onChange(event.target.value) });
   };
   // Something done at once. What cannot be undone asks first, in place.
   // `confirm` may be a function that finds out what to ask. `file` names the kinds of file to pick one of, for run(file).
@@ -165,11 +165,15 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     return holder;
   };
   // Adding a thing: a button that opens a few fields in place. `then` is given what adding made, once it is made.
+  // Where something has to be chosen and nothing is left to choose from, that is said in its place, in the words of add.none.
   const adder = (add, then) => {
+    const fieldsNow = () => { const fields = typeof add.fields === 'function' ? add.fields() : add.fields; return fields.some(one => one.options?.length === 0) ? null : fields; };
+    if (!fieldsNow()) return el('p', { class: 'quiet' }, add.none ?? 'There is nothing to choose from.');
     const adding = el('div', { class: 'add-form', hidden: '' }), made = {};
     const addButton = el('button', { class: 'button', onclick: () => {
-      const fields = typeof add.fields === 'function' ? add.fields() : add.fields;
-      for (const one of fields) made[one.key] = one.options ? option(one.options[0]).value : '';
+      const fields = fieldsNow();
+      if (!fields) return draw();
+      for (const one of fields) made[one.key] = one.value ?? (one.options ? option(one.options[0]).value : '');
       fill(adding, fields.map(one => el('label', {}, el('span', {}, one.label), input(one, made, value => { made[one.key] = value; }))),
         el('span', { class: 'act' }, el('button', { class: 'button primary', onclick: async event => {
           const button = event.currentTarget; button.disabled = true;
@@ -181,12 +185,12 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     return [addButton, adding];
   };
   const table = field => {
-    const rowsNow = field.rows(), [addButton, adding] = field.add ? adder(field.add, redraw) : [null, null];
+    const rowsNow = field.rows();
     return el('div', { class: 'things' },
       rowsNow.length ? el('table', {}, el('thead', {}, el('tr', {}, field.columns.map(([, title]) => el('th', {}, title)), el('th'))),
         el('tbody', {}, rowsNow.map(row => el('tr', {}, field.columns.map(([key]) => el('td', {}, row[key])),
           el('td', { class: 'tools' }, (field.actions ?? []).map(one => act(one.label, { ...one, run: () => one.run(row) }, redraw))))))) : el('p', { class: 'quiet' }, 'None.'),
-      addButton, adding);
+      field.add ? [field.add].flat().map(add => adder(add, redraw)) : null);
   };
   // Choosing which thing a level shows stands beside the level's name. It is not a change to save, and is refused while
   // there is one, as leaving the page is.
@@ -194,10 +198,14 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     if (dirty()) { event.target.value = pick.value; return void bar.classList.add('insist'); }
     await pick.set(event.target.value); await redraw();
   } }, pick.options.map(option).map(one => el('option', { value: one.value, selected: one.value === pick.value }, one.label)));
+  // What was shown is gone, and with it what was not saved of it: the list it stood in is shown.
+  const leave = () => { draft = clone(saved); return open(at.page); };
   const fieldRow = field => {
-    const wide = ['long', 'list', 'table'].includes(field.kind);
+    const wide = ['long', 'list', 'table', 'adder'].includes(field.kind);
     const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? el('span', { class: 'value' }, field.value)
-      : field.kind === 'action' ? act(field.button ?? field.label, field, redraw) : input(field, draft, value => changed(field.key, value));
+      : field.kind === 'action' ? act(field.button ?? field.label, field, field.leaves ? leave : redraw)
+      // What is added from a field is opened, to be filled in.
+      : field.kind === 'adder' ? el('div', { class: 'things' }, adder(field.add, made => open(at.page, made))) : input(field, draft, value => changed(field.key, value));
     return el('div', { class: 'setting' + (wide ? ' wide' : ''), role: field.alert ? 'alert' : null, dataset: { key: field.key } },
       el('span', { class: 'label' }, field.label), field.help ? el('span', { class: 'help' }, field.help) : null,
       el('span', { class: 'control' }, control, field.source ? el('span', { class: 'source' }, field.source) : null));
