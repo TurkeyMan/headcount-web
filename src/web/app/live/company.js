@@ -4,6 +4,7 @@
 import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
+import { spendOf } from './spend.js';
 
 const bare = handle => handle ? handle.replace(/^@/, '') : null;
 const statusWord = status => status.replace(/_/g, ' ');
@@ -261,6 +262,13 @@ export function createLiveCompany({ client, name, files = null }) {
         findings: (review.result?.findings ?? []).map(finding => ({ text: `${finding.priority} · ${finding.location}: ${finding.change}`, fixed: false })) }] : [],
       prs: t.code_refs.filter(reference => reference.pr_url).map(reference => pullFrom(reference.pr_url.split('/').pop(), reference.pr_url, reference.title)),
       code: t.code_refs, may: { code: !!t.can_edit_code_refs },
+      kind: t.kind === 'task' ? null : t.kind, due: t.due_at?.slice(0, 10), milestone: t.milestone, from: seen(t.origin), folders: t.workdirs ?? [], spend: spendOf(t.spend),
+      issue: t.forge_issue ? { url: t.forge_issue.issue_url, name: t.forge_issue.issue_url.replace('https://github.com/', '').replace('/issues/', '#') } : null,
+      // What a run left in the vault is linked as well, and stands with the run already.
+      links: (t.links ?? []).filter(link => !/^Command result R-\d+$/.test(link.note ?? '')).map(link => ({ ref: link.ref, title: link.title ?? '', note: link.note })),
+      signedOff: t.sign_off ? { by: bare(t.sign_off.by), when: ago(t.sign_off.at), reviewed: t.sign_off.mode !== 'author', reason: t.sign_off.reason, heads: t.sign_off.heads ?? [] } : null,
+      runs: (t.command_results ?? []).map(run => ({ id: run.id, command: run.command, code: run.exit_code, cwd: run.cwd, by: bare(run.by), when: ago(run.ended_at), took: Math.round((Date.parse(run.ended_at) - Date.parse(run.started_at)) / 1000),
+        proves: t.items.find(item => item.id === run.item_id)?.text, note: run.note, tail: run.tail, cut: run.original_bytes > run.tail.length, picture: !!run.screenshot_mime })),
       dependsOn: t.depends_on.map(seen), blocks: [], subs,
       waiting: wait ? { address: addressOfRef(wait.chat ?? wait.ref), text: `@${holder.handle} is waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}${wait.title ? ': ' + wait.title : ''}` } : undefined,
       result: t.result || undefined,
@@ -275,6 +283,14 @@ export function createLiveCompany({ client, name, files = null }) {
   }, 2500);
   const pictureUrls = new Map();
   const stopsAsked = new Map();   // the turns asked to stop here, by key: each a promise of the answer, until it is there
+  const fileAt = async path => { const response = await client.fetchFile(path); if (!response.ok) throw new Error('HTTP ' + response.status); return response; };
+  const pictureAt = path => {
+    if (!pictureUrls.has(path)) {
+      pictureUrls.set(path, fileAt(path).then(async response => URL.createObjectURL(await response.blob())));
+      pictureUrls.get(path).catch(() => pictureUrls.delete(path));
+    }
+    return pictureUrls.get(path);
+  };
   const firsts = new Map();   // the last message on its way to a person whose chat is not known yet
   // A chat with someone of another company says so, and how what was last sent to them fares; what they wrote is marked,
   // since the names and numbers in it are their company's.
@@ -562,14 +578,9 @@ export function createLiveCompany({ client, name, files = null }) {
     },
 
     /** A picture posted in a message, by the number in its mark: a promise of an address an image can show. Read once and kept. */
-    picture(id) {
-      if (!pictureUrls.has(id)) pictureUrls.set(id, client.fetchFile(client.api.files.attachment('A-' + id)).then(async response => {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        return URL.createObjectURL(await response.blob());
-      }));
-      pictureUrls.get(id).catch(() => pictureUrls.delete(id));
-      return pictureUrls.get(id);
-    },
+    picture: id => pictureAt(client.api.files.attachment('A-' + id)),
+    /** What a run kept as proof on a ticket left behind, by its number: the picture taken of it, as `picture`, and the log as kept. */
+    proof: { picture: id => pictureAt(client.api.files.commandScreenshot(id)), log: async id => (await fileAt(client.api.files.commandLog(id))).text() },
     /** The posts of a chat around one of them, for a post older than the latest that are read. */
     async chatAround(id, post) {
       const chat = id.startsWith('@') ? (await client.api.staff.get(id.slice(1))).dm : id;

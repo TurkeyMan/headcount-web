@@ -252,6 +252,15 @@ button.mark:hover { border-color: var(--accent); }
 .link.add { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--text-small); }
 .link.add:hover { color: var(--ink); text-decoration: underline; }
 .code-line { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; }
+.run { min-width: 0; }
+.run .settled > summary { display: grid; grid-template-columns: 8px max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px; color: var(--ink); list-style: none; }
+.run .settled > summary::before { content: "+"; color: var(--ink-3); font-family: var(--font-mono); }
+.run .settled[open] > summary::before { content: "−"; }
+.run .settled > :not(summary), .run .proves { margin: 6px 0 0 16px; }
+.run-log { max-height: 320px; padding: 8px; overflow: auto; background: var(--panel); font: var(--text-small)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.run .picture { display: block; max-width: min(480px, 100%); border: 1px solid var(--line); cursor: zoom-in; }
+.ticket .folder { display: block; overflow-wrap: anywhere; font-size: var(--text-small); }
+.ticket .late { color: var(--failed); font-weight: 650; }
 .item.struck .says { color: var(--ink-3); text-decoration: line-through; }
 .item-text { min-width: 0; }
 .item .says { display: block; }
