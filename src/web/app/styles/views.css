@@ -319,3 +319,46 @@ button.mark:hover { border-color: var(--accent); }
 .notice-row.unread { color: var(--ink); }
 .notice-row .urgent { color: var(--failed); font-weight: 650; }
 .unread-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+
+/* Cost: the whole of it and its parts, how it went over time, and who or what it went to. */
+.measured { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 900px; container-type: inline-size; transition: opacity var(--quick); }
+.measured.late { opacity: .5; }
+.sum { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 32px; }
+.sum .whole { display: grid; }
+.sum .whole b { font-size: 34px; font-weight: 800; line-height: 1.1; }
+.sum .whole .quiet { max-width: 220px; font-size: var(--text-small); }
+.sum .parts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 4px 0 0; }
+.sum .parts dt { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-small); }
+.sum .parts dd { max-width: 230px; margin: 0; font-weight: 700; }
+.sum .parts dd.quiet { font-size: var(--text-small); font-weight: 400; }
+.measured h3 { font-size: var(--text-title); font-weight: 700; margin-bottom: 4px; }
+.swatch { display: inline-block; width: 10px; height: 10px; flex: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-2); font-size: var(--text-small); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* A chart of columns: the scale at the left, the names of the times below. */
+.chart { display: grid; grid-template: 180px 18px / 48px minmax(0, 1fr); margin: 6px 0 0; color: var(--ink-3); font-size: var(--text-tiny); font-variant-numeric: tabular-nums; }
+.chart .scale { position: relative; }
+.chart .scale span { position: absolute; right: 8px; transform: translateY(50%); }
+.chart .plot { position: relative; display: flex; align-items: stretch; border-bottom: 1px solid var(--line-strong); }
+.chart .plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart .line { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); opacity: .6; }
+.chart .bar { position: relative; display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; }
+.chart .bar.shown { background: var(--hover); }
+.chart .pile { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 24px; min-height: 0; overflow: hidden; border-radius: var(--radius-large) var(--radius-large) 0 0; }
+.chart .pile span { flex: 0 1 0; min-height: 0; }
+.chart .times { position: relative; grid-column: 2; }
+.chart .times span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.chart .times span:last-child { transform: translateX(-80%); }
+@container (max-width: 460px) { .chart .times span:nth-last-child(even) { display: none; } }
+.chart-tip { position: absolute; z-index: 5; top: 8px; display: grid; gap: 2px; min-width: 150px; padding: 8px 10px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font-size: var(--text-small); pointer-events: none; }
+.chart-tip[hidden] { display: none; }
+.chart-part { display: flex; align-items: center; gap: 6px; }
+.chart-part .n { margin-left: auto; padding-left: 16px; font-weight: 700; }
+
+.figures { width: 100%; border-collapse: collapse; font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+.figures :is(th, td) { padding: 4px 8px; border-bottom: 1px solid var(--line); font-weight: 400; text-align: right; white-space: nowrap; }
+.figures thead th { color: var(--ink-3); }
+.figures th:first-child { min-width: 110px; padding-left: 0; text-align: left; white-space: normal; }
+.figures th:not(:first-child) { width: 120px; }
+.table-wrap { overflow-x: auto; }

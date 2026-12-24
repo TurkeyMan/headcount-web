@@ -41,7 +41,8 @@ function contextFace(person, sample, context, kept) {
       ['Tickets', person.tickets.length ? person.tickets.map(id => ref('ticket/' + id, id)) : 'None'],
       ['Pull requests', person.prs.length ? person.prs.map(id => ref('pr/' + id, '#' + id)) : 'None'],
       ['Sub-agents', reports.length ? reports.map(p => ref('chat/@' + p.handle, '@' + p.handle)) : 'None'],
-      ['Runs on', runsOn || null]])),
+      ['Runs on', runsOn || null],
+      ['Cost', sample.watch.cost ? ref('cost/@' + person.handle, 'What their work has cost') : null]])),
     !context ? skeleton(60, 80, 50) : [
       part('How it is prompted', context.prompt.length > 1 ? 'in the order it reads them' : null, context.prompt.map(one =>
         el('details', { class: 'prompt-part', ...opens('prompt:' + one.title) }, el('summary', {}, one.title, one.note ? el('span', { class: 'faint' }, ' · ' + one.note) : null),
@@ -116,7 +117,7 @@ export function chatView({ what, sample, life, inside = null }) {
   let face = 'Chat', session = null;
   // The session is read only once its face is asked for.
   const sessionNow = () => {
-    if (!session) { place.watch((session = sessionFace(sample.watch.session(handleNow()), { addressOf: sample.addressOfRef, labelOf, stateOf: one => one.status === 'queued' && sample.full ? 'crowded' : one.status, redraw: () => drawSession(),
+    if (!session) { place.watch((session = sessionFace(sample.watch.session(handleNow()), { addressOf: sample.addressOfRef, labelOf, costs: Boolean(sample.watch.cost), stateOf: one => one.status === 'queued' && sample.full ? 'crowded' : one.status, redraw: () => drawSession(),
       peopleOf: chat => sample.chats.find(one => one.id === chat)?.members?.filter(handle => String(handle).replace(/^@/, '') !== handleNow()) })).root); life.follow(session.source, () => { if (face === 'Session') drawSession(); }); }
     return session;
   };

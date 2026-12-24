@@ -105,12 +105,17 @@
   --shadow: rgb(0 0 0 / 80%);
 }
 
-/* What a state means, and one colour per maker of models: the colour says whose model it is, the sign says which. On light schemes. */
+/*
+ * What a state means, and one colour per maker of models: the colour says whose model it is, the sign says which.
+ * The colours of charts can be told apart side by side in the order they stand in, also by those who see fewer colours.
+ * On light schemes.
+ */
 :root {
   --working: #1f8a3b; --waiting: #b36b00; --failed: #c92a2a; --idle: #8a94a3;
   --waiting-soft: rgb(240 170 40 / 22%); --failed-soft: rgb(201 42 42 / 12%);
   --maker-anthropic: #d9480f; --maker-openai: #0b8f6a; --maker-google: #1c6fd6; --maker-xai: #23272e;
   --maker-deepseek: #5f3dc4; --maker-qwen: #b3329f; --maker-zai: #c2255c; --maker-meta: #8a7a00;
+  --chart-blue: #1c6fd6; --chart-orange: #d9480f; --chart-green: #0b8f6a; --chart-yellow: #a87900; --chart-grey: #788494;
 }
 /* On dark schemes. */
 :root[data-theme="midnight"], :root[data-theme="phosphor"], :root[data-theme="amber"] {
@@ -118,4 +123,5 @@
   --waiting-soft: rgb(255 201 77 / 16%); --failed-soft: rgb(255 123 114 / 15%);
   --maker-anthropic: #ff8a3d; --maker-openai: #3ddc97; --maker-google: #6aa9ff; --maker-xai: #e9ecef;
   --maker-deepseek: #a78bfa; --maker-qwen: #f783e0; --maker-zai: #ff6b8b; --maker-meta: #e6cf3a;
+  --chart-blue: #338ced; --chart-orange: #e76624; --chart-green: #00a888; --chart-yellow: #d28e05; --chart-grey: #8794a8;
 }

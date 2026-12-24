@@ -3,7 +3,7 @@
 import { isInside } from '../../core/paths.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { linked, skeleton, statePill } from '../ui/parts.js';
+import { linked, ref, skeleton, statePill } from '../ui/parts.js';
 import { prose } from '../ui/prose.js';
 import { toldOf, noticeOf } from './notices.js';
 import { shellTokens, stepOf } from './steps.js';
@@ -57,7 +57,7 @@ function gathered(entries) {
  * `stateOf(session)`, where given, says its state where more than the session is needed to tell.
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
-export function sessionFace(source, { addressOf, labelOf, peopleOf, stateOf = session => session.status, redraw }) {
+export function sessionFace(source, { addressOf, labelOf, peopleOf, stateOf = session => session.status, costs = false, redraw }) {
   const root = el('div', { class: 'session', dataset: { findable: '' } }), open = new Set();
   // While the view is searched every fold is filled, shut or not, so that what is in it can be found.
   let finding = false;
@@ -165,7 +165,7 @@ export function sessionFace(source, { addressOf, labelOf, peopleOf, stateOf = se
   };
 
   const factsOf = session => [statePill(stateOf(session)), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
-    session.cost ? el('span', {}, session.cost) : null,
+    session.cost ? costs ? ref('cost/' + session.id, session.cost) : el('span', {}, session.cost) : null,
     session.ticket ? el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'ticket/' + session.ticket } }, session.ticket) : null];
   // Reads the session before the earliest shown and puts it above. Its entries are known apart from those of the others.
   const readOlder = () => {

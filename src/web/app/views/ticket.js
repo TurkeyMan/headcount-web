@@ -178,7 +178,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
         section('facts', 'Facts', '', true, el('dl', { class: 'fact-grid' },
           fact('Assignee', ticket.assignee ? person(ticket.assignee) : null), fact('Owner', detail.owner ? person(detail.owner) : null), fact('Project', ticket.project), fact('Priority', detail.priority),
           fact('Kind', detail.kind), fact('Due', detail.due ? el('span', { class: detail.due < new Date().toLocaleDateString('sv') && !['done', 'cancelled', 'signed off'].includes(ticket.status) ? 'late' : '' }, detail.due) : null), fact('Milestone', detail.milestone),
-          fact('Spent', detail.spend ? el('span', { title: detail.spend.more }, detail.spend.says) : null),
+          fact('Spent', detail.spend ? Object.assign(sample.watch.cost ? ref('cost/' + ticket.id, detail.spend.says) : el('span', {}, detail.spend.says), { title: detail.spend.more }) : null),
           fact('Issue', detail.issue ? el('a', { href: detail.issue.url, target: '_blank', rel: 'noopener noreferrer' }, detail.issue.name) : null), fact('Folders', folders.map(folder => el('code', { class: 'folder' }, folder))),
           fact('Label', detail.label), fact('Tags', detail.tags.map(tag => el('span', { class: 'pill' }, tag))), fact('Created', detail.created), fact('Updated', detail.updated))))))];
 }
