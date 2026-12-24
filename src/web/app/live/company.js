@@ -1,6 +1,7 @@
 // A company read from Serve, in the shape the interface draws from: the same shape as the sample company.
 // It follows the company's shared state, its tickets and its chats, and turns what Serve gives into that shape;
 // `revision` counts the changes, so what shows the company can draw again.
+import { createKnowledgeSearch } from '../../core/knowledge-search.js';
 import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
@@ -662,6 +663,26 @@ export function createLiveCompany({ client, name, files = null }) {
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'decision') { const decision = seenDecisions.get(id) ?? { id, question: id }; return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
+    },
+
+    /**
+     * Looks through every article, chat and ticket of the company for `text`, and in what was said in the chats the reader
+     * may read; a word that starts with # is a tag. Calls show(entries, busy) as it finds some, entries as `everything`
+     * gives them with a `detail`. Gives a way to stop.
+     */
+    search(text, show) {
+      const words = text.split(/\s+/), tags = words.filter(word => /^#./.test(word)).map(word => word.slice(1)), query = words.filter(word => !word.startsWith('#')).join(' ').trim(), stopping = new AbortController();
+      let written = { rows: {}, running: true }, said = [], saying = Boolean(query) && !tags.length;
+      const entry = (group, row) => ({ address: addressOfRef(row.ref), title: row.title, hint: row.ref.startsWith('kb:') ? row.tags.join(', ') : row.ref, group, detail: row.snippet?.replace(/\s+/g, ' ') });
+      const tell = () => {
+        if (stopping.signal.aborted) return;
+        const { articles = [], conversations = [], tickets = [] } = written.rows, has = new Set(conversations.map(row => row.ref));
+        show([...articles.map(row => entry('Knowledge', row)), ...[...conversations, ...said.filter(row => !has.has(row.ref))].map(row => entry('Chats', row)), ...tickets.map(row => entry('Tickets', row))].slice(0, 200), written.running || saying);
+      };
+      const looking = createKnowledgeSearch((_, request) => client.api.knowledge.search(request, stopping.signal), now => { written = now; tell(); });
+      void looking.start({ query: query || undefined, tags, types: [] });
+      if (saying) client.api.conversations.page({ mode: 'discover', query, limit: 40 }, stopping.signal).then(page => { said = page.rows.map(row => ({ ref: row.id, title: row.title, snippet: row.summary })); }, () => {}).then(() => { saying = false; tell(); });
+      return () => { looking.dispose(); stopping.abort(); };
     },
 
     /** Everything that can be searched for, as { address, title, hint, group }. */
