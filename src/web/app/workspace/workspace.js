@@ -279,17 +279,18 @@ export function createWorkspace({ root, layout, describe, renderView, unsent, em
   }
   root.addEventListener('pointerdown', down => {
     const splitter = down.target.closest('.splitter');
-    if (!splitter || down.button !== 0) return;
+    if (!splitter || down.button !== 0 || root.querySelector('.splitter.dragging')) return;   // one at a time, by the finger that began it
     down.preventDefault();
     const { across, move, keep } = resizing(splitter);
     splitter.classList.add('dragging');
-    const moved = event => move(across ? event.clientX - down.clientX : event.clientY - down.clientY);
-    const up = () => {
-      removeEventListener('pointermove', moved); removeEventListener('pointerup', up);
+    const moved = event => { if (event.pointerId === down.pointerId) move(across ? event.clientX - down.clientX : event.clientY - down.clientY); };
+    const up = event => {
+      if (event.pointerId !== down.pointerId) return;
+      removeEventListener('pointermove', moved); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       splitter.classList.remove('dragging');
       keep();
     };
-    addEventListener('pointermove', moved); addEventListener('pointerup', up);
+    addEventListener('pointermove', moved); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   root.addEventListener('keydown', event => {
     if (!event.target.matches('.splitter')) return;

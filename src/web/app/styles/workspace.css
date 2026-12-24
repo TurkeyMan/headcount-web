@@ -4,10 +4,11 @@
 .stack { display: flex; flex-direction: column; min-height: 120px; background: var(--surface); overflow: hidden; }
 
 /* Between columns and between the rows of a column: a line that can be dragged to resize. */
-.splitter { flex: none; position: relative; z-index: 1; background: var(--line-strong); }
+.splitter { flex: none; position: relative; z-index: 1; background: var(--line-strong); touch-action: none; }
 .splitter.vertical { width: 1px; cursor: col-resize; }
 .splitter.horizontal { height: 1px; cursor: row-resize; }
 .splitter::after { content: ""; position: absolute; inset: -3px; }   /* easier to catch than a line */
+@media (hover: none) { .splitter::after { inset: -10px; } }
 .splitter:hover, .splitter.dragging, .splitter:focus-visible { outline: 0; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 /* The tab strip doubles as the stack's title bar. The pane in use has its bar in reverse. */

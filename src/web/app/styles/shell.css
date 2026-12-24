@@ -36,6 +36,8 @@
 /* The menu button takes no room until the row is pointed at. */
 .row .more { display: none; width: 18px; height: 18px; }
 .row:hover .more, .row:focus-within .more { display: inline-grid; }
+/* A finger does not point at a row before it presses. */
+@media (hover: none) { .row .more { display: inline-grid; width: 28px; height: 28px; } }
 
 /* A person, in two lines: name, model and work in hand; then what they are doing. */
 .row.person { gap: 6px; }

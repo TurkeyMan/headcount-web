@@ -30,7 +30,8 @@ export function createMark() {
  */
 export function enableDrag(root, { sourceOf, targetAt, drop, outside = null }) {
   root.addEventListener('pointerdown', down => {
-    if (down.button !== 0 || down.target.closest('button:not([data-address]), input, textarea, select')) return;
+    // A finger that moves over a list scrolls it.
+    if (down.button !== 0 || down.pointerType === 'touch' || down.target.closest('button:not([data-address]), input, textarea, select')) return;
     const source = sourceOf(down.target);
     if (!source) return;
 
