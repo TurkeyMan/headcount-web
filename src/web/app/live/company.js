@@ -462,8 +462,15 @@ export function createLiveCompany({ client, name, files = null }) {
       },
     },
 
-    /** The whole of one memory from an agent's context: { text, updated, by }. */
-    async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, updated: ago(read.updated_at), by: bare(read.updated_by) }; },
+    /** The whole of one memory: { text, summary, updated, by, at }, where `at` is another each time it is changed. */
+    async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, summary: read.summary, updated: ago(read.updated_at), by: bare(read.updated_by), at: read.updated_at }; },
+    /** Memories are written and deleted. `from` is whose they are: "@handle", a role's id or "P:" and a project's. */
+    memoryWork: {
+      list: async from => (await client.api.memory.list(from)).entries,
+      /** was: the `at` it was read with, or null where there is to be none yet. Serve refuses with code 'VERSION_CHANGED' where that is no longer so. */
+      save: ({ from, was, ...memory }) => client.api.memory.set({ scope: from, ...memory, expected_updated_at: was ?? '' }),
+      delete: (from, key) => client.api.memory.delete(from, key),
+    },
 
     /** Says a chat is open and being read, by its id or "@handle"; gives the function that says it no longer is. */
     reading(id) {
@@ -587,6 +594,8 @@ export function createLiveCompany({ client, name, files = null }) {
       }),
       context: handle => shaped(client.watch.staff(handle), person => ({
         prompt: promptParts(person.system_prompt),
+        places: [{ scope: 'Personal', from: '@' + bare(handle) }, ...person.context.positions.map(position => ({ scope: 'Role: ' + position.title, from: position.slug })),
+          ...person.context.projects.map(project => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug }))],
         memories: [...person.context.personal.map(memory => ({ scope: 'Personal', from: '@' + bare(handle), key: memory.key, summary: memory.summary })),
           ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: 'Role: ' + position.title, from: position.slug, key: memory.key, summary: memory.summary }))),
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),

@@ -11,6 +11,7 @@ import { showPicture } from '../ui/picture-viewer.js';
 import { onPoint, takePoint } from '../ui/pointed.js';
 import { keepPlace } from '../ui/scroll.js';
 import { prose } from '../ui/prose.js';
+import { keepMemories, memoryAdder, memoryRow } from './memories.js';
 import { sessionFace } from './session.js';
 
 /** What the agent has just done, newest first. One line shows; the rest unfold. */
@@ -28,7 +29,7 @@ function activityStrip(source, life) {
 }
 
 /** What shapes the agent: everything attached to it, then how it is prompted and what it can remember. */
-function contextFace(person, sample, context, kept) {
+function contextFace(person, sample, context, kept, changed) {
   // What was opened stays open, and what was read stays read, as the context is drawn again.
   const opens = id => ({ open: kept.open.has(id) ? '' : null, ontoggle: event => { if (event.currentTarget.open) kept.open.add(id); else kept.open.delete(id); } });
   const part = (title, note, ...content) => el('details', { class: 'fold', open: true }, el('summary', {}, title, note ? el('span', { class: 'faint' }, ' · ' + note) : null), content);
@@ -52,18 +53,7 @@ function contextFace(person, sample, context, kept) {
         : context.memories.length === 0 ? el('p', { class: 'quiet' }, 'None.') : [...new Set(context.memories.map(memory => memory.scope))].map(scope => { const held = context.memories.filter(memory => memory.scope === scope); return el('details', { class: 'memory-scope', open: kept.shut.has(scope) ? null : '',
             ontoggle: event => { if (event.currentTarget.open) kept.shut.delete(scope); else kept.shut.add(scope); } },
           el('summary', {}, scope, el('span', { class: 'faint' }, ' · ' + held.length)),
-          held.map(memory => {
-            const id = `memory:${scope}:${memory.key}`, text = el('div', { class: 'memory-text prose' }, skeleton(70, 85, 40));
-            const show = read => fill(text, prose(read.text, sample.addressOfRef), read.updated ? el('p', { class: 'faint' }, `Updated ${read.updated}${read.by ? ' by @' + read.by : ''}`) : null);
-            const read = () => {
-              if (kept.read.has(id)) return show(kept.read.get(id));
-              Promise.resolve(sample.memory(memory)).then(got => { kept.read.set(id, got); show(got); }, error => fill(text, el('p', { class: 'quiet' }, 'Could not read it: ' + error.message)));
-            };
-            const toggles = opens(id);
-            if (kept.open.has(id)) read();
-            return el('details', { class: 'memory', open: toggles.open, ontoggle: event => { toggles.ontoggle(event); if (event.currentTarget.open && !text.dataset.read) { text.dataset.read = 'yes'; read(); } } },
-              el('summary', {}, el('b', {}, memory.key), el('span', { class: 'truncate' }, memory.summary)), text);
-          })); })),
+          held.map(memory => memoryRow(sample, memory, kept, changed))); }), memoryAdder(sample, context.places, changed)),
     ],
   ];
 }
@@ -88,7 +78,7 @@ export function chatView({ what, sample, life, inside = null }) {
   const pointed = wanted !== null;   // opened by a link to one post, so on the chat
   life.until(onPoint(address => { if (address === 'chat/' + id) { wanted = takePoint(address); if (face === 'Chat') drawTalk(); } }));
   let context = null;
-  const contextKept = { open: new Set(), shut: new Set(), read: new Map() };
+  const contextKept = { ...keepMemories(), shut: new Set() };
   const contextNow = () => {
     if (!context) { context = sample.watch.context(handleNow()); life.follow(context, () => { if (face === 'Context') { const top = body.scrollTop; fill(body, faces.Context()); body.scrollTop = top; } }); }
     return context;
@@ -171,7 +161,7 @@ export function chatView({ what, sample, life, inside = null }) {
       else missing('The post that link names is not among those shown here.');
     }
   });
-  const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept) };
+  const faces = { Chat: () => messages, Session: () => sessionNow().root, Context: () => contextFace(personNow(), sample, contextNow().value, contextKept, () => contextNow().refresh?.()) };
   // The chat and the session each keep what was typed for them and not sent: it goes to one or the other, never both.
   const unsent = { Chat: '', Session: '' }, reasons = { Chat: '', Session: '' };   // reasons: why what stands there was not sent
   let writing = 'Chat';

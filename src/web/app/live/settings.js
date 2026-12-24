@@ -2,10 +2,12 @@
 // shape). Each page reads what it shows when it is opened and saves through the same calls the rest of the app uses, so
 // what Serve refuses is said by Serve. Only what a page changes is sent; what it leaves alone stays as it was.
 import { stack } from '../shell/settings.js';
+import { el } from '../ui/dom.js';
 import { ago } from '../../core/format.js';
 import { handleFromName } from '../../core/staff.js';
 import { asks } from './ask.js';
 import { byStrength } from './company.js';
+import { keepMemories, memoryAdder, memoryRow } from '../views/memories.js';
 import { runningPage } from './running.js';
 import { updatesPage } from './updates.js';
 
@@ -57,6 +59,11 @@ export function liveSettings(client, company, serve = null) {
   const api = client.api;
   // Asks Serve itself. What it refuses is said in its own words.
   const ask = serve && asks(serve.fetch);
+  // What is remembered by a person, for a role or on a project. A server that keeps some from this person tells nothing of them.
+  const memories = {}, kept = keepMemories();
+  const readMemories = async from => { kept.read.clear(); memories[from] = await company.memoryWork.list(from).catch(() => null); };
+  const memoriesOf = (from, scope, help) => !memories[from] ? [] : [{ fields: [{ key: 'memories', label: 'Memories', help, kind: 'part', draw: changed => el('div', { class: 'memories' },
+    memories[from].length ? memories[from].map(one => memoryRow(company, { from, scope, key: one.key, summary: one.summary }, kept, changed)) : el('p', { class: 'quiet' }, 'None.'), memoryAdder(company, [{ from, scope }], changed)) }] }];
   const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
   let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
   const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
@@ -196,7 +203,7 @@ export function liveSettings(client, company, serve = null) {
         list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
         page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
           // What a holder may run on is a choice of one model on one account, so the two are chosen together.
-          async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts)]); },
+          async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts), readMemories(slug)]); },
           values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), cross_company_send: Boolean(role.cross_company_send), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
             shell: role.codex_sandbox ?? '', network: !isOff(role.network),
             runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off' }; },
@@ -226,6 +233,7 @@ export function liveSettings(client, company, serve = null) {
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
                 { value: 'off', label: 'Wait for the account' }, { value: 'swap', label: 'Move the session to another of these' }, { value: 'handover', label: 'Start afresh on another, from a brief' }] }] },
             roleReach(role),
+            ...memoriesOf(slug, 'Role: ' + role.title, 'Its holders see the line of each, and open those they need.'),
             { title: 'Copying and deleting', danger: true, fields: [
               { key: 'copy', label: 'Copy this role', help: 'The copy has the same settings, and neither its holders nor its memories. Folders are copied only by a person, and shell access only by one who may give it.', kind: 'adder',
                 add: { label: 'Copy', fields: [{ key: 'name', label: 'Title', kind: 'text', value: role.title + ' (copy)' }], async run(made) { const id = idFrom(made.name, 'title'); await api.roles.clone(slug, id, made.name.trim()); return id; } } },
@@ -236,7 +244,7 @@ export function liveSettings(client, company, serve = null) {
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
         page: handle => ({ get title() { return person[handle]?.name ?? handle; },
           // The folders are Serve's to show: it keeps them from anyone but a person who manages, and only an agent has any.
-          async load() { [person[handle], roles, folders[handle]] = await Promise.all([api.staff.get(handle), api.roles.list().then(given => listOf(given, 'positions')), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null]); },
+          async load() { [person[handle], roles, folders[handle]] = await Promise.all([api.staff.get(handle), api.roles.list().then(given => listOf(given, 'positions')), company.people.find(one => one.handle === handle)?.kind === 'agent' ? api.folders.get('staff', handle).catch(() => null) : null, readMemories('@' + handle)]); },
           values: () => ({ name: person[handle].name ?? '', expertise: (person[handle].expertise ?? []).join(', '), persona: person[handle].persona ?? '', shell: person[handle].codex_sandbox ?? '', network: ownNetwork(person[handle]),
             ...(folders[handle] ? { folders: folders[handle].configured.map(path => ({ path })) } : {}) }),
           async save(values) {
@@ -273,7 +281,8 @@ export function liveSettings(client, company, serve = null) {
             ...agentReach(person[handle]),
             ...(folders[handle] ? [{ title: 'Folders it may use', about: 'Beside its own folder, and those its role, project and tickets give it. It may read and change what is in them, from its next turn on.', fields: [
               { key: 'folders', label: 'Full paths', help: 'On the computer the server runs on.', kind: 'list', max: 64, add: 'Add a folder', anyOrder: true, columns: [{ key: 'path', label: 'Folder' }],
-                source: missing(folders[handle]) }] }] : [])] }) } },
+                source: missing(folders[handle]) }] }] : []),
+            ...memoriesOf('@' + handle, 'Personal', 'What they keep for their own later sessions.')] }) } },
     { id: 'accounts', scope: 'Company', title: 'Model accounts', about: 'The sign-ins agents run on. A key or password is never typed here: an account names where the host finds it.',
       async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
       items: { noun: 'account', add: { label: 'Add an account', fields: [{ key: 'name', label: 'Name', kind: 'text' },
@@ -347,7 +356,7 @@ export function liveSettings(client, company, serve = null) {
           // The reminder and the repositories are a manager's to read; without them the page still shows the project.
           async load() {
             [projects, projectPolicy[slug], projectForge[slug]] = await Promise.all([api.projects.list().then(given => listOf(given, 'projects')),
-              api.forge.prPolicy(slug).catch(() => null), api.forge.project(slug).catch(() => null)]);
+              api.forge.prPolicy(slug).catch(() => null), api.forge.project(slug).catch(() => null), readMemories('P:' + slug)]);
           },
           values: () => { const project = projectOf(slug); return { name: project.name, lead: project.lead ?? '', status: project.status, health: project.health, now: project.now ?? '',
             ...(projectPolicy[slug] ? { behind: projectPolicy[slug].override ?? '' } : {}), ...(projectForge[slug] ? { gate: projectForge[slug].ci_gate.enabled } : {}) }; },
@@ -377,7 +386,8 @@ export function liveSettings(client, company, serve = null) {
                   { key: 'which', label: 'Repository', kind: 'choice', options: reachable(slug) },
                   ...linkFields], run: made => linkTo(slug, reachable(slug), made) } },
               { key: 'gate', label: 'A change waits for its checks', help: 'A ticket of this project is not signed off until the checks GitHub runs on its pull request have passed.', kind: 'toggle',
-                source: projectForge[slug].ci_gate.active ? null : 'Checks are not being read at the moment' }] }] : [])] }) } },
+                source: projectForge[slug].ci_gate.active ? null : 'Checks are not being read at the moment' }] }] : []),
+            ...memoriesOf('P:' + slug, 'Project: ' + projectOf(slug).name, 'Those who work on it see the line of each, and open those they need.')] }) } },
     { id: 'guidance', scope: 'Company', title: 'Guidance', about: 'Standing text an agent is given before its first turn, in this order: the company\'s, then its project\'s, then its role\'s.', ...stack([
       { title: 'Company', about: 'Given to everyone.',
         async load() { [guidance, roles, projects] = await Promise.all([api.guidance.company(), api.roles.list().then(given => listOf(given, 'positions')), api.projects.list().then(given => listOf(given, 'projects'))]);

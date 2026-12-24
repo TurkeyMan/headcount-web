@@ -185,7 +185,7 @@ export function createApi({ read, ask, query, change, run }) {
     memory: {
       list: (scope, signal) => read(withQuery('memory', { scope }), signal),
       get: (scope, key, signal) => read(withQuery('memory', { scope, key }), signal),
-      /** { scope, key, value, summary } */
+      /** { scope, key, value, summary, expected_updated_at? }: when it was changed last as it was read, or '' for a new one. An older server does not look. */
       set: (entry, options) => run('context_set', entry, options),
       delete: (scope, key, options) => run('context_delete', { scope, key }, options),
     },
