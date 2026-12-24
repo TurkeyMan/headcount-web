@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   workFolders: of => ipcRenderer.invoke('work-folders', of),
   /** Shows a file inside one of those in its folder. False where there is none. */
   reveal: (of, path) => ipcRenderer.invoke('reveal', of, path),
+  /** Whether the page is 'light' or 'dark', or follows the 'system', so that the bars and menus of the app's windows go with it. For the main window to say. */
+  tone: tone => ipcRenderer.invoke('tone', tone),
   // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.
   /** The main window shows this company; the windows torn off before come back. */
   signedIn: company => ipcRenderer.invoke('signed-in', company),
