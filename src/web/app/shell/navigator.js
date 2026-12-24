@@ -176,7 +176,8 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       mode !== 'attention' && first ? el('button', { class: 'attention-strip', onclick: onAttention }, icon('attention'),
         el('span', { class: 'main truncate' }, el('b', {}, `${sample.attention.length} waiting`), ' · ', first.title)) : null,
       el('div', { class: 'navigator-body scroll' }, lists[mode]()),
-      // So is how much of each account is used.
+      // So is how much of each account is used, and that no more agents can start.
+      sample.full ? el('div', { class: 'full', role: 'status', title: 'Those waiting start as others finish. The limit is for the whole server and is set as max_agents in its headcount.conf.' }, el('b', {}, 'No free place'), ' · ', sample.full) : null,
       el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
       sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null));
     root.querySelector('.navigator-body').scrollTop = scrolled;

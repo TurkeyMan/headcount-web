@@ -2,9 +2,9 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const STATE_WORDS = { working: 'Working', queued: 'Starting', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start',
+const STATE_WORDS = { working: 'Working', queued: 'Starting', crowded: 'Waiting for a free place', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start',
   paused: 'Paused', pausing: 'Pausing', held: 'Waiting for a limit', human: 'Person' };
-const STATE_TONE = { working: 'working', queued: 'working', needs_input: 'waiting', paused: 'waiting', pausing: 'waiting', held: 'waiting', failed: 'failed' };
+const STATE_TONE = { working: 'working', queued: 'working', crowded: 'waiting', needs_input: 'waiting', paused: 'waiting', pausing: 'waiting', held: 'waiting', failed: 'failed' };
 
 const WARMTH_WORDS = { warm: 'Cache warm: the next turn is cheap', cold: 'Cache cold: the next turn pays in full', unsure: 'Cache may have run out', unknown: 'Cache state not known' };
 

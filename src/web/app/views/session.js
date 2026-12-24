@@ -54,9 +54,10 @@ function gathered(entries) {
  * be put above the one read, with `model` and `began` where known. `redraw()`, where given, is how the face asks to be drawn again by whoever keeps the reader's place. `folders` are those
  * of its folders that are on this computer, and `source.reveal(id, path)` shows a file inside one and says whether it is there.
  * `peopleOf(chat)` gives the handles of the others in a chat, or nothing where that is not known.
+ * `stateOf(session)`, where given, says its state where more than the session is needed to tell.
  * Gives { root, draw }; what was unfolded stays unfolded, and stays where it was scrolled to, as the session grows.
  */
-export function sessionFace(source, { addressOf, labelOf, peopleOf, redraw }) {
+export function sessionFace(source, { addressOf, labelOf, peopleOf, stateOf = session => session.status, redraw }) {
   const root = el('div', { class: 'session', dataset: { findable: '' } }), open = new Set();
   // While the view is searched every fold is filled, shut or not, so that what is in it can be found.
   let finding = false;
@@ -163,7 +164,7 @@ export function sessionFace(source, { addressOf, labelOf, peopleOf, redraw }) {
       () => el('div', {}, is.fields?.length ? fields(is.fields) : step.input ? scrolls(key + ':in', el('pre', {}, clipped(step.input))) : null, result(step)), 'step');
   };
 
-  const factsOf = session => [statePill(session.status), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
+  const factsOf = session => [statePill(stateOf(session)), el('span', {}, `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`),
     session.cost ? el('span', {}, session.cost) : null,
     session.ticket ? el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: { address: 'ticket/' + session.ticket } }, session.ticket) : null];
   // Reads the session before the earliest shown and puts it above. Its entries are known apart from those of the others.
@@ -191,7 +192,7 @@ export function sessionFace(source, { addressOf, labelOf, peopleOf, redraw }) {
     if (!session) { drawn = null; return fill(root, el('p', { class: 'quiet' }, 'This agent has not run a session yet.')); }
     if (earlierOf !== session.id) { earlier = []; earlierOf = session.id; unread = null; }
     // Reading again what has not changed leaves the page as it stands.
-    const last = session.entries.at(-1), now = JSON.stringify([session.id, session.status, session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.folders, session.arriving?.map(one => [one.id, one.waiting]), earlier.map(one => one.id), fetching, unread]);
+    const last = session.entries.at(-1), now = JSON.stringify([session.id, stateOf(session), session.turns, session.cost, session.ticket, session.total, session.entries.length, last?.n, last?.text.length, session.underWay, session.others, session.folders, session.arriving?.map(one => [one.id, one.waiting]), earlier.map(one => one.id), fetching, unread]);
     if (!force && now === drawn) return;
     drawn = now;
     lanes = new Map();

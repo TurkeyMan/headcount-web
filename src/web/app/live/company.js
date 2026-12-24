@@ -77,7 +77,7 @@ export function createLiveCompany({ client, name, files = null }) {
   // The articles changed most recently; finding any other is a search.
   const articlePage = client.watch.custom('articles', signal => client.api.knowledge.search({ tags: [], types: ['articles'] }, signal), 30000);
   let sessionWatches = 0;
-  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '';
+  let people = [], retired = [], retiredCount = 0, pools = [], attention = [], accounts = [], tickets = [], chats = [], decisions = [], articles = [], me = '', full = null;
   const pulls = new Map(), seenTickets = new Map(), seenDecisions = new Map();   // what has been read stays describable after it leaves the lists
 
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
@@ -92,6 +92,7 @@ export function createLiveCompany({ client, name, files = null }) {
   /** What a person is doing or why they are not, in one line. */
   function doing(p) {
     if (p.start_error) return 'Could not start: ' + startLine(p.start_error);
+    if (p.state === 'queued' && full) return `Waiting for a free place (${full})`;
     const wait = p.waiting?.[0];
     if (wait) return `Waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}`.replace(/\s+/g, ' ');
     if (p.rest && p.state !== 'working') return restLine(p.rest);
@@ -121,6 +122,8 @@ export function createLiveCompany({ client, name, files = null }) {
 
   function readState(s) {
     me = s.me;
+    // A server that runs no agents, or an older one, does not say how many it can run at a time.
+    full = s.places?.taken >= s.places?.of ? `${s.places.taken} of ${s.places.of} agents working` : null;
     const active = s.staff.filter(p => p.status !== 'retired');
     // Who reports to whom follows the roles: a person reports to whoever holds the role their own role reports to.
     const holder = slug => active.find(p => p.positions.some(position => position.slug === slug))?.handle ?? null;
@@ -137,7 +140,7 @@ export function createLiveCompany({ client, name, files = null }) {
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
         rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)), pool: p.positions.find(position => position.kind === 'worker')?.slug ?? null,
-        state: p.kind === 'human' ? 'human' : p.state, reportsTo: managerOf(p), unread: 0,
+        state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
         doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
@@ -186,7 +189,7 @@ export function createLiveCompany({ client, name, files = null }) {
   // A session that was not started from a ticket is on none, so without the second its holder would seem idle.
   const UNDER_WAY = ['in progress', 'review', 'blocked'];
   const hands = () => { for (const p of people) p.tickets = [...new Set([...p.bound, ...tickets.filter(t => t.assignee === p.handle && UNDER_WAY.includes(t.status)).map(t => t.id)])]; };
-  const draw = () => { hands(); const now = JSON.stringify([people, retired, retiredCount, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
+  const draw = () => { hands(); const now = JSON.stringify([people, full, retired, retiredCount, attention, accounts, decisions, tickets, chats, articles, [...trouble.values()], [...got]]); if (now !== drawn) { drawn = now; revision.set(n => n + 1); } };
   // Serve keeps no mark of what a person has read, so the count of messages read in each chat is kept here, in this
   // browser. What is there the first time starts as read, and so does an older chat that comes into the list later. A chat
   // made since has a higher number than any known before and starts as unread; that of a decision does not, as the
@@ -287,6 +290,8 @@ export function createLiveCompany({ client, name, files = null }) {
     get articles() { return articles; },
     /** Whether all that can wait on the reader has been read: until then, nothing waiting only means nothing known. */
     get ready() { return got.has('company') && got.has('chats'); },
+    /** How many agents work, in words, while the server can run no more of them and the next has to wait; else null. */
+    get full() { return full; },
     revision, addressOfRef, ticketOf, pullOf,
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },

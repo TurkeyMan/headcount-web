@@ -159,6 +159,7 @@
 .message .prose { margin-top: 2px; overflow-wrap: anywhere; }
 .message.sending { opacity: 0.6; }
 .view-head .why { max-width: 420px; color: var(--failed); }
+.view-head .why.waiting { color: var(--waiting); }
 .queued-swap { display: inline-flex; align-items: center; gap: 6px; color: var(--waiting); }
 .queued-swap .button { height: 20px; padding: 0 8px; font-size: var(--text-small); }
 .composer { padding: 6px var(--pad); border-top: 1px solid var(--line-strong); background: var(--raised); flex: none; }
