@@ -5,6 +5,7 @@ import { createKnowledgeSearch } from '../../core/knowledge-search.js';
 import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
+import { fullnessOf } from './fullness.js';
 import { burnScope, costOf, spendOf } from './spend.js';
 
 const bare = handle => handle ? handle.replace(/^@/, '') : null;
@@ -556,6 +557,10 @@ export function createLiveCompany({ client, name, files = null }) {
         announced: one.type === 'notice.broadcast', afar: !!one.cross_company, chat: one.origin?.type === 'conversation' ? 'C-' + one.origin.id : null }))),
       /** What work has cost, over "1h", "24h", "7d", "30d" or "all": of "all" the company, or of "P:web", "@riley", "T-12" or "S-7". See spend.js for what it gives. */
       cost: (of, window) => shaped(client.watch.custom(`cost:${of}:${window}`, signal => client.api.cost.burn({ ...burnScope(of), window }, signal), 30000), burn => costOf(burn, addressOfRef)),
+      /** How full the limits of an account were each time they reset; see fullness.js for what it gives. */
+      fullness: account => shaped(client.watch.custom('fullness:' + account, signal => client.api.accounts.history(account, signal), 60000), fullnessOf),
+      /** The same of the accounts that were deleted, all of them at once. */
+      goneAccounts: () => shaped(client.watch.custom('fullness of those gone', signal => client.api.accounts.usageHistory(signal), 60000), all => all.map(fullnessOf)),
       activity: handle => shaped(client.watch.staffActivity(handle), activity => activity.events.map(event => ({ at: when(event.at), text: event.summary }))),
       /** The turn an agent is in, or null: { key, of, session, turns, stopping }. The key is that turn's alone. */
       turn: handle => shaped(client.watch.staff(handle), person => {
@@ -686,6 +691,7 @@ export function createLiveCompany({ client, name, files = null }) {
       if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'cost') { const name = id === 'all' ? null : id[0] === '@' ? personOf(id.slice(1))?.name ?? id : id.replace(/^P:/, ''); return { kind: 'cost', icon: 'cost', title: name ? 'Cost of ' + name : 'Cost', of: id }; }
+      if (kind === 'limits') return { kind: 'limits', icon: 'gauge', title: 'Limits over time' };
       if (kind === 'notices') return { kind: 'notices', icon: 'attention', title: 'Notices' };
       if (kind === 'decision') { const decision = seenDecisions.get(id) ?? { id, question: id }; return { kind: 'decision', icon: 'decision', title: `${decision.id} Decision`, short: decision.id, decision }; }
       return { kind: 'missing', icon: 'more', title: address };
