@@ -20,7 +20,7 @@ function setUp({ available = true, grantAfter = 0, answer = () => json({ said: '
   const vault = { available, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: key => { kept.delete(key); } };
   const fetch = async (url, init = {}) => {
     asked.push({ url, ...init });
-    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) : null;
+    const path = new URL(url).pathname, body = path.startsWith('/api/auth/') && init.body ? JSON.parse(init.body) : null;
     if (path === '/api/auth/status') return json({ bootstrapped: true, remember_allowed: true });
     if (path === '/api/auth/login' && grantAfter) await new Promise(resolve => setTimeout(resolve, grantAfter));   // granted whether or not anyone still waits
     if (path === '/api/auth/login') return body.password !== 'right' ? json({ error: 'Not known' }, 401)
@@ -70,6 +70,14 @@ test('setting up a new server is a sign-in like any other', async () => {
   const before = asked.length;
   assert.equal((await ask(relay, '/api/auth/setup')).status, 404, 'it is only ever posted');
   assert.equal(asked.length, before);
+});
+
+test('a file reaches the server as it is', async () => {
+  const { asked, make } = setUp(), bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+  const answer = await make().answer(new Request('app://page/api/serve/update/upload', { method: 'POST', body: bytes, headers: { 'content-type': 'application/octet-stream' } }));
+  assert.equal(answer.status, 200);
+  assert.deepEqual(new Uint8Array(asked.at(-1).body), bytes);
+  assert.equal(asked.at(-1).headers['content-type'], 'application/octet-stream');
 });
 
 test('a page cannot ask for a credential to be renewed', async () => {

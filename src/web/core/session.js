@@ -140,7 +140,7 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
   /**
    * fetch for the Serve API: `path` starts with "/api/". In token mode it adds the credential, renews it when
    * it is about to expire, and after a refused request renews once and repeats the request. A refused request
-   * was not carried out, so repeating it is safe; the body must be a string so it can be sent again.
+   * was not carried out, so repeating it is safe; the body must be a string or a buffer so it can be sent again.
    * A request is only ever repeated for the sign-in it was first sent for.
    */
   async function authorised(path, init = {}) {

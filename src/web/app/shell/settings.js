@@ -55,7 +55,7 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
 export function showSettings(state, pages = [], first = 'appearance', { alone = false } = {}) {
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
-  const rows = new Map();
+  const rows = new Map(), withheld = new Set();
   let at = { page: null, item: null }, shown = null, saved = {}, draft = {};
 
   const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
@@ -100,19 +100,46 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     return el('input', { class: 'field', type: field.kind === 'secret' ? 'password' : 'text', ...(field.kind === 'secret' ? { autocomplete: 'off' } : PLAIN), value: value ?? '', 'aria-label': name, oninput: event => onChange(event.target.value) });
   };
   // Something done at once. What cannot be undone asks first, in place.
-  const act = (label, { danger, confirm, run }, after) => {
+  // `confirm` may be a function that finds out what to ask. `file` names the kinds of file to pick one of, for run(file).
+  const act = (label, { danger, primary, disabled, confirm, keep = 'Keep', file, run }, after) => {
     const holder = el('span', { class: 'act' });
-    const rest = () => fill(holder, el('button', { class: 'button' + (danger ? ' danger' : ''), onclick: () => confirm ? ask() : done() }, label));
-    const ask = () => fill(holder, el('span', { class: 'confirm' }, confirm), el('button', { class: 'button danger', onclick: () => done() }, label), el('button', { class: 'button', onclick: rest }, 'Keep'));
-    const done = async () => {
-      try { await run(); await after(); }
-      catch (error) { fill(holder, el('span', { class: 'confirm refused', role: 'alert' }, error.message), el('button', { class: 'button', onclick: rest }, 'Close')); }
+    const pick = () => { const picker = el('input', { type: 'file', accept: file, onchange: () => { if (picker.files[0]) done(picker.files[0]); } }); picker.click(); };
+    const rest = () => fill(holder, el('button', { class: 'button' + (danger ? ' danger' : primary ? ' primary' : ''), disabled, onclick: () => confirm ? ask() : file ? pick() : done() }, label));
+    const ask = async () => {
+      let says = confirm;
+      if (typeof confirm === 'function') try { holder.firstChild.disabled = true; says = await confirm(); } catch (error) { return refuse(error); }
+      fill(holder, el('span', { class: 'confirm' }, says), el('button', { class: 'button danger', onclick: () => done() }, label), el('button', { class: 'button', onclick: rest }, keep));
+    };
+    const refuse = error => fill(holder, el('span', { class: 'confirm refused', role: 'alert' }, error.message), el('button', { class: 'button', onclick: rest }, 'Close'));
+    const done = async given => {
+      const mine = opening;
+      for (const button of holder.querySelectorAll('button')) button.disabled = true;   // once is enough
+      try {
+        const doing = run(given);
+        if (shown.again?.()) draw();   // a page that says what is under way says it from the start
+        await doing;
+        if (mine === opening) await after();
+      } catch (error) { refuse(error); }
     };
     rest();
     return holder;
   };
   // After something is done the page is read again, since what it shows may have changed.
-  const redraw = async () => { const top = body.scrollTop; if (shown.load) await shown.load(); if (!dirty()) { saved = shown.values ? shown.values() : {}; draft = clone(saved); } draw(); body.scrollTop = top; };
+  const redraw = async () => {
+    const mine = opening;
+    if (shown.load) await shown.load();
+    if (mine !== opening) return;   // another page was opened meanwhile
+    const top = body.scrollTop;
+    if (!dirty()) { saved = shown.values ? shown.values() : {}; draft = clone(saved); }
+    draw(); body.scrollTop = top;
+  };
+  // A page with something under way says how soon it is to be read again.
+  let timer = null;
+  const follow = () => {
+    clearTimeout(timer);
+    const wait = shown.again?.(), mine = opening;
+    if (wait) timer = setTimeout(() => { if (!body.isConnected || mine !== opening) return; if (find.value) follow(); else redraw().catch(follow); }, wait);
+  };
 
   const list = field => {
     const items = draft[field.key], holder = el('div', { class: 'edit-list' });
@@ -162,8 +189,8 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
   const fieldRow = field => {
     const wide = ['long', 'list', 'table'].includes(field.kind);
     const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? el('span', { class: 'value' }, field.value)
-      : field.kind === 'action' ? act(field.label, field, redraw) : input(field, draft, value => changed(field.key, value));
-    return el('div', { class: 'setting' + (wide ? ' wide' : ''), dataset: { key: field.key } },
+      : field.kind === 'action' ? act(field.button ?? field.label, field, redraw) : input(field, draft, value => changed(field.key, value));
+    return el('div', { class: 'setting' + (wide ? ' wide' : ''), role: field.alert ? 'alert' : null, dataset: { key: field.key } },
       el('span', { class: 'label' }, field.label), field.help ? el('span', { class: 'help' }, field.help) : null,
       el('span', { class: 'control' }, control, field.source ? el('span', { class: 'source' }, field.source) : null));
   };
@@ -180,6 +207,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
       sectionsOf(shown).map(section => el('section', { class: 'settings-section' + (section.danger ? ' danger' : '') + (section.level ? ' level' : '') },
         section.pick ? el('div', { class: 'level-head' }, el('h4', {}, section.title), pickOf(section.pick)) : section.title ? el('h4', {}, section.title) : null, section.about ? el('p', { class: 'about' }, section.about) : null, section.fields.map(fieldRow))));
     drawBar();
+    follow();
   }
   /** Goes to a page, or to one of its items. Refused while there are changes to save or discard. */
   let opening = 0;
@@ -209,7 +237,7 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
 
   // Finding a setting by what it is called or what it does, across every page.
   const quietly = read => { try { return read(); } catch { return []; } };   // a page not read yet has nothing to find in it
-  const everything = () => all.flatMap(page => [
+  const everything = () => all.filter(page => !withheld.has(page.id)).flatMap(page => [
     { page, label: page.title, help: page.about },
     ...quietly(() => sectionsOf(page).flatMap(section => section.fields.map(field => ({ page, key: field.key, label: field.label, help: field.help })))),
     ...(page.items ? quietly(() => page.items.list().flatMap(item => [{ page, item, label: item.title, help: item.detail },
@@ -229,6 +257,11 @@ export function showSettings(state, pages = [], first = 'appearance', { alone = 
     return inScope.length ? [el('div', { class: 'section-title' }, scope),
       inScope.map(page => { const row = el('button', { class: 'row', onclick: () => open(page.id) }, page.title); rows.set(page.id, row); return row; })] : null;
   }));
+  // A page the server may not have is listed once it says that it does.
+  for (const page of all.filter(one => one.offered)) {
+    withheld.add(page.id); rows.get(page.id).hidden = true;
+    void page.offered().then(yes => { if (yes) { withheld.delete(page.id); rows.get(page.id).hidden = false; } });
+  }
   const close = showOverlay(el('div', { class: 'window settings' + (alone ? ' alone' : '') }, alone ? null : nav,
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, heading,
       el('button', { class: 'icon-button', 'aria-label': 'Close settings', onclick: () => close() }, icon('close'))), body, bar)), { label: 'Settings' });

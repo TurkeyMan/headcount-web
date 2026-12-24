@@ -5,6 +5,7 @@ import { stack } from '../shell/settings.js';
 import { ago } from '../../core/format.js';
 import { handleFromName } from '../../core/staff.js';
 import { byStrength } from './company.js';
+import { updatesPage } from './updates.js';
 
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
 const sameAs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -23,10 +24,11 @@ const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile
 export function liveSettings(client, company, serve = null) {
   const api = client.api;
   // Asks Serve itself. What it refuses is said in its own words.
-  const ask = async (path, body) => {
-    const response = await serve.fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const ask = async (path, body, signal) => {
+    const plain = body instanceof ArrayBuffer;   // a file goes as it is
+    const response = await serve.fetch(path, body === undefined ? { signal } : { signal, method: 'POST', headers: { 'content-type': plain ? 'application/octet-stream' : 'application/json' }, body: plain ? body : JSON.stringify(body) });
     const given = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(given.error ?? given.message ?? `Serve answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(given.error ?? given.message ?? `Serve answered ${response.status}`), { status: response.status });
     return given;
   };
   const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
@@ -94,7 +96,8 @@ export function liveSettings(client, company, serve = null) {
           { key: 'user', label: 'User', kind: 'choice', options: admin.users.filter(user => !user.disabled_at).map(user => ({ value: String(user.id), label: user.username })) },
           { key: 'company', label: 'Company', kind: 'choice', options: admin.companies.map(one => ({ value: one.id, label: one.name })) },
           { key: 'handle', label: 'As which person of it (their handle)', kind: 'text' }],
-          run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] }];
+          run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] },
+    updatesPage(ask)];
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null, forge = { accounts: [] };
   const MAY = { read_only: 'look only', read_write: 'may push' };
   const forgeOf = id => forge.accounts.find(one => String(one.id) === id) ?? { id, state: 'gone', repositories: [] };

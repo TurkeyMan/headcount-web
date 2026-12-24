@@ -75,6 +75,7 @@
 .setting:first-child { padding-top: 0; }
 .setting .label { font-weight: 600; }
 .setting .help { grid-column: 1; color: var(--ink-2); font-size: var(--text-small); }
+.setting .help .link { text-decoration: underline; }
 .setting .control { grid-column: 2; grid-row: 1 / span 2; }
 .setting .source { color: var(--ink-3); font-size: var(--text-small); }
 
