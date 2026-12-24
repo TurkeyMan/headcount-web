@@ -1,7 +1,8 @@
 // The new interface on a server that has neither a company nor a person: it asks for both and opens the workspace.
 // The server under test is told of here as a new one; that a real one makes them is for the server's own tests.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -94,5 +95,5 @@ try {
   await web?.close();
   files.close();
   h.db.raw.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 }
