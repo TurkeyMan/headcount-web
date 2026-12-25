@@ -26,11 +26,12 @@
 .setting.wide { grid-template-columns: minmax(0, 1fr); }
 .setting.wide .control { grid-column: 1; grid-row: auto; margin-top: 6px; }
 .setting.found { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: var(--radius); }
-.setting .control { display: grid; justify-items: end; gap: 3px; }
-.setting.wide .control { justify-items: stretch; }
+.setting .control { display: grid; justify-items: end; gap: 3px; text-align: right; }
+.setting.wide .control { justify-items: stretch; text-align: left; }
 .setting .control > .field { width: 260px; }
 .setting.wide .control > .field { width: 100%; }
 .setting .value { font-weight: 600; }
+.setting:not(.wide) .control :is(.value, .source) { max-width: 380px; overflow-wrap: anywhere; }
 .field.long { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
 /* It grows with its text, as far as leaves the rest of the page in sight. */
 .settings .field.long { field-sizing: content; min-height: 56px; max-height: 65vh; }

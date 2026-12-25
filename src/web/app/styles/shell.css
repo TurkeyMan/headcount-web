@@ -89,7 +89,8 @@ button.fold-toggle:hover { color: var(--ink); }
 
 /* Attention is always present: a strip above every mode. */
 .attention-strip { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--waiting-soft); color: var(--ink); text-align: left; flex: none; }
-.navigator .full { padding: 4px 8px; border-top: 1px solid var(--line); background: var(--waiting-soft); font-size: var(--text-small); flex: none; }
+.navigator .full { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 4px 8px; border-top: 1px solid var(--line); background: var(--waiting-soft); font-size: var(--text-small); flex: none; }
+.navigator .full .link { text-decoration: underline; }
 .attention-strip:hover { filter: brightness(.97); }
 .attention-strip .icon { color: var(--waiting); }
 .attention-strip .main { flex: 1; min-width: 0; font-size: var(--text-small); }

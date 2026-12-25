@@ -6,6 +6,7 @@ import { ago } from '../../core/format.js';
 import { handleFromName } from '../../core/staff.js';
 import { asks } from './ask.js';
 import { byStrength } from './company.js';
+import { runningPage } from './running.js';
 import { updatesPage } from './updates.js';
 
 const listOf = (given, key) => Array.isArray(given) ? given : given?.[key] ?? [];
@@ -100,7 +101,9 @@ export function liveSettings(client, company, serve = null) {
   // Who may sign in and what they may open: for an administrator of the server only, which Serve checks on every request.
   // Asked with a POST, as a browser says only then which page asks, and Serve wants to know for all that is the server's own.
   const readAdmin = async () => { admin = await ask('/api/serve/admin', {}); };
-  const server = !serve || client.watch.state().value?.server_admin === false ? [] : [
+  const running = serve && client.watch.state().value?.server_admin !== false ? runningPage(ask) : null;
+  const server = !running ? [] : [
+    running,
     { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can open is set under Company access.',
       load: readAdmin,
       sections: () => [{ fields: [{ key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['email', 'Email'], ['admin', ''], ['state', '']],
@@ -423,6 +426,8 @@ export function liveSettings(client, company, serve = null) {
             sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] } : null }]) },
     ...server,
     { id: 'host', scope: 'Server', title: 'How it was started', about: 'The options the host and the server run with. They are set where those are started, not here.',
+      // The page of the settings says it all, and a server without either does not know the question.
+      offered: async () => !await running?.offered() && api.settings().then(() => true, error => error.status !== 404),
       async load() { options = await api.settings(); },
       sections: () => [...new Set(options.rows.map(row => row.group))].map(group => ({ title: group, fields: options.rows.filter(row => row.group === group).map(row => (
         { key: row.key, label: row.key, help: row.description, kind: 'info', value: String(row.observed ?? row.default ?? ''), source: [row.source, row.applies].filter(Boolean).join(' · ') })) })) },

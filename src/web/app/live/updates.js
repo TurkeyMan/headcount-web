@@ -5,14 +5,11 @@ import { ago, when } from '../../core/format.js';
 import { within } from '../../core/session.js';
 import { el } from '../ui/dom.js';
 import { createStore } from '../ui/store.js';
+import { UNDONE_MS, gone, mayRestart, restart as askRestart } from './restart.js';
 
 const HOUR = 3_600_000, NEWS_MS = 10 * 60_000;
-/** How long to wait for an answer: to a reading, to a change, to a file, which has to be sent first, and to a restart. */
-const READ_MS = 8_000, CHANGE_MS = 15_000, FILE_MS = 20 * 60_000, RESTART_MS = 10_000;
-/** A server that still answers as before this long after it was asked to restart is not doing it, whatever it said. */
-const UNDONE_MS = 60_000;
-/** Whether a request failed because nobody was there to answer, as while the server restarts. */
-const gone = error => !error.status || [502, 503, 504].includes(error.status);
+/** How long to wait for an answer: to a reading, to a change, and to a file, which has to be sent first. */
+const READ_MS = 8_000, CHANGE_MS = 15_000, FILE_MS = 20 * 60_000;
 
 /**
  * ask(path, body, signal): asks the server with a POST and gives its answer. What it refuses is thrown, with the `status` it
@@ -83,18 +80,12 @@ export function updatesPage(ask, clock = () => Date.now()) {
     await change('automatic')({ mode });
     if (failed) { const why = failed; failed = null; throw new Error(why); }
   }
-  /** Restarts. The answer may be lost with the server that gives it, so what became of it is read from the server afterwards. */
   async function restart() {
     if (sending || next) return;
     const mine = next = { to: now.staged, since: clock(), silent: false };
     kept = failed = null;
-    try { await within(RESTART_MS, signal => ask('/api/serve/restart', { dry_run: false }, signal)); }
-    catch (error) { if (!gone(error) && next === mine) { next = null; failed = error.message; } }
-  }
-  /** What a restart would stop, as a question. */
-  async function mayRestart() {
-    const working = (await within(RESTART_MS, signal => ask('/api/serve/restart', { dry_run: true }, signal))).interrupted.length;
-    return working ? `Restart now? ${working === 1 ? '1 agent is' : working + ' agents are'} working, and will be stopped and started again.` : 'Restart now? No agent is working.';
+    try { await askRestart(ask); }
+    catch (error) { if (next === mine) { next = null; failed = error.message; } }
   }
 
   function sections() {
@@ -117,7 +108,7 @@ export function updatesPage(ask, clock = () => Date.now()) {
     }
     return [{ fields },
       ...(idle() && now.staged ? [{ title: `Version ${now.staged} is ready`, about: (planned() ? `The server restarts into it by itself as soon as no agent is working${now.restart ? `, and ${when(now.restart.at_latest)} at the latest` : ''}.` : 'It runs once the server is restarted.') + ' It is on trial for a minute then, and if it fails the version before it comes back by itself.',
-        fields: [{ key: 'restart', label: planned() ? 'Restart the server now' : 'Restart the server', help: 'Everyone is without it for a moment.', kind: 'action', button: 'Restart', primary: true, disabled, confirm: mayRestart, keep: 'Not now', run: restart },
+        fields: [{ key: 'restart', label: planned() ? 'Restart the server now' : 'Restart the server', help: 'Everyone is without it for a moment.', kind: 'action', button: 'Restart', primary: true, disabled, confirm: () => mayRestart(ask), keep: 'Not now', run: restart },
           ...(planned() ? [{ key: 'hold', label: 'Restart it yourself, later', help: 'From then on the server only says when a new version is out.', kind: 'action', button: 'Do not restart by itself', disabled, run: () => setMode('tell') }] : [])] }] : []),
       ...(idle() && now.automatic ? [{ title: 'By itself', fields: [{ key: 'automatic', label: 'When a new version is out', kind: 'choice', options: MODES,
         help: 'The server looks every few hours. To change over it restarts, when no agent is working, or after a while if one always is. A version that fails is taken out again and not tried twice.' }] }] : []),

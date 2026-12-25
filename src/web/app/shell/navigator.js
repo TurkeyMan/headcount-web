@@ -36,9 +36,9 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
 
 /**
  * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
- * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket, onChat starts a chat, onWorker(pool) starts a worker on something. Gives { draw(mode) }.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onFull() gives what opens the limit of agents working at once, or null where the person may not change it, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket, onChat starts a chat, onWorker(pool) starts a worker on something. Gives { draw(mode) }.
  */
-export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onHire = null, onTicket = null, onChat = null, onWorker = null }) {
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onFull = () => null, onHire = null, onTicket = null, onChat = null, onWorker = null }) {
   // What the person has narrowed or folded, kept while the app is open.
   const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false, concluded: false };
   let mode = 'attention';
@@ -184,7 +184,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
   const accountLimits = account => el('span', { class: 'account' }, el('span', { class: 'account-name truncate' }, account.name), account.windows.map(meter));
 
   function drawNow() {
-    const scrolled = root.querySelector('.navigator-body')?.scrollTop ?? 0, first = sample.attention[0];
+    const scrolled = root.querySelector('.navigator-body')?.scrollTop ?? 0, first = sample.attention[0], raise = sample.full ? onFull() : null;
     if (!view.adding) view.form = null;
     keepTyping(root, () => fill(root,
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
@@ -197,7 +197,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
         el('span', { class: 'main truncate' }, el('b', {}, `${sample.attention.length} waiting`), ' · ', first.title)) : null,
       el('div', { class: 'navigator-body scroll' }, lists[mode]()),
       // So is how much of each account is used, and that no more agents can start.
-      sample.full ? el('div', { class: 'full', role: 'status', title: 'Those waiting start as others finish. The limit is for the whole server and is set as max_agents in its headcount.conf.' }, el('b', {}, 'No free place'), ' · ', sample.full) : null,
+      sample.full ? el('div', { class: 'full', role: 'status', title: 'Those waiting start as others finish. The limit is for the whole server' + (raise ? '.' : ', and is set as max_agents in its headcount.conf or where it is started.') }, el('span', {}, el('b', {}, 'No free place'), ' · ', sample.full), raise ? el('button', { class: 'link', onclick: raise }, 'Change the limit') : null) : null,
       el('button', { class: 'limits', 'aria-label': 'Usage limits', onclick: onLimits }, sample.accounts.map(accountLimits)),
       sample.notice ? el('div', { class: 'sample-flag' }, sample.notice) : null));
     root.querySelector('.navigator-body').scrollTop = scrolled;
