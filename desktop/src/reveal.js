@@ -5,9 +5,6 @@ import { execFile } from 'node:child_process';
 import { lstat, readFile } from 'node:fs/promises';
 import { join, posix, win32 } from 'node:path';
 
-/** Whether the server at `origin` runs on this computer, so that its paths are paths here. */
-export const isHere = origin => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
-
 const rules = platform => platform === 'win32' ? win32 : posix;
 
 /** A whole path, tidied, or null. On Windows it starts with a drive, and no part ends in what Windows would leave out. */

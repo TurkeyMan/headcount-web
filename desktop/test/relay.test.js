@@ -237,7 +237,7 @@ test('a web client names its server, and only one that a person could have named
   assert.equal(await named('https://name.example:4780'), 'https://name.example:4780');
   assert.deepEqual(asked, [['https://name.example/app/server.json', 'error', 'omit']]);
   assert.equal(await named('http://127.0.0.1:4780', 'http://127.0.0.1:80'), 'http://127.0.0.1:4780');
-  for (const bad of ['http://name.example:4780', 'http://127.0.0.1:4780', 'file:///c:/x', '', undefined]) assert.equal(await named(bad), null, bad);
+  for (const bad of ['http://name.example:4780', 'http://127.0.0.1:4780', 'https://127.0.0.1:4780', 'https://localhost', 'https://serve.localhost', 'https://[::1]', 'file:///c:/x', '', undefined]) assert.equal(await named(bad), null, bad);
   assert.equal(await serverNamedAt('https://name.example', says('<!doctype html>')), null);
   assert.equal(await serverNamedAt('https://name.example', says({ address: 'https://name.example:4780' }, 404)), null);
   assert.equal(await serverNamedAt('https://name.example', () => Promise.reject(new Error('net::ERR_FAILED'))), null);

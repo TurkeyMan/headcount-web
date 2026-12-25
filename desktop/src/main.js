@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
-import { CHOOSER, hostOf, OWN, pageHost, pageOf, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
+import { CHOOSER, hostOf, isHere, OWN, pageHost, pageOf, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { giveManners } from './manners.js';
 import { createNotices } from './notices.js';
 import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
-import { foldersOf, isHere, onlyHere, reveal } from './reveal.js';
+import { foldersOf, onlyHere, reveal } from './reveal.js';
 import { createVault, readJson, writeWhole } from './vault.js';
 import { createWindows } from './windows.js';
 
