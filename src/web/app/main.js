@@ -3,11 +3,12 @@
 // After sign-in it starts the workspace on the chosen company.
 import { browser } from '../core/browser.js';
 import { createCompanyClient } from '../core/client.js';
-import { loadCompanyRegistry } from '../core/company.js';
-import { loadServeUser, SignInRequired, userHeaders } from '../core/identity.js';
+import { SignInRequired } from '../core/identity.js';
 import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
+import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
 import { liveSettings } from './live/settings.js';
+import { showNewCompany } from './shell/company-forms.js';
 import { startShell } from './shell/shell.js';
 
 const app = document.getElementById('app');
@@ -243,10 +244,7 @@ function setUp(session, rememberAllowed) {
 
 /** Signed in: choose a company and open it. */
 async function enter(session, remember) {
-  const { companies } = await within(START_MS, async signal => {
-    const fetch = (path, init) => session.fetch(path, { ...init, signal });
-    return loadCompanyRegistry({ fetch, headers: userHeaders(await loadServeUser(fetch)) });
-  });
+  const companies = await serverCompanies(session.fetch).list();
   const last = secondary ? server.window.company : remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
   if (companies.length === 0 || company) return open(session, remember, companies, company);
@@ -283,9 +281,16 @@ async function open(session, remember, companies, company) {
     close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView, tone: desktop.tone };
   const say = toSay;
   toSay = null;
+  // Whether another company can be added is asked at the start, so that the menu knows when it opens.
+  const inServer = serverCompanies(session.fetch);
+  let mayAdd = false;
+  if (company && !secondary && client.watch.state().value?.server_admin !== false) void inServer.mayAdd().then(may => { mayAdd = may; });
+  const others = companies.filter(one => one.id !== company?.id), goTo = (companies, to) => onward(session, remember, () => open(session, remember, companies, to));
   const shell = startShell(app, { company: live.company, memory, windows, say, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
-    ...(companies.length > 1 ? ['divider', ...companies.filter(one => one.id !== company?.id).map(one => ({ label: 'Switch to ' + one.name, run: () => onward(session, remember, () => open(session, remember, companies, one)) }))] : []),
+    ...(others.length || mayAdd ? ['divider'] : []),
+    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one) })),
+    ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
     'divider',
     { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); await signInAgain(session); } },
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),

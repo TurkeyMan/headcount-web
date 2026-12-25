@@ -8,7 +8,8 @@ let named = 0;
 /**
  * Shows a form. `go` names what it does, and run(values, changed) does it: `values` holds every field by key, `changed` only
  * those the person changed. The form closes once that is done; what is thrown is shown in it. Where it is not known whether it
- * was done, that is said, and from then on only a button for just that does it again.
+ * was done, that is said, and from then on only a button for just that does it again. What is thrown may then have `look`, for
+ * what was found meanwhile: { says, ways: { label, run }[] }. A way closes the form, and is taken instead of doing it again.
  *   fields  { key, label, value?, kind?, help?, required?, max?, options? } where kind is one of
  *             text (as when none is given), long, date, choice (options: { value, label }), many (the same options,
  *             any number of them; its value is a list)
@@ -67,7 +68,8 @@ export function showForm({ title, about, fields, go, run, other = null }) {
     try { await what(); close(); return; }
     catch (error) {
       unknown = error.code === 'OUTCOME_UNKNOWN';
-      fill(said, unknown ? ['The answer was lost, so this may have been done. Look before you do it again. ', el('button', { class: 'link', type: 'button', onclick: () => act(what, name) }, name + ' again')] : error.message);
+      fill(said, unknown ? ['The answer was lost, so this may have been done. ', error.look?.says ?? 'Look before you do it again. ',
+        (error.look?.ways ?? []).flatMap(way => [el('button', { class: 'link', type: 'button', onclick: () => { close(); way.run(); } }, way.label), ' · ']), el('button', { class: 'link', type: 'button', onclick: () => act(what, name) }, name + ' again')] : error.message);
     }
     busy = false;
     // A form whose submit button is disabled is not sent by Enter either.
