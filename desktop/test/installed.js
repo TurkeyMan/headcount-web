@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
@@ -21,14 +21,13 @@ try {
   assert.equal(page.url(), 'app://headcount/app/');
   console.log('PASS the packed app opens and asks which server to use');
   // Not started here: it would keep its company in the folder of whoever runs this.
-  if (existsSync(join(dirname(realpathSync(program)), 'resources', 'server'))) {
-    await page.getByRole('heading', { name: 'On this computer' }).waitFor();
-    console.log('PASS it offers to run the server packed with it');
-  }
+  await page.getByRole('heading', { name: 'On this computer' }).waitFor();
+  console.log('PASS it offers to run the server packed with it');
   // On Linux a sandbox can be missing. A page shut in has process numbers of its own and may ask the system for little (seccomp).
   if (process.platform === 'linux') {
     const read = (id, name) => { try { return readFileSync(`/proc/${id}/${name}`, 'utf8'); } catch { return ''; } };
-    const pages = readdirSync('/proc').filter(id => /^\d+$/.test(id) && read(id, 'cmdline').includes('--type=renderer')).map(id => read(id, 'status'));
+    const ours = id => id === String(child.pid) || Number(id) > 1 && ours(/^PPid:\t(\d+)/m.exec(read(id, 'status'))?.[1] ?? 0);
+    const pages = readdirSync('/proc').filter(id => /^\d+$/.test(id) && read(id, 'cmdline').includes('--type=renderer') && ours(id)).map(id => read(id, 'status'));
     assert.ok(pages.length > 0 && pages.every(status => /^NSpid:\t\d+\t\d+/m.test(status) && /^Seccomp:\t2$/m.test(status)), 'a page is not shut in:\n' + pages.join('\n'));
     console.log('PASS its pages are shut in');
   }
