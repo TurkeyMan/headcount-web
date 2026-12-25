@@ -1,7 +1,8 @@
 // What of a server's paths is shown in the file manager, and what is not even looked for.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { foldersOf, isHere, onlyHere, reveal } from '../src/reveal.js';
+import { isHere } from '../src/addresses.js';
+import { foldersOf, onlyHere, reveal } from '../src/reveal.js';
 
 const MOUNTS = ['22 1 8:1 / / rw - ext4 /dev/sda1 rw', '30 22 0:40 / /home/ada/far rw - nfs4 host:/x rw', '31 22 0:41 / /home/ada/my\\040share rw shared:1 - cifs //host/x rw',
   '32 22 0:42 / /home/ada/auto rw - autofs systemd-1 rw', '33 22 0:43 / /home/ada/strange rw - fuse.sshfs host: rw', '34 22 8:2 / /home/ada/twice rw - ext4 /dev/sdb rw', '35 34 0:44 / /home/ada/twice rw - nfs host:/x rw', ''].join('\n');
@@ -89,5 +90,6 @@ test('files are offered only in the folders that are on this computer', async ()
 });
 
 test('only a server on this computer has paths here', () => {
-  assert.deepEqual(['http://127.0.0.1:4780', 'http://localhost:1', 'http://[::1]:1', 'https://localhost', 'https://serve.example', 'https://localhost.example', 'https://10.0.0.2'].map(isHere), [true, true, true, true, false, false, false]);
+  for (const here of ['http://127.0.0.1:4780', 'http://localhost:1', 'http://[::1]:1', 'https://localhost', 'https://LOCALHOST.', 'https://serve.localhost', 'https://127.1', 'https://127.9.9.9', 'https://2130706433', 'https://0.0.0.0', 'https://[::]', 'https://[::ffff:127.0.0.1]']) assert.equal(isHere(here), true, here);
+  for (const not of ['https://serve.example', 'https://localhost.example', 'https://notlocalhost', 'https://127.0.0.1.example', 'https://10.0.0.2', 'https://[::2]', 'https://[::ffff:10.0.0.2]']) assert.equal(isHere(not), false, not);
 });

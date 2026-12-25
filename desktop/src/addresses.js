@@ -8,6 +8,9 @@ export const SCHEME = 'app';
 /** The host of the page that asks which server to use. It stands for no server. */
 export const CHOOSER = 'headcount';
 
+/** Whether `origin` is this computer by any of the names it has for itself, so that a server there has its paths here. */
+export const isHere = origin => /^((.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(7f[\da-f]{2}:[\da-f]+|0:0)\])$/.test(new URL(origin).hostname);
+
 /** A server's address as the app keeps it, such as "https://serve.example". Throws, in words for the person, where it cannot be used. */
 export function serverOrigin(typed) {
   let url;
@@ -26,7 +29,7 @@ export async function serverNamedAt(origin, fetch) {
   try {
     const answer = await fetch(origin + '/app/server.json', { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) });
     const named = answer.ok ? serverOrigin((await answer.json()).address) : null;
-    return named?.startsWith('https:') || origin.startsWith('http:') ? named : null;
+    return named && isHere(named) && !isHere(origin) ? null : named;
   } catch { return null; }
 }
 
