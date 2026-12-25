@@ -4,6 +4,7 @@
 import { stack } from '../shell/settings.js';
 import { ago } from '../../core/format.js';
 import { handleFromName } from '../../core/staff.js';
+import { asks } from './ask.js';
 import { byStrength } from './company.js';
 import { updatesPage } from './updates.js';
 
@@ -54,13 +55,7 @@ const agentReach = person => person.kind !== 'agent' || person.codex_sandbox_edi
 export function liveSettings(client, company, serve = null) {
   const api = client.api;
   // Asks Serve itself. What it refuses is said in its own words.
-  const ask = async (path, body, signal) => {
-    const plain = body instanceof ArrayBuffer;   // a file goes as it is
-    const response = await serve.fetch(path, body === undefined ? { signal } : { signal, method: 'POST', headers: { 'content-type': plain ? 'application/octet-stream' : 'application/json' }, body: plain ? body : JSON.stringify(body) });
-    const given = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(given.error ?? given.message ?? `Serve answered ${response.status}`), { status: response.status });
-    return given;
-  };
+  const ask = serve && asks(serve.fetch);
   const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
   let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
   const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
