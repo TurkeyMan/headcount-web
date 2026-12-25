@@ -31,12 +31,13 @@ try {
   const account = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   const PUBLIC = 'https://headcount.example', problems: string[] = [], dropped: string[] = [], logins: any[] = [];
   let up = true, knows = true, hold = 0, remembers = true, behindProxy = false, stalls: string[] = [], users = Infinity;
+  const open = new Set<object>();   // what was asked and is left without an answer
   const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
   await context.route(PUBLIC + '/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname, headers = { 'access-control-allow-origin': files.origin, 'access-control-expose-headers': 'Retry-After' };
     const drop = () => { dropped.push(path); return behindProxy ? route.fulfill({ status: 502, headers, body: 'Bad Gateway' }) : route.abort('connectionclosed'); };
     const on = (changes = {}) => route.fetch({ url: web!.url + path + new URL(request.url()).search, ...changes }).then(response => route.fulfill({ response }));
-    if (stalls.some(one => path.startsWith(one)) || path === '/api/auth/me' && users-- <= 0) return;   // the connection stays open
+    if (stalls.some(one => path.startsWith(one)) || path === '/api/auth/me' && users-- <= 0) return void open.add(request);   // the connection stays open
     if (!up) return drop();
     if (path === '/api/auth/login') {
       logins.push(request.postDataJSON());
@@ -51,6 +52,7 @@ try {
   await context.route(files.origin + '/app/server.json', route => named ? route.fulfill({ json: { address: named } }) : route.fulfill({ status: 404, body: 'Not found' }));
   const page = await context.newPage();
   page.on('pageerror', error => problems.push(String(error)));
+  page.on('requestfailed', request => open.delete(request));
   const form = page.getByRole('heading', { name: 'Sign in to Headcount' }), shell = page.locator('.shell'), button = page.getByRole('button', { name: 'Sign in', exact: true });
   const signIn = async (password = account.password, remember = false) => {
     await page.getByLabel('Name').fill(account.login);
@@ -143,11 +145,12 @@ try {
   }
   pass('when it does not answer someone signed in, they can try again or sign in again');
 
-  // Nor is it waited for without end when it leaves the connection open instead. The page's clock is moved on here.
+  // Nor is it waited for without end when it leaves the connection open instead. The page's clock is moved on here,
+  // but only while something is left without an answer: what is answered has the time it needs, however busy the machine.
   behindProxy = false; remembers = true;
   await page.clock.install();
   const unreached = page.getByRole('heading', { name: 'Could not reach the server' });
-  const passes = async (until: typeof unreached) => { for (let i = 0; i < 40 && !await until.isVisible(); i++) { await page.clock.fastForward(2000); await new Promise(done => setTimeout(done, 100)); } assert.ok(await until.isVisible()); };
+  const passes = async (until: typeof unreached) => { for (const end = Date.now() + 30_000; Date.now() < end && !await until.isVisible();) { if (open.size) await page.clock.fastForward(2000); await new Promise(done => setTimeout(done, 100)); } assert.ok(await until.isVisible()); };
   await signOut();
   await form.waitFor();
   stalls = ['/api/auth/login'];
@@ -169,7 +172,7 @@ try {
     await page.getByRole('button', { name: 'Sign in again' }).waitFor();
     stalls = [];
     await page.getByRole('button', { name: 'Try again' }).click();
-    await passes(shell);
+    await shell.waitFor();
   }
   // It says who is signed in once, and is silent when the workspace asks again. What is given up is not left under way.
   const given: string[] = [], failed = (request: { url(): string }) => { given.push(new URL(request.url()).pathname); };

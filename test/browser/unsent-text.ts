@@ -38,7 +38,7 @@ try {
   const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
   /** Waits until just `count` windows are open: the browser lets go of one a moment after it was closed. */
-  const onlyOpen = async (count: number) => { while (await one.page.evaluate(async () => (await navigator.locks.query()).held!.filter(lock => /^headcount:window:(?!early:)/.test(lock.name!)).length) !== count) await one.page.waitForTimeout(50); };
+  const onlyOpen = async (count: number, seenFrom = one.page) => { while (await seenFrom.evaluate(async () => (await navigator.locks.query()).held!.filter(lock => /^headcount:window:(?!early:)/.test(lock.name!)).length) !== count) await seenFrom.waitForTimeout(50); };
   const SENT = "SELECT COUNT(*) n FROM messages WHERE body=?", sentTimes = (words: string) => h.db.get<{ n: number }>(SENT, words)!.n;
   /** A window of the client, with what a person does in it. */
   const inWindow = async (opener?: Page) => {
@@ -92,6 +92,8 @@ try {
   await one.button('Close Ada').click();
   await one.page.close();
   one = await inWindow();
+  await one.page.goto(files.origin + '/app/server.json');   // a page of the same origin that opens no window of the client
+  await onlyOpen(0);
   await one.page.goto(files.origin + '/app/');
   await one.ready();
   await one.button('Team').click();
