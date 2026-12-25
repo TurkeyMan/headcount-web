@@ -34,6 +34,33 @@ assert.deepEqual(step('mcp__harness__status_update', { text: 'Running the suite'
 assert.deepEqual(step('mcp__harness__rest_note', { category: 'waiting', on: '@manu', reason: 'Pushed; waiting.' }), { kind: 'rest', group: 'rest', why: 'waiting on @manu', text: 'Pushed; waiting.' });
 console.log('PASS a message sent is told apart from a step');
 
+// Where the server offers its actions in groups, a call reads as the action it takes, however that is given.
+const grouped = (text: string) => text.trim().split('\n').flatMap(line => { const [group, actions] = line.trim().split(': '); return actions.split(' ').map(one => [group, ...one.split('>')]); });
+for (const [group, action, tool = action] of grouped(`
+  ticket: list>ticket_list create>ticket_create issue_file note>ticket_note item_add item_set sign_off>ticket_sign_off link>link_add code_ref_add code_ref_update code_ref_remove record_command command_result>command_result_view templates>template_list template_define finalisation_get>finalisation_metadata_get finalisation_artifact>finalisation_artifact_record finalisation_plan>finalisation_plan_record finalisation_observation>finalisation_observation_record
+  review: request>review_request get>review_get submit>review_submit rebase>review_rebase land_review land_assert_rebase land_request land_status
+  forge: pr_create pr_get pr_update pr_comments pr_comment pr_thread_resolve pr_close pr_merge ci_runs>forge_ci_runs ci_artifacts>forge_ci_artifacts releases>forge_releases download>forge_artifact_download read_status>forge_artifact_status op_status>forge_op_status issues>forge_issues issue_get>forge_issue_get issue_comment>forge_issue_comment issue_close>forge_issue_close connection_get>forge_connection_get connection_set>forge_connection_set account_stage>forge_account_stage connection_clear>forge_connection_clear project_repository_set>forge_project_repository_set ci_policy_set>forge_ci_policy_set pr_policy_set
+  worktree: create>worktree_create push>worktree_push fetch>worktree_fetch status>worktree_status remove>worktree_remove request>worktree_request
+  conversation: open>conv_open list>conv_list invite>conv_invite edit>conv_edit conclude>conv_conclude image>attachment_view
+  ask: decision>ask_decision assistance>ask_assistance escalate answer>decision_answer list>decision_list get>decision_get revise>decision_revise withdraw>decision_withdraw
+  notices: inbox subscribe subscriptions unsubscribe events>events_recent broadcast>broadcast_notice broadcast_wake
+  kb: write>kb_write history>kb_history archive>kb_archive tags>tags_list query>knowledge_query
+  memory: get>context_get set>context_set delete>context_delete
+  vault: store>vault_store search>vault_search fetch>vault_fetch
+  project: list>project_list status>project_status define>project_define milestone>milestone_set
+  staff: who_knows list>staff_list org_chart expertise>expertise_set accounts>account_list worker_spawn retire>staff_retire restore>staff_restore hire>staff_hire set>staff_set pause>staff_pause delete>staff_delete seat>seat_assign position_define position_clone position_delete account_define account_delete guidance_set>startup_guidance_set guidance_backfill>startup_homes_backfill
+  session: record_read record_query list>sessions_list summary>sessions_summary stoppages handover_give handover>session_handover staff_handover effort>session_effort switch>session_switch interrupt>session_interrupt input>session_input host_pause host_restart`)) {
+  const given = { ticket: 'T-1', message: 'Words', conversation: 'C-7' }, plain = step('mcp__harness__' + tool, given);
+  for (const input of [{ action, args: given }, { action, ...given }, { action, args: JSON.stringify(given) }, { action: tool, args: given }]) assert.deepEqual(step('mcp__headcount__' + group, input), plain, `${group} ${JSON.stringify(input)}`);
+  assert.deepEqual(step(group, { action, args: given }), plain, group + ' without its server');
+}
+assert.deepEqual(step('mcp__headcount__conversation', { action: 'open', args: { members: ['riley'], message: 'Hello' } }), { kind: 'said', group: 'message', to: 'riley', text: 'Hello' });
+for (const args of [{ action: 'pr_get' }, '{"action":"pr_get"}']) assert.equal(step('mcp__headcount__forge', { action: 'help', args }).subject, 'forge pr_get');
+assert.deepEqual([step('mcp__headcount__forge', { action: 'help' }).label, step('mcp__headcount__forge', { action: 'help' }).subject], ['Look up how to use', 'forge']);
+// One this page has not heard of, or a call that names none, is still read.
+assert.deepEqual([step('mcp__headcount__forge', { action: 'wiki_page', args: { name: 'Home' } }), step('mcp__headcount__forge', { args: {} }), step('mcp__headcount__vault', { action: 'toString' })].map(one => one.kind), ['headcount', 'headcount', 'headcount']);
+console.log('PASS an action taken through its group reads as the action itself');
+
 // A file read or written gives its path; a patch gives each file it touches.
 assert.deepEqual([step('Read', { file_path: 'D:\\a\\b.js' }).paths, step('Edit', 'src/a.js').paths, step('Write', { file_path: '/x/y' }).label], [['D:\\a\\b.js'], ['src/a.js'], 'Write']);
 assert.deepEqual(step('apply_patch', '*** Begin Patch\n*** Update File: src/a.js\n@@\n-x\n+y\n*** Add File: b.md\n+hi\n*** End Patch').paths, ['src/a.js', 'b.md']);
