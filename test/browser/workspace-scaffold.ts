@@ -359,8 +359,8 @@ try {
   await settings.locator('.item-list .row', { hasText: 'Remind to rebase' }).filter({ hasText: 'Company › Pull requests and checks' }).click();
   assert.equal(await settings.locator('.setting.found .label').innerText(), 'Remind to rebase when behind by');
   await shot('10-settings-found');
-  await nav('Serve').click();
-  await shot('11-settings-serve');
+  await nav('How it runs').click();
+  await shot('11-settings-running');
   pass('settings pages are one kind of form: saved or discarded, listed, confirmed and found');
 
   // Back and forward, by mouse or keys, go through the settings pages visited, and nothing behind them moves.
@@ -372,7 +372,7 @@ try {
   await press(3);
   await titled('Projects');
   await page.keyboard.press('Alt+ArrowLeft');
-  await titled('Serve');
+  await titled('How it runs');
   await press(4);
   await press(4);
   await titled('Projects › Field kit');
@@ -390,7 +390,7 @@ try {
   await nav('Appearance').click();
   await press(4);
   await titled('Appearance');
-  await nav('Serve').click();
+  await nav('How it runs').click();
   assert.equal(await picture(), behind);
   pass('back and forward go through the settings while they are open');
   // Nothing closes the settings while a change waits, and a reload brings it back where it was made.

@@ -52,9 +52,10 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
  * yet. first: the page to open on, by its id, or "page/item" for one of its things; without it the first page, or in a
  * narrow window the list of them. alone: only that is shown, without the list of pages, as a window about the one thing.
  * A page marked `apart` is reached only that way.
+ * key: the setting of that page to show.
  * unsaved: where changes that wait to be saved are kept, so that a reload does not lose them: { read(), write(changes) }.
  */
-export function showSettings(state, pages = [], first = null, { alone = false, unsaved = null } = {}) {
+export function showSettings(state, pages = [], first = null, { alone = false, key = null, unsaved = null } = {}) {
   const all = [appearance(state), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map(), withheld = new Set();
@@ -131,9 +132,9 @@ export function showSettings(state, pages = [], first = null, { alone = false, u
       const count = field.max ? el('span', { class: 'length' }, `${String(value ?? '').length} of ${field.max}`) : null;
       return count ? el('div', { class: 'long-field' }, area, count) : area;
     }
-    if (field.kind === 'number') return el('span', { class: 'number-field' }, el('input', { class: 'field', type: 'number', min: field.min, max: field.max, value: value ?? '', 'aria-label': name,
+    if (field.kind === 'number') return el('span', { class: 'number-field' }, el('input', { class: 'field', type: 'number', min: field.min, max: field.max, placeholder: field.placeholder, value: value ?? '', 'aria-label': name,
       oninput: event => onChange(event.target.value === '' ? '' : Number(event.target.value)) }), field.unit ? el('span', { class: 'faint' }, field.unit) : null);
-    return el('input', { class: 'field', type: field.kind === 'secret' ? 'password' : field.kind === 'date' ? 'date' : 'text', ...(field.kind === 'secret' ? { autocomplete: 'off' } : PLAIN), value: value ?? '', 'aria-label': name, oninput: event => onChange(event.target.value) });
+    return el('input', { class: 'field', type: field.kind === 'secret' ? 'password' : field.kind === 'date' ? 'date' : 'text', ...(field.kind === 'secret' ? { autocomplete: 'off' } : PLAIN), placeholder: field.placeholder, value: value ?? '', 'aria-label': name, oninput: event => onChange(event.target.value) });
   };
   // Something done at once. What cannot be undone asks first, in place.
   // `confirm` may be a function that finds out what to ask. `file` names the kinds of file to pick one of, for run(file).
@@ -333,6 +334,7 @@ export function showSettings(state, pages = [], first = null, { alone = false, u
   // Closing would lose what is not saved, so that is saved or discarded first.
   const mayClose = () => { if (dirty()) bar.classList.add('insist'); return !dirty(); };
   const close = showOverlay(frame, { label: 'Settings', travel, mayClose });
-  open(...(first ?? 'appearance').split('/'));
+  const [page, item = null] = (first ?? 'appearance').split('/');
+  open(page, item, key);
   if (first === null) frame.classList.add('at-pages');
 }

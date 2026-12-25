@@ -7,7 +7,8 @@
 //            news { every, look(), says() } for one with something to tell: says() is a line or null, read again by look() every so many ms
 //   section  { title, about, danger, fields }
 //   field    { key, label, help, kind, source, ... } where kind is one of
-//              text, secret, number (min, max, unit), toggle, choice (options), long (max)   one value, under `key`
+//              text, secret, number (min, max, unit), toggle, choice (options), long (max)   one value, under `key`;
+//                placeholder shows in an empty text or number what counts then
 //              list (columns, max, add)       rows the person orders, adds and removes, under `key`
 //              table (columns, rows(), actions, add)   things that exist, each with what can be done to it
 //              info (value)                   something to know that is not changed here
@@ -16,6 +17,7 @@
 //            add is { label, fields, run(made) } and gives the id of what it made, which is then opened
 // One thing set at several levels is one page that stacks them (see `stack` in shell/settings.js).
 // A change to a value is kept until the person saves; an action or a table's action happens at once.
+import { runningPage } from '../live/running.js';
 import { updatesPage } from '../live/updates.js';
 import { stack } from '../shell/settings.js';
 import { accounts, efforts, models, people } from './company.js';
@@ -28,14 +30,31 @@ const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|
 // A server that takes its time: an update is put in place, tried after a restart, and kept.
 const server = { service: true, version: '0.1.0', trying: false, staged: null, previous: null, rejected: null, doing: null, error: null, checked_at: null, latest: null, automatic: 'tell', restart: null };
 const later = (ms, change) => setTimeout(() => Object.assign(server, change()), ms);
+const runs = [
+  { key: 'max_agents', about: 'the most agent turns run at once', kind: 'number', least: 1, most: 1000, default: '100', saved: '12', takes: 'now' },
+  { key: 'paused', about: 'true starts with all agents paused until someone resumes them', kind: 'toggle', default: 'false', takes: 'restart' },
+  { key: 'model', about: 'the Claude model sessions use when nothing names one', kind: 'text', takes: 'turn' },
+  { key: 'codex_network', about: 'off removes network access from Codex agents', kind: 'choice', choices: ['on', 'off'], default: 'on', takes: 'turn' },
+  { key: 'port', about: 'the port answered on', kind: 'number', least: 0, most: 65535, default: '4780', takes: 'restart' },
+  { key: 'allowed_origins', about: 'other origins whose pages may call the API, comma-separated and exact', kind: 'text', value: 'http://127.0.0.1:8765', from: 'environment', takes: 'now' },
+  { key: 'serve_home', about: 'the folder holding companies.json and the sign-in database', kind: 'text', value: 'D:\\Companies', from: 'command line', fixed: true, takes: 'restart' },
+  { key: 'codex_sandbox', about: 'the sandbox Codex agents run in', kind: 'choice', choices: ['confined', 'full'], default: 'confined', fixed: true, takes: 'turn' },
+].map(one => ({ saved: null, value: one.saved ?? null, default: null, from: one.saved ? 'file' : 'default', editable: !one.fixed, ...one }));
+const waits = one => one.editable && one.takes === 'restart' && one.saved !== one.value;
+function askSettings({ changes = {} }) {
+  for (const [key, saved] of Object.entries(changes)) { const one = runs.find(one => one.key === key); Object.assign(one, { saved, from: saved === null ? 'default' : 'file', ...(one.takes === 'restart' ? {} : { value: saved }) }); }
+  return { file: 'D:\\Headcount\\headcount.conf', settings: runs.map(one => ({ ...one, restart_needed: waits(one) })), restart_needed: runs.some(waits) };
+}
 async function askServer(path, body) {
+  if (path.endsWith('/settings')) return askSettings(body);
   const stage = (doing, version) => { server.doing = doing; later(2500, () => ({ doing: null, staged: version })); };
   if (path.endsWith('/check')) { server.doing = 'Looking for a new version'; later(1200, () => ({ doing: null, checked_at: new Date().toISOString(), latest: { version: '0.2.0', newer: server.version === '0.1.0', published_at: '2026-12-20T10:00:00Z', page: 'https://github.com/' } })); }
   if (path.endsWith('/install')) stage('Fetching version 0.2.0', '0.2.0');
   if (path.endsWith('/upload')) stage('Unpacking the archive', '0.3.0');
   if (path.endsWith('/automatic')) Object.assign(server, { automatic: body.mode, restart: body.mode === 'install' && server.staged ? { version: server.staged, at_latest: new Date(Date.now() + 4 * 3_600_000).toISOString() } : null });
   if (path.endsWith('/back')) server.staged = server.previous;
-  if (body?.dry_run === false) {
+  if (body?.dry_run === false && !server.staged) later(4000, () => { for (const one of runs) if (waits(one)) one.value = one.saved; return {}; });
+  else if (body?.dry_run === false) {
     later(4000, () => ({ version: server.staged, previous: server.version, staged: null, restart: null, trying: true, latest: null, checked_at: new Date().toISOString() }));
     later(12_000, () => ({ trying: false }));
   }
@@ -103,7 +122,6 @@ const review = kept({ criteria: [
 const notify = kept({ desktop: true, sound: false, when: 'only what waits on me' });
 const github = kept({ access: 'read and write' });
 const pulls = kept({ behind: 20 });
-const serve = kept({ paused: false });
 
 const people$ = people.map(p => ({ value: p.handle, label: p.name }));
 const dangerOf = (what, verb, about) => ({ key: slug(verb), label: verb, help: about, kind: 'action', danger: true, confirm: `${verb} ${what}?`, run: () => {} });
@@ -231,6 +249,7 @@ export const settings = [
       pick: { label: 'Role', options: () => Object.keys(roles).map(id => ({ value: id, label: roles[id].values().title })), get: () => chosen.criteriaOfRole, set: id => { chosen.criteriaOfRole = id; } },
       page: () => ({ ...roleCriteria[chosen.criteriaOfRole], sections: [{ fields: [
         { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) }]) },
+  runningPage(askServer),
   { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can see is set under Company access.', sections: [{ fields: [
     { key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['admin', ''], ['state', 'State']], rows: () => users,
       actions: [{ label: 'Disable', danger: true, confirm: 'Disable this user? They are signed out everywhere.', run: row => { row.state = 'disabled'; } }, { label: 'Revoke tokens', danger: true, confirm: 'Revoke every token of this user?', run: () => {} }],
@@ -239,12 +258,4 @@ export const settings = [
     { key: 'grants', label: 'Access', kind: 'table', columns: [['user', 'User'], ['company', 'Company'], ['as', 'As']], rows: () => grants, actions: [{ label: 'Revoke', danger: true, confirm: 'Revoke this access?', run: removeFrom(grants) }],
       add: { label: 'Give access', fields: [{ key: 'user', label: 'User', kind: 'choice', options: users.map(u => u.name) }, { key: 'company', label: 'Company', kind: 'choice', options: ['Headcount development', 'Field trials'] }, { key: 'as', label: 'As', kind: 'text' }], run: made => grants.push(made) } }] }] },
   updatesPage(askServer),
-  { id: 'serve', scope: 'Server', title: 'Serve', about: 'The server itself.', ...serve, sections: [
-    { title: 'Stopping and starting', danger: true, fields: [
-      { key: 'paused', label: 'Pause Serve', help: 'Every company stops starting turns. Running turns finish.', kind: 'toggle' },
-      { key: 'restart', label: 'Restart Serve', help: 'Shows what would be interrupted first.', kind: 'action', danger: true, confirm: 'Restart now? 3 turns are running and will be resumed.', run: () => {} }] },
-    { title: 'How it was started', about: 'Set where Serve is started, not here.', fields: [
-      { key: 'home', label: 'Home', kind: 'info', value: 'D:\\Companies', source: 'From the command line' },
-      { key: 'origins', label: 'Pages allowed to connect', kind: 'info', value: 'http://127.0.0.1:8765', source: 'From the environment' },
-      { key: 'port', label: 'Port', kind: 'info', value: '8787', source: 'Default' }] }] },
 ];

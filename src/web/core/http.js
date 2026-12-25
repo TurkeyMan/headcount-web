@@ -1,8 +1,8 @@
 // Reads from the Serve API. Writes that change something go through the write journal instead.
 
-/** The parsed body of a successful response; otherwise throws the server's error text. */
+/** The parsed body of a successful response; otherwise throws the server's error text, with the `status` it answered. */
 export function expectOk({ response, json }) {
-  if (!response.ok) throw new Error(json.error || response.statusText);
+  if (!response.ok) throw Object.assign(new Error(json.error || response.statusText), { status: response.status });
   return json;
 }
 

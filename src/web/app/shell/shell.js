@@ -121,8 +121,16 @@ export function startShell(root, { company, memory, account = null, settings = [
       } }, icon('team')) : null,
       el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => openSettings() }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
   }
+  // Where agents wait for a free place, one who may raise the limit gets there from what says so.
+  const running = settings.find(page => page.id === 'running');
+  let mayRaise = false, askedAt = -Infinity;
+  const onFull = () => {
+    // Asked again now and then, as the file may get an error, or lose one.
+    if (running && Date.now() - askedAt > 60_000) { askedAt = Date.now(); void running.mayRaise().then(yes => { if (yes !== mayRaise) { mayRaise = yes; list.draw(); } }); }
+    return mayRaise ? () => openSettings('running', { key: 'max_agents' }) : null;
+  };
   const list = createNavigator(navigator, { sample: company,
-    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => openSettings('accounts'),
+    isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => openSettings('accounts'), onFull,
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
     onTicket: newTicket, onChat: newChat, onWorker: company.teamWork ? startWorker : null,
     onImport: pool => showImport(company, pool, { then: meet }) });
