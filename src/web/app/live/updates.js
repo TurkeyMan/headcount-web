@@ -28,8 +28,13 @@ export function updatesPage(ask, clock = () => Date.now()) {
   const day = iso => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   /** What the server does when a new version is out. One that does not know of this does not say. */
   const MODES = [{ value: 'install', label: 'Install it and restart' }, { value: 'tell', label: 'Say so here' }, { value: 'off', label: 'Do not look for one' }];
+  /**
+   * The version the server will restart into by itself. It plans that up to a minute after the version is in place, and when no
+   * agent is working it restarts in the same moment, so `restart` may never be seen.
+   */
+  const planned = () => now?.restart?.version ?? (now?.automatic === 'install' && now.staged || null);
   const idle = () => !now.doing && !now.trying && !next && !away;
-  const newsNow = () => !now?.service || now.trying || next || away ? null : now.restart ? `The server will restart into version ${now.restart.version}`
+  const newsNow = () => !now?.service || now.trying || next || away ? null : planned() ? `The server will restart into version ${planned()}`
     : now.staged ? `Version ${now.staged} of the server is ready` : now.latest?.newer ? `Version ${now.latest.version} of the server is out` : null;
   /** Asks, and takes in the state the server answers with, unless a later question was answered first. */
   async function tell(path, body, ms) {
@@ -47,7 +52,7 @@ export function updatesPage(ask, clock = () => Date.now()) {
 
   function heard(said) {
     // A version that was planned may be past its trial by the time the server is heard of again.
-    const trial = now?.trying ? now.version : away && now?.restart ? now.restart.version : null;
+    const trial = now?.trying ? now.version : away ? planned() : null;
     now = said; away = null;
     if (trial && !now.trying) kept = now.version === trial ? trial : null;
     // The restart is over once the version runs, or was given up; until then the server may still be the one that is to stop.
@@ -58,7 +63,7 @@ export function updatesPage(ask, clock = () => Date.now()) {
     news.set(newsNow());
   }
   async function load() {
-    const waiting = now && (sending || !idle() || now.restart);
+    const waiting = now && (sending || !idle() || planned());
     try { await tell('/api/serve/update', {}, READ_MS); }
     catch (error) {
       if (!gone(error) || !waiting) throw error;
@@ -102,7 +107,7 @@ export function updatesPage(ask, clock = () => Date.now()) {
     if (next) fields.push({ key: 'doing', label: `Restarting into version ${next.to}`, kind: 'info', value: 'Restarting…',
       help: next.silent && minutes >= 2 ? `No answer for ${minutes} minutes. It may still be bringing its databases up to date.` : 'Nothing else works until it is back. You can close this and come back.' });
     else if (away) fields.push({ key: 'away', label: 'The server does not answer', kind: 'info', value: 'Waiting…', alert: true,
-      help: spaced([now.restart ? `It was to restart into version ${now.restart.version}, and may be doing that` : null, minutes >= 2 ? `No answer for ${minutes} minutes` : null, 'This goes on by itself once it is back']) });
+      help: spaced([planned() ? `It was to restart into version ${planned()}, and may be doing that` : null, minutes >= 2 ? `No answer for ${minutes} minutes` : null, 'This goes on by itself once it is back']) });
     else if (now.doing) fields.push({ key: 'doing', label: now.doing, kind: 'info', value: 'Working…' });
     else {
       if (!now.staged && now.rejected) fields.push({ key: 'rejected', label: `Version ${now.rejected} was given up`, kind: 'info', help: `It did not work when it was tried, so version ${version} came back.` });
@@ -111,9 +116,9 @@ export function updatesPage(ask, clock = () => Date.now()) {
         help: spaced([latest.published_at ? 'Released ' + day(latest.published_at) : null, latest.page?.startsWith('https://') ? el('a', { class: 'link', href: latest.page, target: '_blank', rel: 'noreferrer' }, 'What is new') : null, 'Nothing stops until you restart the server']) });
     }
     return [{ fields },
-      ...(idle() && now.staged ? [{ title: `Version ${now.staged} is ready`, about: (now.restart ? `The server restarts into it by itself as soon as no agent is working, and ${when(now.restart.at_latest)} at the latest.` : 'It runs once the server is restarted.') + ' It is on trial for a minute then, and if it fails the version before it comes back by itself.',
-        fields: [{ key: 'restart', label: now.restart ? 'Restart the server now' : 'Restart the server', help: 'Everyone is without it for a moment.', kind: 'action', button: 'Restart', primary: true, disabled, confirm: mayRestart, keep: 'Not now', run: restart },
-          ...(now.restart ? [{ key: 'hold', label: 'Restart it yourself, later', help: 'From then on the server only says when a new version is out.', kind: 'action', button: 'Do not restart by itself', disabled, run: () => setMode('tell') }] : [])] }] : []),
+      ...(idle() && now.staged ? [{ title: `Version ${now.staged} is ready`, about: (planned() ? `The server restarts into it by itself as soon as no agent is working${now.restart ? `, and ${when(now.restart.at_latest)} at the latest` : ''}.` : 'It runs once the server is restarted.') + ' It is on trial for a minute then, and if it fails the version before it comes back by itself.',
+        fields: [{ key: 'restart', label: planned() ? 'Restart the server now' : 'Restart the server', help: 'Everyone is without it for a moment.', kind: 'action', button: 'Restart', primary: true, disabled, confirm: mayRestart, keep: 'Not now', run: restart },
+          ...(planned() ? [{ key: 'hold', label: 'Restart it yourself, later', help: 'From then on the server only says when a new version is out.', kind: 'action', button: 'Do not restart by itself', disabled, run: () => setMode('tell') }] : [])] }] : []),
       ...(idle() && now.automatic ? [{ title: 'By itself', fields: [{ key: 'automatic', label: 'When a new version is out', kind: 'choice', options: MODES,
         help: 'The server looks every few hours. To change over it restarts, when no agent is working, or after a while if one always is. A version that fails is taken out again and not tried twice.' }] }] : []),
       ...(idle() ? [{ title: 'Another version', fields: [
@@ -134,7 +139,7 @@ export function updatesPage(ask, clock = () => Date.now()) {
     /** Only a server run by its service can change its version. An older one does not know the question. */
     offered: () => offered ??= within(READ_MS, signal => ask('/api/serve/update', {}, signal)).then(said => { if (said.service && !now) heard(said); return Boolean(said.service); }).catch(() => { offered = null; return false; }),
     /** While something is under way it is read again after this long. */
-    again: () => next || away ? 2000 : sending || now?.doing ? 1000 : now?.trying ? 3000 : now?.restart ? 5000 : null,
+    again: () => next || away ? 2000 : sending || now?.doing ? 1000 : now?.trying ? 3000 : planned() ? 5000 : null,
     sections: () => now ? sections() : [] };
   return page;
 }

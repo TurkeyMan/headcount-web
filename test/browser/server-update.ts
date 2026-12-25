@@ -270,6 +270,21 @@ try {
   }
   pass('while a planned restart is under way the server is said to be away, and what it runs is said once it is back');
 
+  // With no agent at work it restarts as soon as it plans to, so the page never hears of a plan, and may not miss the server either.
+  said = { ...idle, version: '0.5.0', checked_at: new Date().toISOString(), staged: '0.6.0', automatic: 'install', restart: null };
+  await page.reload();
+  await dot.waitFor();
+  await open();
+  await settings.locator('nav button', { hasText: 'Updates' }).click();
+  await marked('The server will restart into version 0.6.0');
+  await settings.getByText('The server restarts into it by itself as soon as no agent is working. It is on trial').waitFor();
+  assert.equal(await row('hold').getByRole('button').isEnabled(), true);
+  said = { ...said, version: '0.6.0', staged: null, trying: true, previous: '0.5.0' };
+  await row('version').getByText('It is on trial').waitFor({ timeout: 10_000 });
+  said = { ...said, trying: false };
+  await row('version').getByText('It has passed its trial and is kept').waitFor();
+  pass('a restart nobody announced is noticed too');
+
   // One that is not run by its service has no such page, nor one that does not know the question.
   said = { version: '0.1.0', service: false };
   for (const _ of [1, 2]) {
