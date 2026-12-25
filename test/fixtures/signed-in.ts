@@ -19,9 +19,10 @@ export type SignedIn = { h: Harness; me: ReturnType<Harness['hire']>; page: Page
 
 /**
  * Runs `test` as Olive Operator, a person who manages the company, on a workspace that is open. `prepare` fills the
- * company first. What the page throws fails the test.
+ * company first. `serve` gives what Serve is started with beside it, from the company and an empty folder. What the page
+ * throws fails the test.
  */
-export async function signedIn(prepare: (h: Harness, me: SignedIn['me']) => void, test: (given: SignedIn) => Promise<void>) {
+export async function signedIn(prepare: (h: Harness, me: SignedIn['me']) => void, test: (given: SignedIn) => Promise<void>, serve: (h: Harness, root: string) => Partial<Parameters<typeof startWeb>[1]> = () => ({})) {
   const root = mkdtempSync(join(tmpdir(), 'headcount-signed-in-')), authDb = join(root, 'auth.db'), shots = process.env.SCAFFOLD_SHOTS;
   // The sign-ins of whoever runs this are left alone.
   const before = { ...process.env };
@@ -40,7 +41,7 @@ export async function signedIn(prepare: (h: Harness, me: SignedIn['me']) => void
   try {
     prepare(h, me);
     const companies = openWebCompanies(h, me.handle, undefined);
-    await new Promise<void>(onListening => { web = startWeb(h, { me: me.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
+    await new Promise<void>(onListening => { web = startWeb(h, { me: me.handle, companies, authDb, port: 0, publicOrigin: '', onListening, ...serve(h, root) }); });
     const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: me.id }]);
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
     page.on('pageerror', error => problems.push(String(error)));

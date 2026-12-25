@@ -309,14 +309,14 @@ let importReads = 0;
 /** Bringing in a session another program holds on this machine (see shell/import.js). */
 export const imports = {
   offered: true,
-  accounts: () => [{ name: 'openai', runtime: 'Codex' }, { name: 'anthropic', runtime: 'Claude Code' }],
+  accounts: () => [{ name: 'openai', provider: 'codex', runtime: 'Codex' }, { name: 'anthropic', provider: 'claude', runtime: 'Claude Code' }],
   list(account, { q, fresh } = {}) {
     if (fresh) importReads = 0;
     const refreshing = ++importReads < 3, known = account === 'openai' ? importable.slice(0, refreshing ? 3 : 4) : [];
     const needle = (q ?? '').toLowerCase();
     return { sessions: known.filter(one => [one.title, one.cwd, one.id].some(text => text.toLowerCase().includes(needle))), refreshing, error: null };
   },
-  run(role, name) { join(role, name); return name.toLowerCase().replace(/[^a-z0-9]+/g, '-'); },
+  run(role, name) { join(role, name); return { handle: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }; },
 };
 /** Said in the navigator, so nobody takes the sample for their company. */
 export const notice = 'Sample company. Nothing here is real or saved.';

@@ -36,9 +36,9 @@ const more = title => el('button', { class: 'icon-button more', 'aria-label': 'M
 
 /**
  * The navigator in `root`. isOpen(address) says whether it is open in the workspace.
- * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onFull() gives what opens the limit of agents working at once, or null where the person may not change it, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket, onChat starts a chat, onWorker(pool) starts a worker on something. Gives { draw(mode) }.
+ * onOpen opens an address, onJump opens search, onAttention shows what waits, onLimits opens the accounts, onFull() gives what opens the limit of agents working at once, or null where the person may not change it, onImport(pool) brings a session into a pool, onHire adds an agent, onTicket makes a ticket, onChat starts a chat, onArticle writes an article, onWorker(pool) starts a worker on something. Gives { draw(mode) }.
  */
-export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onFull = () => null, onHire = null, onTicket = null, onChat = null, onWorker = null }) {
+export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttention, onLimits, onImport, onFull = () => null, onHire = null, onTicket = null, onChat = null, onArticle = null, onWorker = null }) {
   // What the person has narrowed or folded, kept while the app is open.
   const view = { team: 'all', tickets: 'open', folded: new Set(), retired: false, retiredAll: false, concluded: false };
   let mode = 'attention';
@@ -190,6 +190,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
       el('header', { class: 'navigator-head' }, el('h1', {}, MODES.find(one => one.id === mode).title),
         mode === 'team' && onHire && sample.hiring.offered ? el('button', { class: 'icon-button', 'aria-label': 'Add an agent', title: 'Add an agent', onclick: onHire }, icon('plus')) : null,
         mode === 'chats' && onChat ? el('button', { class: 'icon-button', 'aria-label': 'New chat', title: 'New chat', onclick: onChat }, icon('plus')) : null,
+        mode === 'knowledge' && onArticle ? el('button', { class: 'icon-button', 'aria-label': 'New article', title: 'New article', onclick: onArticle }, icon('plus')) : null,
         mode === 'tickets' && onTicket ? el('button', { class: 'icon-button', 'aria-label': 'New ticket', title: 'New ticket', onclick: onTicket }, icon('plus')) : null,
         el('button', { class: 'icon-button', 'aria-label': 'Search or jump to', title: 'Search or jump to (Ctrl K)', onclick: onJump }, icon('search'))),
       // What waits on the person is in sight from every mode.

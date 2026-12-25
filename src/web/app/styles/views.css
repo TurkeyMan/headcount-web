@@ -147,7 +147,11 @@
 .memory-text { margin: 2px 0 10px 14px; padding: 8px 10px; border-left: 2px solid var(--line-strong); background: var(--panel); }
 .prompt-text.prose { padding: 8px 10px; font: inherit; white-space: normal; }
 /* What a fold of the context holds stands in from its heading, so it reads as under it. */
-.fold > .prompt-part, .fold > .memory, .fold > .memory-scope, .fold > .fact-grid, .fold > .quiet { margin-left: 16px; }
+.memory-does { display: flex; gap: 12px; margin-top: 6px; }
+.memories { display: grid; justify-items: start; gap: 2px; }
+.memories > .memory { width: 100%; min-width: 0; }
+.memories > .act, .memory-scope ~ .button { margin-top: 8px; }
+.fold > .prompt-part, .fold > .button, .fold > .memory, .fold > .memory-scope, .fold > .fact-grid, .fold > .quiet { margin-left: 16px; }
 .fold[open] .memory > summary { margin-bottom: 0; font-weight: 400; }
 .messages { display: flex; flex-direction: column; gap: 14px; }
 .message { display: flex; gap: 10px; }
@@ -215,6 +219,8 @@
 .priority.high { color: var(--waiting); } .priority.urgent { color: var(--failed); }
 .outcome-line { margin: 10px var(--pad) 0; }
 .outcome-line p { margin-top: 2px; }
+.outcome-line .link { text-decoration: underline; }
+.article-says { margin: 10px var(--pad) 0; }
 .held-line { padding: 6px 8px; border-left: 3px solid var(--failed); background: var(--failed-soft); cursor: pointer; }
 .held-line b { display: block; margin-bottom: 2px; color: var(--failed); font-size: var(--text-tiny); letter-spacing: .04em; text-transform: uppercase; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }

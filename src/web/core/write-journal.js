@@ -51,8 +51,8 @@ export function createWriteJournal({ storage, key, pageId, newId, fetch, headers
   /**
    * Sends one write. accept judges the acknowledgement. recoveryRoute is where the user can check the
    * result; draftOwner names the draft (dm:<handle>, conv:C-n) whose composers stay locked while this
-   * entry is unresolved. Resolves with the reply; throws the server's refusal, or an error with
-   * code 'OUTCOME_UNKNOWN' and the journal entry's id and href.
+   * entry is unresolved. Resolves with the reply; throws the server's refusal, with the code the server gave
+   * it if any, or an error with code 'OUTCOME_UNKNOWN' and the journal entry's id and href.
    */
   async function send(url, body, what, accept, recoveryRoute = '', draftOwner) {
     const id = newId();
@@ -79,7 +79,7 @@ export function createWriteJournal({ storage, key, pageId, newId, fetch, headers
       if (outcome === 'unknown') throw unknown();
       tryWrite(rows => rows.filter(row => row.id !== id));   // if this fails the entry stays and shows as unknown
       if (response.status === 401) onUnauthorized();
-      if (outcome === 'refused') throw new Error(json.error || response.statusText);
+      if (outcome === 'refused') throw Object.assign(new Error(json.error || response.statusText), json.code ? { code: json.code } : {});
       return json;
     } finally { inFlight.delete(id); settled(); onChange(); }
   }

@@ -17,6 +17,7 @@ import { showPalette } from './palette.js';
 import { pauseItems } from './pause.js';
 import { showSettings } from './settings.js';
 import { setTheme } from './theme.js';
+import { showArticle } from './article-forms.js';
 import { showNewChat } from './chat-forms.js';
 import { showAnnounce } from './announce.js';
 import { showHandOver, showWorker } from './team-forms.js';
@@ -80,6 +81,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   };
   enableLinks(frame, { ...workspace, menuForAddress, standsFor: async address => { await company.learn?.(address); return standsFor(company.describe(address)); } });
 
+  const newArticle = company.articleWork ? () => showArticle(company, null, { then: slug => slug && workspace.open('kb/' + slug) }) : null;
   const newChat = company.chatWork ? () => showNewChat(company, { then: id => id && workspace.open('chat/' + id) }) : null;
   const startWorker = pool => showWorker(company, { pool, then: meet });
   const newTicket = company.ticketWork ? () => showTicket(company, null, { then: id => id && workspace.open('ticket/' + id) }) : null;
@@ -88,6 +90,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     ...company.everything().map(opens),
     ...MODES.map(mode => ({ title: 'Show ' + mode.title, group: 'Go to', run: () => state.set(now => ({ ...now, mode: mode.id })) })),
     ...(newChat ? [{ title: 'New chat', group: 'Do', run: newChat }] : []),
+    ...(newArticle ? [{ title: 'New article', group: 'Do', run: newArticle }] : []),
     ...(newTicket ? [{ title: 'New ticket', group: 'Do', run: newTicket }] : []),
     ...(company.teamWork && company.pools.length ? [{ title: 'Start a worker', group: 'Do', run: () => startWorker() }] : []),
     ...(company.unreadNotices == null ? [] : [opens({ title: 'Notices', group: 'Go to', address: 'notices/all' })]),
@@ -132,7 +135,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   const list = createNavigator(navigator, { sample: company,
     isOpen: address => L.viewAt(layout.get(), address) !== null, onOpen: workspace.open, onJump: search, onAttention: () => state.set(now => ({ ...now, mode: 'attention' })), onLimits: () => openSettings('accounts'), onFull,
     onHire: company.hiring ? () => showHire(company, { then: meet }) : null,
-    onTicket: newTicket, onChat: newChat, onWorker: company.teamWork ? startWorker : null,
+    onTicket: newTicket, onChat: newChat, onArticle: newArticle, onWorker: company.teamWork ? startWorker : null,
     onImport: pool => showImport(company, pool, { then: meet }) });
 
   // In the desktop app the bars of its windows go with the colours of the page. They have one setting between them, which is the main window's to make.

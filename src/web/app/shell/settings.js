@@ -230,9 +230,11 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
   // What was shown is gone, and with it what was not saved of it: the list it stood in is shown.
   const leave = () => { draft = clone(saved); return open(at.page); };
   const fieldRow = field => {
-    const wide = ['long', 'list', 'table', 'adder'].includes(field.kind);
+    const wide = ['long', 'list', 'table', 'adder', 'part'].includes(field.kind);
     const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? el('span', { class: 'value' }, field.value)
       : field.kind === 'action' ? act(field.button ?? field.label, field, field.leaves ? leave : redraw)
+      // A part draws itself, and says when the page is to be read again.
+      : field.kind === 'part' ? field.draw(redraw)
       // What is added from a field is opened, to be filled in.
       : field.kind === 'adder' ? el('div', { class: 'things' }, adder(field.add, made => open(at.page, made))) : input(field, draft, value => changed(field.key, value));
     return el('div', { class: 'setting' + (wide ? ' wide' : ''), role: field.alert ? 'alert' : null, dataset: { key: field.key } },

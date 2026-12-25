@@ -312,6 +312,9 @@ export function createLiveCompany({ client, name, files = null }) {
   const seenChats = new Map();
   const NOTICES = 60, MOST_UNREAD = 50;   // as many as Serve gives, and as far as it counts those not read
   const noticeList = () => client.watch.custom('notices', signal => client.api.attention.inbox({}, signal), 15000);
+  const articleShape = article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body, version: article.version, archived: article.archived });
+  const watchArticle = slug => client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000);
+  const thenReadArticle = (slug, change) => change.finally(() => { if (slug) watchArticle(slug).refresh?.(); articlePage.refresh?.(); });
   const thenReadChat = (id, change) => change.finally(() => { if (id) client.watch.conversation(id).refresh?.(); chatPage.refresh?.(); });
   // The chats that were concluded are read when they are asked for, a page at a time.
   const ended = { rows: [], next: null, more: false, failed: false, read: false };
@@ -449,18 +452,36 @@ export function createLiveCompany({ client, name, files = null }) {
         return Array.isArray(answer) ? { sessions: answer, refreshing: false, error: null }
           : { sessions: answer.sessions, refreshing: !!answer.refreshing && !answer.refresh_error, error: answer.refresh_error ?? null };
       },
-      async run(role, name, account, session) {
+      /** What Claude Code remembers of the folder of a session: { scope, scopes, rows }, compared with what is in `scope`, or in the first of them. */
+      memories: (role, account, session, scope) => client.api.sessionImport.memories({ account, cwd: session.cwd, position: role, ...(scope ? { scope } : {}) }),
+      /** Gives the handle of the new agent, and why the memories, { scope, keys }, did not come with it if they did not. */
+      async run(role, name, account, session, memories) {
         const handle = handleFromName(name);
         if (!handle) throw new Error('The name needs a letter or a digit to make a handle from.');
         const made = await client.api.sessionImport.run({ position: role, name, handle, account,
-          id: session.id, profile: session.profile, cwd: session.cwd, launch: session.launch });
+          id: session.id, profile: session.profile, cwd: session.cwd, launch: session.launch, ...(memories ? { memories } : {}) });
         await state.refresh?.();
-        return bare(made.worker);
+        return { handle: bare(made.worker), missed: made.memories?.error ?? null };
       },
     },
 
-    /** The whole of one memory from an agent's context: { text, updated, by }. */
-    async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, updated: ago(read.updated_at), by: bare(read.updated_by) }; },
+    /** The whole of one memory: { text, summary, updated, by, at }, where `at` is another each time it is changed. */
+    async memory(one) { const read = await client.api.memory.get(one.from, one.key); return { text: read.value, summary: read.summary, updated: ago(read.updated_at), by: bare(read.updated_by), at: read.updated_at }; },
+    /** Memories are written and deleted. `from` is whose they are: "@handle", a role's id or "P:" and a project's. */
+    memoryWork: {
+      list: async from => (await client.api.memory.list(from)).entries,
+      /** was: the `at` it was read with, or null where there is to be none yet. Serve refuses with code 'VERSION_CHANGED' where that is no longer so. */
+      save: ({ from, was, ...memory }) => client.api.memory.set({ scope: from, ...memory, expected_updated_at: was ?? '' }),
+      delete: (from, key) => client.api.memory.delete(from, key),
+      /** What Claude Code remembers of folders on the server's computer, to be brought into a project. A folder is { folder, path, count }, with a path where the project works in it. */
+      claude: {
+        get offered() { return !!state.value?.can_import_session; },
+        accounts: async () => (await client.api.sessionImport.accounts()).filter(one => one.provider === 'claude'),
+        folders: async (account, from) => (await client.api.claudeMemories.folders(account, from.replace(/^P:/, ''))).folders,
+        preview: async (account, folder, from) => (await client.api.claudeMemories.preview(account, folder, from)).rows,
+        take: (account, folder, from, keys) => client.api.claudeMemories.import(account, folder, from, keys),
+      },
+    },
 
     /** Says a chat is open and being read, by its id or "@handle"; gives the function that says it no longer is. */
     reading(id) {
@@ -514,8 +535,8 @@ export function createLiveCompany({ client, name, files = null }) {
     watch: {
       ticket: id => shaped(client.watch.ticket(id), ticketShape),
       chat: id => shaped(id.startsWith('@') ? directChat(id.slice(1)) : client.watch.conversation(id), messagesOf),
-      article: slug => shaped(client.watch.custom('article:' + slug, signal => client.api.knowledge.read('kb:' + slug, signal), 15000),
-        article => ({ title: article.title, tags: article.tags, updated: ago(article.updated_at), by: bare(article.updated_by), body: article.body })),
+      article: slug => shaped(watchArticle(slug),
+        articleShape),
       // The session in progress, else the latest, until another of the agent's sessions is chosen. Each watch has its
       // own choice, so two views of one agent can read different sessions.
       session(handle) {
@@ -584,6 +605,8 @@ export function createLiveCompany({ client, name, files = null }) {
       }),
       context: handle => shaped(client.watch.staff(handle), person => ({
         prompt: promptParts(person.system_prompt),
+        places: [{ scope: 'Personal', from: '@' + bare(handle) }, ...person.context.positions.map(position => ({ scope: 'Role: ' + position.title, from: position.slug })),
+          ...person.context.projects.map(project => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug }))],
         memories: [...person.context.personal.map(memory => ({ scope: 'Personal', from: '@' + bare(handle), key: memory.key, summary: memory.summary })),
           ...person.context.positions.flatMap(position => position.notes.map(memory => ({ scope: 'Role: ' + position.title, from: position.slug, key: memory.key, summary: memory.summary }))),
           ...person.context.projects.flatMap(project => project.notes.map(memory => ({ scope: 'Project: ' + project.name, from: 'P:' + project.slug, key: memory.key, summary: memory.summary })))] })),
@@ -601,6 +624,13 @@ export function createLiveCompany({ client, name, files = null }) {
       add: (id, people) => thenReadChat(id, client.api.conversations.invite(id, people)),
       edit: (id, changes) => thenReadChat(id, client.api.conversations.edit(id, changes)),
       conclude: (id, summary) => thenReadChat(id, client.api.conversations.conclude(id, summary)).then(() => { if (ended.read) void readConcluded(); }),
+    },
+    /** Articles are written, read as they were, and put away. write gives the slug, new where it is given none. */
+    articleWork: {
+      read: async (slug, version) => articleShape(await (version ? client.api.knowledge.version('kb:' + slug, version) : client.api.knowledge.read('kb:' + slug))),
+      write: ({ slug, ...article }) => thenReadArticle(slug, client.api.knowledge.write({ ...(slug ? { slug: 'kb:' + slug } : {}), ...article })).then(written => written?.slug?.replace(/^kb:/, '') ?? slug),
+      versions: async slug => (await client.api.knowledge.history('kb:' + slug)).map(one => ({ version: one.version, by: bare(one.author), when: ago(one.created_at), note: one.note })),
+      archive: slug => thenReadArticle(slug, client.api.knowledge.archive('kb:' + slug)),
     },
     /** Making and changing tickets, for the forms in shell/ticket-forms.js. People go by their handles here, and a status by Serve's word for it. */
     ticketWork: {
