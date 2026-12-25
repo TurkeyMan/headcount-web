@@ -29,10 +29,33 @@ const ABOUT = ['ticket', 'conversation', 'pr', 'review', 'decision', 'article', 
 const SPOKEN = { conv_post: ['conversation'], conv_open: ['members', 'title'], broadcast_notice: ['to', 'position'], ask_decision: ['to', 'of'], ask_assistance: ['to', 'of'], escalate: ['to'] };
 const WORDS = ['message', 'text', 'body', 'question', 'request', 'summary'];
 
+// A server may offer its actions in groups: `forge` told to take the action `pr_get`. Within its group an action goes by a
+// short name, which is mostly its own name without the start they share: { group: [start, those named otherwise] }.
+const GROUPS = {
+  ticket: ['ticket_', { link: 'link_add', templates: 'template_list', command_result: 'command_result_view', finalisation_get: 'finalisation_metadata_get',
+    finalisation_artifact: 'finalisation_artifact_record', finalisation_plan: 'finalisation_plan_record', finalisation_observation: 'finalisation_observation_record' }],
+  review: ['review_'], worktree: ['worktree_'], vault: ['vault_'], memory: ['context_'],
+  forge: ['forge_', { download: 'forge_artifact_download', read_status: 'forge_artifact_status', account_stage: 'forge_account_stage', project_repository_set: 'forge_project_repository_set' }],
+  conversation: ['conv_', { image: 'attachment_view' }], kb: ['kb_', { tags: 'tags_list', query: 'knowledge_query' }], project: ['project_', { milestone: 'milestone_set' }],
+  ask: ['decision_', { decision: 'ask_decision', assistance: 'ask_assistance', escalate: 'escalate' }], notices: ['', { events: 'events_recent', broadcast: 'broadcast_notice' }],
+  staff: ['staff_', { expertise: 'expertise_set', accounts: 'account_list', seat: 'seat_assign', guidance_set: 'startup_guidance_set', guidance_backfill: 'startup_homes_backfill' }],
+  session: ['session_', { list: 'sessions_list', summary: 'sessions_summary', stoppages: 'stoppages' }],
+};
+// An action may go by its own name in a group too. These are the ones BARE does not know.
+const OWN = new Set(['issue_file', 'code_ref_add', 'code_ref_update', 'code_ref_remove', 'worker_spawn', 'host_pause', 'host_restart', ...Object.values(GROUPS).flatMap(([, others = {}]) => Object.values(others))]);
+
 const parsed = input => { try { const value = JSON.parse(input); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; } catch { return null; } };
 const firstLine = text => String(text ?? '').trim().split('\n')[0];
 const about = value => Array.isArray(value) ? value.map(about).join(', ') : typeof value === 'number' ? String(value) : String(value ?? '');
 const pullOf = value => /\/pull\/(\d+)/.exec(String(value))?.[1];
+
+/** What a call to a group gives its action: in `args`, beside the action, or in `args` as text. */
+const givenTo = ({ action, args, ...beside }) => ({ ...beside, ...(typeof args === 'string' ? parsed(args) : args) });
+/** The own name of an action of a group. */
+function ownName(group, action) {
+  const [start, others = {}] = GROUPS[group];
+  return Object.hasOwn(others, action) ? others[action] : OWN.has(action) || action.includes('_') && BARE.test(action) ? action : start + action;
+}
 
 function headcount(action, args) {
   const said = SAID[action];
@@ -62,8 +85,15 @@ function headcount(action, args) {
 export function stepOf({ name, input }) {
   // One program runs its actions from a script it writes; the script is code, not arguments.
   if (name === 'exec' && !parsed(input)) return { kind: 'script', group: 'script', code: String(input ?? '') };
-  const args = parsed(input), raw = String(input ?? ''), known = HEADCOUNT.exec(name)?.[1] ?? (BARE.test(name) ? name : null);
+  const raw = String(input ?? '');
+  let args = parsed(input), known = HEADCOUNT.exec(name)?.[1] ?? (BARE.test(name) || Object.hasOwn(GROUPS, name) && args?.action ? name : null);
   if (known) {
+    if (Object.hasOwn(GROUPS, known) && typeof args?.action === 'string') {
+      const { action } = args;
+      args = givenTo(args);
+      if (action === 'help') return { ...headcount(known, null), group: 'Headcount', label: 'Look up how to use', subject: [known, args.action].filter(Boolean).join(' ') };
+      known = ownName(known, action);
+    }
     if (known === 'status_update' && typeof args?.text === 'string') return { kind: 'status', group: 'status', why: args.ticket ? about(args.ticket) : '', text: args.text };
     if (known === 'rest_note' && args) return { kind: 'rest', group: 'rest', why: [String(args.category ?? '').replace(/-/g, ' '), args.on ? 'on ' + args.on : ''].filter(Boolean).join(' '), text: String(args.reason ?? '') };
     const words = args && SPOKEN[known] ? WORDS.map(key => args[key]).find(value => typeof value === 'string' && value.trim()) : null;
