@@ -49,6 +49,8 @@ assert.equal(writeRefs(undefined), '');
   const t = setup(); t.respond(async () => reply(409, '{"ok":false,"error":"Ticket is closed"}'));
   await assert.rejects(t.journal.send('/u', {}, 'x', acceptTool), /Ticket is closed/);
   assert.deepEqual(t.journal.read(), []);
+  t.respond(async () => reply(409, '{"ok":false,"error":"At version 4 now","code":"VERSION_CHANGED"}'));
+  assert.equal((await t.journal.send('/u', {}, 'x', acceptTool).catch(e => e)).code, 'VERSION_CHANGED', 'with the code the server gave it');
 }
 // An ended session is reported as well as refused.
 {
