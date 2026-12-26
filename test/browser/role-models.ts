@@ -113,4 +113,12 @@ await signedIn(h => {
   assert.equal('expected_model_choices_version' in sent.at(-1), false);
   assert.equal(choices('builder').length, 2);
   pass('a server that does not look is saved to as before');
+
+  // Before any account has told its models there is nothing to add, which is said.
+  h.db.run('UPDATE accounts SET usage_json=NULL, usage_at=NULL');
+  await roles();
+  await settings.locator('.item-list .row', { hasText: 'Painter' }).click();
+  await settings.locator('.setting[data-key="runs_on"]').getByText('No account has told its models yet. They are read under Model accounts.').waitFor();
+  assert.equal(await settings.getByRole('button', { name: 'Add a model' }).count(), 0);
+  pass('where there is no model to add, that is said');
 });

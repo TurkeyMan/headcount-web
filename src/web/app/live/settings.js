@@ -246,7 +246,7 @@ export function liveSettings(client, company, serve = null) {
               { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
               { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
             { title: 'What its holders run on', about: 'A new session of this role starts on one of these that has room. With none listed, each account offers its usual model. A person\'s own choice, made from their badge, comes first.', fields: [
-              { key: 'runs_on', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', source: newer ? `Set meanwhile: ${(role.worker_model_pairs ?? []).map(pair => `${pair.model} on ${pair.account}${pair.effort ? `, ${pair.effort}` : ''}`).join('; ') || 'none'}` : null, columns: [
+              { key: 'runs_on', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', none: 'No account has told its models yet. They are read under Model accounts.', source: newer ? `Set meanwhile: ${(role.worker_model_pairs ?? []).map(pair => `${pair.model} on ${pair.account}${pair.effort ? `, ${pair.effort}` : ''}`).join('; ') || 'none'}` : null, columns: [
                 { key: 'pair', label: 'Model, and the account it runs on', options: pairChoices(role) },
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [

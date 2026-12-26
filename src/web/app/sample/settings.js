@@ -9,7 +9,8 @@
 //   field    { key, label, help, kind, source, ... } where kind is one of
 //              text, secret, number (min, max, unit), toggle, choice (options), long (max)   one value, under `key`;
 //                placeholder shows in an empty text or number what counts then
-//              list (columns, max, add)       rows the person orders, adds and removes, under `key`
+//              list (columns, max, add, none)   rows the person orders, adds and removes, under `key`; none is said where a
+//                column has nothing to choose from
 //              table (columns, rows(), actions, add)   things that exist, each with what can be done to it
 //              info (value)                   something to know that is not changed here
 //              action (run, button, danger, primary, confirm, keep, file, busy)  something done at once; see `act` in shell/settings.js
