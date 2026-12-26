@@ -81,6 +81,7 @@
 .setting .help .link { text-decoration: underline; }
 .setting .control { grid-column: 2; grid-row: 1 / span 2; }
 .setting .source { color: var(--ink-3); font-size: var(--text-small); }
+.setting.found .source { color: var(--ink); }
 
 /* A small panel for a choice made in place. */
 .picture-viewer { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); outline: 0; }

@@ -428,7 +428,13 @@ export function createLiveCompany({ client, name, files = null }) {
         if (role && mine().some(own => own.slug === role.slug)) throw new Error(`${role.title} is your own job. Give the agent another.`);
         if (role?.id !== joins?.id) throw new Error(role ? `The job ${role.title} has been made in the meantime. Add ${name} again to join it.` : `The job ${job} is no longer there. Choose what ${name} runs on to make it.`);
         if (taken) throw new Error(`@${handle} is taken. Choose another name.`);
-        if (!role) await client.api.roles.define({ slug, title: job, kind: 'standing', ...(mine()[0] ? { reports_to: mine()[0].slug } : {}), worker_model_pairs: [{ account_id: account.id, model: account.model }] });
+        // One made between that look and this is not given other models: the server is told that there is to be none.
+        if (!role) try { await client.api.roles.define({ slug, title: job, kind: 'standing', ...(mine()[0] ? { reports_to: mine()[0].slug } : {}), worker_model_pairs: [{ account_id: account.id, model: account.model }], expected_model_choices_version: '' }); }
+        catch (error) {
+          if (error.code !== 'VERSION_CHANGED') throw error;
+          roles = await client.api.roles.list().catch(() => roles);
+          throw new Error(`The job ${job} has been made in the meantime. Add ${name} again to join it.`);
+        }
         try { await client.api.staff.hire({ handle, name, kind: 'agent', position: role?.slug ?? slug }); }
         catch (error) {
           [roles] = await Promise.all([client.api.roles.list().catch(() => roles), state.refresh?.()]);

@@ -139,6 +139,22 @@ try {
   assert.equal(h.db.get("SELECT 1 FROM staff WHERE handle='lee'"), undefined);
   await hiring.getByRole('button', { name: 'Add Lee' }).click();
   await page.locator('.tab.active', { hasText: 'Lee' }).waitFor({ timeout: 15_000 });
+  // Between the last look and the making of the job, only the server can tell. This one does not look, so its answer is given for it.
+  await add.click();
+  await hiring.getByLabel('Name', { exact: true }).fill('Max');
+  await hiring.getByLabel('Job').fill('Binder');
+  await hiring.getByRole('radio', { name: /^openai/ }).click();
+  await page.route('**/tool/position_define', async route => {
+    assert.equal(route.request().postDataJSON().expected_model_choices_version, '');
+    h.definePosition({ slug: 'binder', title: 'Binder' });
+    await route.fulfill({ status: 409, json: { ok: false, error: 'There is such a role.', code: 'VERSION_CHANGED' } });
+  }, { times: 1 });
+  await hiring.getByRole('button', { name: 'Add Max' }).click();
+  await hiring.getByRole('alert').getByText('The job Binder has been made in the meantime. Add Max again to join it.').waitFor();
+  assert.deepEqual([roleOf('binder').worker_model_pairs, h.db.get("SELECT 1 FROM staff WHERE handle='max'")], [null, undefined]);
+  await hiring.getByText('There is a job Binder already.').waitFor();
+  await hiring.getByRole('button', { name: 'Add Max' }).click();
+  await page.locator('.tab.active', { hasText: 'Max' }).waitFor({ timeout: 15_000 });
   pass('an agent never joins or changes a job without the person being told');
 
   // A sign-in is ready only with a model it offers, whatever was chosen for it before.

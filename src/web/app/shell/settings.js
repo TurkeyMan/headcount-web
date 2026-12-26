@@ -101,15 +101,21 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
         const parts = [...bar.closest('.settings').children];
         for (const part of parts) part.inert = true;
         barSays.textContent = 'Saving…';
-        try { await shown.save(clone(draft)); saved = clone(draft); await open(at.page, at.item); }
+        try { await shown.save(clone(draft), clone(saved)); saved = clone(draft); await open(at.page, at.item); }
         catch (error) {
           // A page saved in part names the values that were not; the others are no longer changes. It is drawn again, as
           // what it says may follow from those, and what was not saved stands in it as it was given.
-          if (error.unsaved) {
-            for (const key of Object.keys(draft)) if (!error.unsaved.includes(key)) saved[key] = clone(draft[key]);
+          // Where somebody changed the same meanwhile, under the key `newer`, the page has read that by now. What was changed here
+          // stands over it, and the reader is taken there.
+          if (error.unsaved || error.newer) {
+            if (error.newer) {
+              const mine = Object.fromEntries(Object.keys(draft).filter(key => !same(draft[key], saved[key])).map(key => [key, draft[key]]));
+              saved = shown.values(); draft = { ...clone(saved), ...mine };
+            } else for (const key of Object.keys(draft)) if (!error.unsaved.includes(key)) saved[key] = clone(draft[key]);
             const top = body.scrollTop;
             draw();
             body.scrollTop = top;
+            if (error.newer) point(error.newer);
           }
           barSays.textContent = error.unsaved ? error.message : 'Not saved: ' + error.message; bar.classList.add('insist');
         }
@@ -242,6 +248,8 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
       el('span', { class: 'control' }, control, field.source ? el('span', { class: 'source' }, field.source) : null));
   };
 
+  /** Marks a setting and brings it into view. */
+  const point = key => { const found = body.querySelector(`[data-key="${key}"]`); found?.classList.add('found'); found?.scrollIntoView({ block: 'center' }); };
   function draw() {
     const page = all.find(one => one.id === at.page);
     heading.replaceChildren(...(at.item && !alone ? [el('button', { class: 'crumb', onclick: () => open(page.id) }, page.title), el('span', { class: 'faint' }, ' › '), shown.title] : [at.item ? shown.title : page.title]));
@@ -291,7 +299,7 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
     if (mine !== opening) return false;
     draw();
     body.scrollTop = 0;
-    if (key) { const found = body.querySelector(`[data-key="${key}"]`); found?.classList.add('found'); found?.scrollIntoView({ block: 'center' }); }
+    if (key) point(key);
     return true;
   }
 

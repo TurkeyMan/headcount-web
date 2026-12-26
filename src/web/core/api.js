@@ -193,6 +193,11 @@ export function createApi({ read, ask, query, change, run }) {
     roles: {
       list: signal => read('positions', signal),
       /** Creates or changes a role; the fields are the server's position fields. */
+      /**
+       * { slug, ...what changes, expected_model_choices_version? }: the `model_choices_version` its accounts and models were read
+       * with, or '' where there is to be no such role yet. Otherwise it is refused with code 'VERSION_CHANGED' and nothing is
+       * saved. An older server gives no such version and does not look.
+       */
       define: (position, options) => run('position_define', position, options),
       clone: (source, slug, title, options) => run('position_clone', { source, slug, title }, options),
       delete: (slug, expectedPositionId, options) => run('position_delete', { slug, expected_position_id: expectedPositionId }, options),

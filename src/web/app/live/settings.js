@@ -202,17 +202,33 @@ export function liveSettings(client, company, serve = null) {
       items: { noun: 'role', add: { label: 'New role', fields: () => [{ key: 'name', label: 'Title', kind: 'text' },
           { key: 'kind', label: 'Is', kind: 'choice', options: [{ value: 'standing', label: 'held by named people' }, { value: 'worker', label: 'a pool agents are added to' }] },
           { key: 'reports_to', label: 'Answers to', kind: 'choice', options: [{ value: '', label: 'No one' }, ...roles.map(one => ({ value: one.slug, label: one.title }))] }],
-          async run(made) { const slug = idFrom(made.name, 'title'); await api.roles.define({ slug, title: made.name.trim(), kind: made.kind, ...(made.reports_to ? { reports_to: made.reports_to } : {}) }); return slug; } },
+          async run(made) {
+            const slug = idFrom(made.name, 'title'), taken = () => new Error('There is a role called that already.');
+            if (roleOf(slug)) throw taken();
+            try { await api.roles.define({ slug, title: made.name.trim(), kind: made.kind, ...(made.reports_to ? { reports_to: made.reports_to } : {}), expected_model_choices_version: '' }); }
+            catch (error) { throw error.code === 'VERSION_CHANGED' ? taken() : error; }
+            return slug;
+          } },
         list: () => roles.map(role => ({ id: role.slug, title: role.title, detail: [role.kind === 'worker' ? 'a pool of workers' : null, role.occupants.length ? role.occupants.join(', ') : 'vacant'].filter(Boolean).join(' · ') })),
-        page: slug => ({ get title() { return roleOf(slug)?.title ?? slug; },
+        page: slug => { let newer = false; return { get title() { return roleOf(slug)?.title ?? slug; },
           // What a holder may run on is a choice of one model on one account, so the two are chosen together.
           async load() { [roles, accounts] = await Promise.all([api.roles.list().then(given => listOf(given, 'positions')), api.accounts.list().then(given => listOf(given, 'accounts'), () => accounts), readMemories(slug)]); },
           values: () => { const role = roleOf(slug); return { title: role.title, reports_to: role.reports_to ?? '', can_manage: Boolean(role.can_manage), cross_company_send: Boolean(role.cross_company_send), description: role.description ?? '', role_prompt: role.role_prompt ?? '',
             shell: role.codex_sandbox ?? '', network: !isOff(role.network),
-            runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off' }; },
-          save(values) {
-            const before = this.values(), { runs_on, shell, network, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
-            return api.roles.define({ slug, ...rest, ...(shell === undefined ? {} : { codex_sandbox: shell || null }), ...(network === undefined ? {} : { network: network ? null : false }), ...(runs_on ? { worker_model_pairs: runs_on.map(one => ({ account_id: Number(one.pair.split('|')[0]), model: one.pair.slice(one.pair.indexOf('|') + 1), ...(one.effort ? { effort: one.effort } : {}) })) } : {}) });
+            runs_on: (role.worker_model_pairs ?? []).map(pair => ({ pair: pair.account_id + '|' + pair.model, effort: pair.effort ?? '' })), exhaustion_migration: role.exhaustion_migration ?? 'off',
+            // Which choices the reader has seen, so that a newer one is not undone unseen. A server that does not look gives none.
+            ...(role.model_choices_version === undefined ? {} : { seen: role.model_choices_version }) }; },
+          async save(values, before) {
+            const { runs_on, shell, network, ...rest } = Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameAs(value, before[key])));
+            const saving = api.roles.define({ slug, ...rest, ...(shell === undefined ? {} : { codex_sandbox: shell || null }), ...(network === undefined ? {} : { network: network ? null : false }), ...(runs_on ? { worker_model_pairs: runs_on.map(one => ({ account_id: Number(one.pair.split('|')[0]), model: one.pair.slice(one.pair.indexOf('|') + 1), ...(one.effort ? { effort: one.effort } : {}) })), ...(values.seen === undefined ? {} : { expected_model_choices_version: values.seen }) } : {}) });
+            try { await saving; }
+            catch (error) {
+              if (error.code !== 'VERSION_CHANGED') throw error;
+              const read = listOf(await api.roles.list(), 'positions');
+              if (!read.some(one => one.slug === slug)) throw new Error('this role is no longer there.');
+              roles = read; newer = true;
+              throw Object.assign(new Error('somebody changed what this role runs on meanwhile. Saving again puts yours in its place.'), { newer: 'runs_on' });
+            }
           },
           sections: () => { const role = roleOf(slug); return [
             { fields: [
@@ -230,7 +246,7 @@ export function liveSettings(client, company, serve = null) {
               { key: 'description', label: 'Answerable for', help: 'One or two sentences. Others read this to know who to ask.', kind: 'long' },
               { key: 'role_prompt', label: 'Standing guidance', help: 'Given to every holder before their first turn.', kind: 'long' }] },
             { title: 'What its holders run on', about: 'A new session of this role starts on one of these that has room. With none listed, each account offers its usual model. A person\'s own choice, made from their badge, comes first.', fields: [
-              { key: 'runs_on', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', columns: [
+              { key: 'runs_on', label: 'Models it may use', kind: 'list', max: 50, add: 'Add a model', source: newer ? `Set meanwhile: ${(role.worker_model_pairs ?? []).map(pair => `${pair.model} on ${pair.account}${pair.effort ? `, ${pair.effort}` : ''}`).join('; ') || 'none'}` : null, columns: [
                 { key: 'pair', label: 'Model, and the account it runs on', options: pairChoices(role) },
                 { key: 'effort', label: 'Effort', width: '150px', options: [{ value: '', label: 'The model\'s default' }, ...EFFORTS.map(level => ({ value: level, label: level }))] }] },
               { key: 'exhaustion_migration', label: 'When its account runs out', help: 'What happens to work that is waiting.', kind: 'choice', options: [
@@ -241,7 +257,7 @@ export function liveSettings(client, company, serve = null) {
               { key: 'copy', label: 'Copy this role', help: 'The copy has the same settings, and neither its holders nor its memories. Folders are copied only by a person, and shell access only by one who may give it.', kind: 'adder',
                 add: { label: 'Copy', fields: [{ key: 'name', label: 'Title', kind: 'text', value: role.title + ' (copy)' }], async run(made) { const id = idFrom(made.name, 'title'); await api.roles.clone(slug, id, made.name.trim()); return id; } } },
               { key: 'delete', label: 'Delete this role', help: held(role) ?? 'Those who held it, their sessions and tickets stay on record.', kind: 'action', danger: true, disabled: held(role) ? '' : null, confirm: `Delete ${role.title} for good?`, leaves: true,
-                run: () => seat(() => api.roles.delete(slug, role.id)) }] }]; } }) } },
+                run: () => seat(() => api.roles.delete(slug, role.id)) }] }]; } }; } } },
     // A person's own settings are opened from where the person stands in the lists, so the page is not among the others.
     { id: 'people', scope: 'Company', apart: true, title: 'People', about: 'Everyone in the company. What an agent runs on is changed from its badge.',
       items: { noun: 'person', list: () => company.people.map(p => ({ id: p.handle, title: p.name, detail: `${p.role} · @${p.handle}` })),
