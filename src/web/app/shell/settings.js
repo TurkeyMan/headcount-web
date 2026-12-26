@@ -188,14 +188,15 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
     const items = draft[field.key], holder = el('div', { class: 'edit-list' });
     const move = (index, to) => { items.splice(to, 0, ...items.splice(index, 1)); changed(field.key, items); drawList(); };
     const drawList = () => fill(holder,
-      items.length && field.columns.length === 1 ? null : items.length ? el('div', { class: 'edit-list-head' }, field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, column.label)), el('span', { class: 'tools' })) : el('p', { class: 'quiet' }, 'None yet.'),
+      items.length && field.columns.length === 1 ? null : items.length ? el('div', { class: 'edit-list-head' }, field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, column.label)), el('span', { class: 'tools' })) : field.columns.some(column => column.options?.length === 0) ? null : el('p', { class: 'quiet' }, 'None yet.'),
       items.map((item, index) => el('div', { class: 'edit-list-row' },
         field.columns.map(column => el('span', { style: column.width ? `flex: 0 0 ${column.width}` : 'flex: 1' }, input({ ...column, name: `${column.label} ${index + 1}` }, item, value => { item[column.key] = value; changed(field.key, items); }))),
         el('span', { class: 'tools' },
           field.anyOrder ? null : [el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} up`, title: 'Move up', disabled: index === 0 ? '' : null, onclick: () => move(index, index - 1) }, '↑'),
           el('button', { class: 'icon-button', 'aria-label': `Move ${index + 1} down`, title: 'Move down', disabled: index === items.length - 1 ? '' : null, onclick: () => move(index, index + 1) }, '↓')],
           el('button', { class: 'icon-button', 'aria-label': `Remove ${index + 1}`, title: 'Remove', onclick: () => { items.splice(index, 1); changed(field.key, items); drawList(); } }, icon('close'))))),
-      !field.max || items.length < field.max ? el('button', { class: 'button', onclick: () => { items.push(Object.fromEntries(field.columns.map(column => [column.key, column.options ? option(column.options[0]).value : '']))); changed(field.key, items); drawList(); } }, icon('plus'), field.add ?? 'Add') : null);
+      field.columns.some(column => column.options?.length === 0) ? el('p', { class: 'quiet' }, field.none ?? 'There is nothing to choose from.')
+        : !field.max || items.length < field.max ? el('button', { class: 'button', onclick: () => { items.push(Object.fromEntries(field.columns.map(column => [column.key, column.options ? option(column.options[0]).value : '']))); changed(field.key, items); drawList(); } }, icon('plus'), field.add ?? 'Add') : null);
     drawList();
     return holder;
   };
