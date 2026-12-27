@@ -67,3 +67,11 @@ test('another company starts over', () => {
   notices.report([two, three, one]);
   assert.equal(shown.length, 2);
 });
+
+test('news names its company where that needs saying', () => {
+  const { shown, notices } = caught();
+  notices.report([], 'North');
+  notices.report([one], 'North');
+  notices.report([one, two]);
+  assert.deepEqual(shown.map(each => each.title), ['Ada needs a decision (North)', 'Bo wrote to you']);
+});

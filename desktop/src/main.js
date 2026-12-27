@@ -91,14 +91,21 @@ async function run() {
     try { return await known.relay.answer(request); } catch { return Response.error(); }
   });
 
-  // What waits on the person, told by the main window. It goes on reading while it is out of sight, or it could not tell.
-  const notices = createNotices({ Notification, inFront: () => BrowserWindow.getFocusedWindow() !== null, open: address => windows.openInMain(address) });
-  app.on('browser-window-focus', () => notices.seen());
+  // What waits on the person, told by the window of each company. It goes on reading while it is out of sight, or it could not tell.
+  const telling = new Map();   // web contents -> { notices, count }
+  app.on('browser-window-focus', () => { for (const [contents, { notices }] of telling) if (windows.inFront(contents)) notices.seen(); });
+  const showCount = () => { if (process.platform !== 'win32') app.setBadgeCount([...telling.values()].reduce((sum, one) => sum + one.count, 0)); };
   function waiting(contents, given) {
     if (!windows.isMain(contents)) return;
-    const { items = null, count = 0, badge = null } = given ?? {};
-    notices.report(items);
-    if (process.platform !== 'win32') return app.setBadgeCount(Number.isInteger(count) ? count : 0);
+    const { items = null, count = 0, badge = null, company = null } = given ?? {};
+    if (!telling.has(contents)) {
+      telling.set(contents, { count: 0, notices: createNotices({ Notification, inFront: () => windows.inFront(contents), open: address => windows.openIn(contents, address) }) });
+      contents.once('destroyed', () => { telling.get(contents).notices.report(null); telling.delete(contents); showCount(); });
+    }
+    const one = telling.get(contents);
+    one.notices.report(items, windows.several() ? company : null);
+    one.count = Number.isInteger(count) ? count : 0;
+    if (process.platform !== 'win32') return showCount();
     const picture = typeof badge === 'string' && badge.length < 20_000 && badge.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(badge) : null;
     BrowserWindow.fromWebContents(contents).setOverlayIcon(count > 0 && picture && !picture.isEmpty() ? picture : null, count > 0 ? `${Number(count)} waiting on you` : '');
   }
@@ -171,7 +178,7 @@ async function run() {
     if (left.origin === OWN) await own.stop();
   });
 
-  for (const [name, act] of Object.entries({ waiting, 'signed-in': windows.signedIn, 'keep-layout': windows.keep, carry: windows.carry, 'carry-back': windows.carryBack,
+  for (const [name, act] of Object.entries({ waiting, 'signed-in': windows.signedIn, 'keep-layout': windows.keep, 'company-window': windows.companyWindow, carry: windows.carry, 'carry-back': windows.carryBack,
     drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, given) => act(event.sender, given));
   // The app ends once its own server has stopped, which waits for what its agents have in hand. Started again meanwhile,
   // it opens again after that.
@@ -185,7 +192,7 @@ async function run() {
     const telling = setTimeout(sayStopping, 600);
     ending = own.stop().then(() => { clearTimeout(telling); if (again) app.relaunch(); app.quit(); });
   });
-  windows.openMain(pageOf(choices.current));
+  windows.start(pageOf(choices.current));
 }
 
 /** Says why the app is not gone yet. */
