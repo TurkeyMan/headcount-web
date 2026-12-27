@@ -25,11 +25,13 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   workFolders: of => ipcRenderer.invoke('work-folders', of),
   /** Shows a file inside one of those in its folder. False where there is none. */
   reveal: (of, path) => ipcRenderer.invoke('reveal', of, path),
-  /** Whether the page is 'light' or 'dark', or follows the 'system', so that the bars and menus of the app's windows go with it. For the main window to say. */
+  /** Whether the page is 'light' or 'dark', or follows the 'system', so that the bars and menus of the app's windows go with it. For the window of a company to say. */
   tone: tone => ipcRenderer.invoke('tone', tone),
   // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.
-  /** The main window shows this company; the windows torn off before come back. */
+  /** The window shows this company; the windows that were open before come back. */
   signedIn: company => ipcRenderer.invoke('signed-in', company),
+  /** Brings the window of a company to the front. Without one, opens it if `make` says so; else this window is to go there, and is the company's from now on. True when another window is. */
+  companyWindow: (company, make) => ipcRenderer.invoke('company-window', { company, make: make === true }),
   /** What a torn-off window holds, to be kept. */
   keepLayout: layout => ipcRenderer.invoke('keep-layout', layout),
   /** The pointer left the window with a view, or came back with it. */
@@ -43,7 +45,7 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   taking: landing => ipcRenderer.invoke('taking', landing),
   /** This page holds the view it took, or could not take it in. */
   received: (landing, got) => ipcRenderer.invoke('received', { landing, got }),
-  /** What waits on the person: { items: [{ address, title, body }], count, badge }, badge being the count as a picture. items is null until that has been read. */
+  /** What waits on the person: { items: [{ address, title, body }], count, badge, company }, badge being the count as a picture and company its name. items is null until that has been read. */
   waiting: given => ipcRenderer.invoke('waiting', given),
   closeWindow: () => ipcRenderer.invoke('close-window'),
   /** A view from another window is over this one at { x, y, address, title }, or no longer (null); or has been put down here. */

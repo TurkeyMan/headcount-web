@@ -16,19 +16,24 @@ delete process.env.HARNESS_ALLOWED_ORIGINS;
 export type Account = { login: string; password: string };
 
 /** A server with one company of its own, holding the agents named. */
-export async function serve(root: string, name: string, ...agents: string[]) {
-  const h = new Harness(new DB(new CompanyContext(join(root, name), name)));
-  h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
-  h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
-  const operator = h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
-  for (const agent of agents) h.hire({ handle: agent.toLowerCase(), name: agent, kind: 'agent', position: 'builder' });
-  registerCompany(h.db, { name: name + ' company', owner: operator.handle });
-  const authDb = join(root, name + '-auth.db');
+export const serve = (root: string, name: string, ...agents: string[]) => serveAll(root, { [name]: agents });
+/** A server with companies, each by its name with the agents it holds, and one person who is in them all. */
+export async function serveAll(root: string, holding: Record<string, string[]>) {
+  const all = Object.entries(holding).map(([name, agents]) => {
+    const h = new Harness(new DB(new CompanyContext(join(root, name), name)));
+    h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
+    h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
+    h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
+    for (const agent of agents) h.hire({ handle: agent.toLowerCase(), name: agent, kind: 'agent', position: 'builder' });
+    registerCompany(h.db, { name: name + ' company', owner: 'operator' });
+    return h;
+  });
+  const [h] = all, operator = h.staff('operator'), authDb = join(root, h.context.id + '-auth.db');
   let web!: ReturnType<typeof startWeb>;
-  const companies = openWebCompanies(h, operator.handle, undefined);
+  const companies = openWebCompanies(h, operator.handle, all.length === 1 ? undefined : { version: 2, revision: 'test', companies: all.map(one => ({ id: one.context.id, home: one.context.home, operator: operator.handle })) });
   await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
-  const account: Account = await seedFixtureLogin(authDb, [{ company_id: name, staff_id: operator.id }]);
-  return { h, url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); h.db.raw.close(); } };
+  const account: Account = await seedFixtureLogin(authDb, all.map(one => ({ company_id: one.context.id, staff_id: one.staff('operator').id })));
+  return { h, all, url: web.url, origin: new URL(web.url).origin, account, async close() { await web.close(); companies.close(); for (const one of all) one.db.raw.close(); } };
 }
 
 /** The app on the profile in `folder`, with `given` in its environment. `problems` gathers what goes wrong in any of its pages. */

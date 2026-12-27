@@ -31,11 +31,14 @@ function chosenServers() {
 }
 
 // In a browser the address says which company is open, as #/its-id, so each tab has its own and keeps it. Where the person
-// chose the server, that follows as ?serve=its-address. Windows of the desktop app show no address.
+// chose the server, that follows as ?serve=its-address. Windows of the desktop app show no address, and the app
+// keeps which company each is for.
+let ofWindow = server?.window.company ?? null;
 const addressOf = (session, company) => '#/' + encodeURIComponent(company.id) + (chosenServers().has(session.origin) ? '?serve=' + encodeURIComponent(session.origin) : '');
-/** What the address names: the id of a company and the origin of a server, each or null. */
+/** What the address names, or the app's window is for: the id of a company and the origin of a server, each or null. */
 function addressed() {
-  const [, id, more] = desktop ? [] : /^#\/([^/?]*)[^?]*(?:\?(.*))?/.exec(location.hash) ?? [];
+  if (desktop) return { company: ofWindow, serve: null };
+  const [, id, more] = /^#\/([^/?]*)[^?]*(?:\?(.*))?/.exec(location.hash) ?? [];
   let company = id || null, serve = null;
   try { company &&= decodeURIComponent(company); } catch { /* as it stands, then: there is none by that name */ }
   try { const url = new URL(new URLSearchParams(more).get('serve')); if (/^https?:$/.test(url.protocol)) serve = url.origin; } catch { /* none, or not one */ }
@@ -299,7 +302,9 @@ async function enter(session, remember, late) {
   const { company: named } = addressed();
   // Taken for an answer, an empty list would lose the tab its company.
   if (named !== null && companies.length === 0) throw new Error('The server did not say which companies you may open.');
-  const last = secondary ? server.window.company : named ?? remembered.get(COMPANY_KEY);
+  // What a torn-off window holds is of its company alone.
+  if (secondary && named !== null && !companies.some(c => c.id === named)) return desktop.closeWindow();
+  const last = named ?? remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
   // Another company than the address names is never opened unsaid.
   const missing = named !== null && company?.id !== named ? `There is no company “${named}” here that you may open.` : null;
@@ -335,6 +340,7 @@ async function open(session, remember, companies, company, late) {
   stopWatching();
   at = { ...goingTo(session.origin), companies, id: company?.id ?? null, session, remember };
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
+  ofWindow = company?.id ?? null;
   readdress(company ? addressOf(session, company) : '');
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
     onSignedOut: () => { if (late()) return; stopWatching(); endedAt = session.origin; connect(session.origin); } }));
@@ -363,14 +369,16 @@ async function open(session, remember, companies, company, late) {
   const inServer = serverCompanies(session.fetch);
   let mayAdd = false;
   if (company && !secondary && client.watch.state().value?.server_admin !== false) void inServer.mayAdd().then(may => { mayAdd = may; });
-  const others = companies.filter(one => one.id !== company?.id), goTo = (companies, to) => {
+  const others = companies.filter(one => one.id !== company?.id), goTo = async (companies, to) => {
+    if (desktop && await desktop.companyWindow(to.id)) return;   // it has a window, which is in front now; else this one is the company's from here on
     if (!desktop) history.pushState(null, '', addressOf(session, to));
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
   const shell = startShell(app, { company: live.company, memory, windows, say, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
-    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), ...(desktop ? {} : { href: addressOf(session, one), newTab: `Open ${one.name} in a new tab` }) })),
+    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 
+      ...(desktop ? { apart: { label: `Open ${one.name} in a new window`, run: () => desktop.companyWindow(one.id, true) } } : { href: addressOf(session, one), apart: { label: `Open ${one.name} in a new tab` } }) })),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
     'divider',
     { label: 'Sign out', run: () => signOut(session) },

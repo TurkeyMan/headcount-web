@@ -170,7 +170,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     let told = '';
     const tell = () => {
       const items = company.ready ? waitingOn(company) : null, count = company.attention.length, now = JSON.stringify([items, count]);
-      if (now !== told) { told = now; windows.waiting({ items, count, badge: badgeOf(count) }); }
+      if (now !== told) { told = now; windows.waiting({ items, count, badge: badgeOf(count), company: company.company.name }); }
     };
     toldApp.push(company.revision.subscribe(tell), windows.onOpenView(workspace.open), () => windows.waiting({ items: null, count: 0 }));
     tell();

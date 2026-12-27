@@ -11,8 +11,9 @@ export function createNotices({ Notification, inFront, open }) {
     /**
      * items: all that waits now, each { address, title, body }, or null while that is not known, as when a company opens.
      * The first list after that was there before, and is not news. One that no longer waits takes its notification with it.
+     * company: the name of the company they are in, where it needs saying.
      */
-    report(items) {
+    report(items, company = null) {
       if (!Array.isArray(items)) { for (const shown of known?.values() ?? []) shown?.close(); known = null; return; }
       const first = known === null;
       known ??= new Map();
@@ -22,7 +23,7 @@ export function createNotices({ Notification, inFront, open }) {
         if (known.has(address)) continue;
         known.set(address, null);
         if (first || inFront() || !Notification.isSupported()) continue;
-        const shown = new Notification({ title: text(one.title, 200), body: text(one.body, 500) });
+        const shown = new Notification({ title: text(one.title, 200) + (text(company, 200) && ` (${text(company, 200)})`), body: text(one.body, 500) });
         shown.on('click', () => open(address));
         shown.on('close', () => { if (known?.get(address) === shown) known.set(address, null); });
         known.set(address, shown);
