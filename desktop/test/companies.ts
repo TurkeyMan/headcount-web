@@ -25,7 +25,7 @@ const watchFront = () => driven.app.evaluate(({ BrowserWindow }) => {
   BrowserWindow.prototype.focus = function () { (globalThis as any).front = this; };
 });
 const front = () => driven.app.evaluate(() => (globalThis as any).front?.getTitle() ?? null);
-const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Account', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
 /** Closes a window as its own button does. */
 const shut = (page: Page) => driven.app.browserWindow(page).then(window => window.evaluate(one => one.close()));
 const own = async (page: Page, name: string) => { await team(page, name); await page.locator('.navigator .row', { hasText: name }).first().click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Open in a new window' }).click(); };
@@ -45,7 +45,7 @@ try {
   await team(south, 'Bo');
   await team(first, 'Ada');
   assert.equal(await first.locator('.navigator .row', { hasText: 'Bo' }).count(), 0);
-  if (process.env.SCAFFOLD_SHOTS) { await first.getByRole('button', { name: 'Account', exact: true }).click(); await first.screenshot({ path: process.env.SCAFFOLD_SHOTS + '/d6-company-menu.png' }); await first.keyboard.press('Escape'); }
+  if (process.env.SCAFFOLD_SHOTS) { await first.getByRole('button', { name: 'Company', exact: true }).click(); await first.screenshot({ path: process.env.SCAFFOLD_SHOTS + '/d6-company-menu.png' }); await first.keyboard.press('Escape'); }
   // One it has is brought to the front, by either way to go there, and no second is made.
   for (const item of ['Open south company in a new window', 'Switch to south company']) {
     await lookAt(first);

@@ -86,7 +86,7 @@ try {
   };
   /** Closes a page, whatever it is still asking. */
   const shut = async (page: Page) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.close(); };
-  const account = (page: Page) => page.getByRole('button', { name: 'Account', exact: true }).click();
+  const account = (page: Page) => page.getByRole('button', { name: 'Company', exact: true }).click();
   const menu = async (page: Page) => { await account(page); const names = await page.getByRole('menuitem').allInnerTexts(); await page.keyboard.press('Escape'); return names.map(name => name.split('\n')[0]); };
   /** Opens the menu with "New company…" in it, which comes once the page has been told that one can be added. */
   const offered = async (page: Page) => {

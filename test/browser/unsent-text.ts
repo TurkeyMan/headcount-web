@@ -220,7 +220,7 @@ try {
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: carried, bubbles: true, cancelable: true }));
   });
   await one.page.locator('.waiting-picture').waitFor();
-  await one.button('Account').click();
+  await one.button('Company').click();
   await one.page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   await one.page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   await one.signIn();

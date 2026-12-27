@@ -52,7 +52,7 @@ try {
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => problems.push(String(error)));
   const inside = (name: string) => page.locator(`.company-mark[title="${name}"]`).waitFor();
-  const change = async (to: string) => { await page.getByRole('button', { name: 'Account', exact: true }).click(); await page.getByRole('menuitem', { name: 'Switch to ' + to }).click(); await inside(to); };
+  const change = async (to: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: 'Switch to ' + to }).click(); await inside(to); };
   const view = page.locator('.view:visible', { has: page.locator('.composer') }), message = view.getByLabel('Message');
   const openChat = async () => { await page.getByRole('button', { name: 'Chats', exact: true }).click(); await page.locator('.navigator .row', { hasText: 'Alex' }).first().click(); await message.waitFor(); };
 
@@ -113,7 +113,7 @@ try {
   context.setDefaultTimeout(8000);
   context.on('page', tab => tab.on('pageerror', error => problems.push(String(error))));
   const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}"]`).waitFor();
-  const account = (tab: Page) => tab.getByRole('button', { name: 'Account', exact: true }).click();
+  const account = (tab: Page) => tab.getByRole('button', { name: 'Company', exact: true }).click();
   const signIn = async (tab: Page) => {
     await tab.getByLabel('Name').fill(login.login);
     await tab.getByLabel('Password').fill(login.password);

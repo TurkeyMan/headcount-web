@@ -911,7 +911,7 @@ try {
   await mode('Team');
   h.hire({ handle: 'newcomer', name: 'Nia Newcomer', kind: 'human', position: 'manager' });
   await row('Nia Newcomer').waitFor({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Company' }).click();
   await page.getByRole('menuitem', { name: /Signed in as @operator/ }).waitFor();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();

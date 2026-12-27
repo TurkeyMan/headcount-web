@@ -114,8 +114,8 @@ try {
   assert.match(await page.evaluate(address => (globalThis as any).headcountDesktop.useServer(address).then(() => 'moved', String), south.origin), /Not asked by a page that may/);
   const has = (url: string) => driven.app.evaluate(({ net }, url) => net.fetch(url).then(answer => answer.status), url);
   assert.equal(await has(left), 200);
-  // Signing out and changing server is one choice in the account menu, and all of it is done by the app.
-  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  // Signing out and changing server is one choice in the company menu, and all of it is done by the app.
+  await page.getByRole('button', { name: 'Company', exact: true }).click();
   await page.getByText('Signed in as @operator').waitFor();
   await shot(page, 'd3-account');
   await page.getByText('Sign out and change server…').click();
@@ -183,7 +183,7 @@ try {
     await signIn(page, north.account, false);
     await team(page, 'Ada');
     assert.deepEqual(await driven.app.evaluate(() => (globalThis as any).signIns.splice(0)), [meant], 'the password goes to ' + meant);
-    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByRole('button', { name: 'Company', exact: true }).click();
     await page.getByText('Sign out and change server…').click();
     await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   }
@@ -226,7 +226,7 @@ try {
   await driven.app.evaluate(() => { (globalThis as any).stalled = false; });
   await page.getByRole('button', { name: 'Try again' }).click();
   await team(page, 'Ada');
-  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('button', { name: 'Company', exact: true }).click();
   await page.getByText('Sign out and change server…').click();
   await page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   pass('a server that says nothing before a sign-in is signed in to, also by the name of its web client; a sign-in ended elsewhere is said, and an address with no server at once');

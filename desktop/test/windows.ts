@@ -402,7 +402,7 @@ try {
   pass('a torn-off window comes back where it stood, with what it held and what was typed');
 
   // Closing the main window ends the app and keeps the other; signing out closes the other for good.
-  await main.getByRole('button', { name: 'Account', exact: true }).click();
+  await main.getByRole('button', { name: 'Company', exact: true }).click();
   await main.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   await main.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   await count(1);
