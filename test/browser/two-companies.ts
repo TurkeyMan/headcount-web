@@ -154,6 +154,20 @@ try {
 
   await second.goto(files.origin + '/app/#/alpha');
   await within(second, 'Alpha');
+  await first.getByRole('button', { name: 'Chats', exact: true }).click();
+  await second.getByRole('button', { name: 'Chats', exact: true }).click();
+  await second.locator('.navigator .row', { hasText: 'Alex' }).first().click();
+  await second.locator('.tab').waitFor();
+  await second.getByRole('button', { name: 'Tickets', exact: true }).click();
+  await first.reload();
+  await within(first, 'Alpha');
+  await first.locator('.rail-button[aria-label="Chats"][aria-pressed="true"]').waitFor();
+  assert.equal(await first.locator('.tab').count(), 0);
+  await second.reload();
+  await second.locator('.tab').waitFor();
+  await second.locator('.rail-button[aria-label="Tickets"][aria-pressed="true"]').waitFor();
+  pass('two tabs in one company each keep what they have open, and their list, through a reload');
+
   await second.goBack();
   await within(second, 'Beta');
   await second.goForward();
