@@ -37,8 +37,12 @@ try {
   await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
   const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
-  /** Waits until just `count` windows are open: the browser lets go of one a moment after it was closed. */
-  const onlyOpen = async (count: number, seenFrom = one.page) => { while (await seenFrom.evaluate(async () => (await navigator.locks.query()).held!.filter(lock => /^headcount:window:(?!early:)/.test(lock.name!)).length) !== count) await seenFrom.waitForTimeout(50); };
+  /** Waits until just `count` windows are open: the browser lets go of one a moment after it was closed. Says which are open if that never comes. */
+  const onlyOpen = async (count: number, seenFrom = one.page) => {
+    const open = () => seenFrom.evaluate(async () => (await navigator.locks.query()).held!.map(lock => lock.name!).filter(name => /^headcount:window:(?!early:)/.test(name)));
+    for (const end = Date.now() + 15_000; (await open()).length !== count; await seenFrom.waitForTimeout(50))
+      if (Date.now() > end) throw new Error(`${count} windows should be open, and these are: ${(await open()).join(', ') || 'none'}`);
+  };
   const SENT = "SELECT COUNT(*) n FROM messages WHERE body=?", sentTimes = (words: string) => h.db.get<{ n: number }>(SENT, words)!.n;
   /** A window of the client, with what a person does in it. */
   const inWindow = async (opener?: Page) => {
