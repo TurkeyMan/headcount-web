@@ -211,6 +211,7 @@ try {
   pass('an answer cut off by a reload comes back only if it did not arrive');
   await one.button('Team').click();
   await one.row('Ada').click();
+  await one.holds('Sent from both');   // what was left for the chat is read after the view shows; written sooner, the new text would stand beside it
   await one.message.fill('Written here\n\nWritten there');
 
   // Signed out and in again, it is still there; a picture too.
