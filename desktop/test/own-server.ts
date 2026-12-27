@@ -95,7 +95,7 @@ try {
   await page.locator('.company-mark[title="North Works"]').waitFor();
   pass('a server that does not start says why, and starts once it can');
 
-  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('button', { name: 'Company', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Sign out and change server…' }).click();
   await page.getByRole('heading', { name: 'On this computer' }).waitFor();
   const last = address();

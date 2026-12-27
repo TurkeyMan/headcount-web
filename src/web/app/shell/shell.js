@@ -119,10 +119,10 @@ export function startShell(root, { company, memory, account = null, settings = [
         onclick: () => { state.set(now => ({ ...now, mode: one.id })); showList(true); } }, icon(one.icon),
         one.id === 'attention' && company.attention.length ? el('span', { class: 'count' }, String(company.attention.length)) : null)),
       el('div', { class: 'spacer' }),
-      account ? el('button', { class: 'rail-button', 'aria-label': 'Account', title: 'Account', onclick: event => {
+      account ? el('button', { class: 'rail-button', 'aria-label': 'Company', title: 'Company', onclick: event => {
         const at = event.currentTarget.getBoundingClientRect();
         showMenu(at.right + 4, at.top, account());
-      } }, icon('team')) : null,
+      } }, icon('company')) : null,
       el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => openSettings() }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
   }
   // Where agents wait for a free place, one who may raise the limit gets there from what says so.

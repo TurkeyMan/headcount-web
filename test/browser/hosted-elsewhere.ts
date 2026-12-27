@@ -45,15 +45,15 @@ try {
   };
   const page = await context.newPage();
   watch(page);
-  /** Signed in and in the workspace of the company: the account menu says who. */
+  /** Signed in and in the workspace of the company: the company menu says who. */
   const signedIn = async (target: import('playwright').Page) => {
     await target.locator('.company-mark[title="Fixture Company"]').waitFor();
-    await target.getByRole('button', { name: 'Account' }).click();
+    await target.getByRole('button', { name: 'Company' }).click();
     await target.getByRole('menuitem', { name: /Signed in as @operator/ }).waitFor();
     await target.keyboard.press('Escape');
   };
   const signOut = async (target: import('playwright').Page) => {
-    await target.getByRole('button', { name: 'Account' }).click();
+    await target.getByRole('button', { name: 'Company' }).click();
     await target.getByRole('menuitem', { name: 'Sign out' }).click();
   };
   const stored = (target: import('playwright').Page) => target.evaluate(() => ({

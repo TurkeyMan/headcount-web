@@ -60,7 +60,7 @@ try {
     await page.getByLabel('Remember me on this device').setChecked(remember);
     await button.click();
   };
-  const signOut = async () => { await page.getByRole('button', { name: 'Account', exact: true }).click(); await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click(); };
+  const signOut = async () => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click(); };
 
   await page.goto(files.origin + '/app/');
   await page.getByLabel('Serve address').fill('http://127.0.0.1:9');
