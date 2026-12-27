@@ -197,7 +197,7 @@ try {
   // A page hosted apart from its server finds the address beside it, unless the person has named another.
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   named = PUBLIC;
-  await page.reload();
+  await page.goto(files.origin + '/app/');   // the address named the server too
   await form.waitFor();
   await page.getByText(PUBLIC, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem('headcount:serve')), null, 'the file goes on saying which');
