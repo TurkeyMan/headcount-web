@@ -59,6 +59,8 @@ try {
     // Real credentials keep their autocomplete so a password manager still offers to fill them.
     assert.equal(await page.getByLabel('Username or email').getAttribute('autocomplete'), 'username');
     assert.equal(await page.getByLabel('Password', { exact: true }).getAttribute('autocomplete'), 'current-password');
+    // The page lists the companies once it has read them, which is after it has loaded.
+    const companiesListed = async () => { const options = page.getByRole('combobox', { name: 'Company', exact: true }).locator('option'); await options.first().waitFor({ state: 'attached' }); return options.allInnerTexts(); };
     await signIn(credentials.login, 'wrong password');
     await page.getByRole('alert').getByText(/Sign-in failed/).waitFor();
     let allowIdentity!: () => void;
@@ -78,8 +80,7 @@ try {
     assert.equal(cookie.path, '/');
     assert.doesNotMatch(await page.evaluate(() => document.cookie), /headcount_session/);
     assert.equal(await (await context.request.get(web.url + '/assets/external.css')).text(), 'body {}');
-    await page.getByRole('combobox', { name: 'Company', exact: true }).locator('option').first().waitFor({ state: 'attached' });
-    assert.deepEqual(await page.getByRole('combobox', { name: 'Company', exact: true }).locator('option').allInnerTexts(), ['Primary fixture']);
+    assert.deepEqual(await companiesListed(), ['Primary fixture']);
     assert.equal((await context.request.get(web.url + '/c/secondary/')).status(), 404);
     await page.getByRole('link', { name: '@operator' }).click();
     await page.getByRole('heading', { name: 'Serve users' }).waitFor();
@@ -141,7 +142,7 @@ try {
     assert.equal((await context.request.get(web.url + '/api/state')).status(), 401);
     await signIn('limited', password);
     await page.waitForURL('**/c/secondary/');
-    assert.deepEqual(await page.getByRole('combobox', { name: 'Company', exact: true }).locator('option').allInnerTexts(), ['Secondary fixture']);
+    assert.deepEqual(await companiesListed(), ['Secondary fixture']);
     assert.equal((await context.request.get(web.url + '/api/company/primary/state')).status(), 404);
     const adminResponse = await page.evaluate(async () => {
       const response = await fetch('/api/serve/admin', { method: 'POST',
