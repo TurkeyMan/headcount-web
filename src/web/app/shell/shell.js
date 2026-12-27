@@ -143,6 +143,9 @@ export function startShell(root, { company, memory, account = null, settings = [
   const tone = is => { if (!windows?.secondary) windows?.tone(is); };
   const dress = () => tone(setTheme(state.get().theme));
   state.subscribe((now, before) => { if (now.theme !== before.theme) dress(); if (now.mode !== before.mode) { drawRail(); list.draw(now.mode); } });
+  // The theme is the person's: chosen in one window, it is taken up by the others that are open.
+  const followTheme = () => { const { theme } = memory.read('choices') ?? {}; if (theme && theme !== state.get().theme) state.set(now => ({ ...now, theme })); };
+  addEventListener('storage', followTheme);
   layout.subscribe((now, before) => { if (now.columns !== before.columns) list.draw(); if (now.columns.length === 0 && !windows?.secondary) showList(true); });
   // What the company shows changes under the frame: the lists, the count on the rail and the names on the tabs follow it.
   const stopFollowing = company.revision.subscribe(() => { drawRail(); list.draw(); workspace.retitle(); });
@@ -185,5 +188,5 @@ export function startShell(root, { company, memory, account = null, settings = [
   dress();
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
+  return { stop() { for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); removeEventListener('storage', followTheme); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
 }

@@ -77,6 +77,12 @@ try {
   await stand('east', 'north');
   await account(south, 'Switch to south company');
   await stand('north', 'south');
+  // The windows of all companies wear the theme chosen in one.
+  const theme = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
+  await first.getByRole('button', { name: 'Settings', exact: true }).click();
+  await first.getByLabel('Theme').selectOption('amber');
+  await first.keyboard.press('Escape');
+  await until('the other window kept its theme', async () => await theme(first) === 'amber' && await theme(south) === 'amber');
   pass('a company opens in a window of its own, and one that has a window is brought to the front');
 
   // News of one company is told while the person looks at another, with its name, and leads to its own window.
