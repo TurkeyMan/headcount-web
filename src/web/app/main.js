@@ -20,9 +20,39 @@ const server = desktop ? await desktop.server() : null;
 const secondary = Boolean(server?.window.secondary);
 /** The server a session is with, as a person would name it. */
 const nameOf = session => session.origin || server?.address || location.origin;
-const SERVE_KEY = 'headcount:serve', COMPANY_KEY = 'headcount:company';
+const SERVE_KEY = 'headcount:serve', SERVES_KEY = 'headcount:serves', COMPANY_KEY = 'headcount:company';
 const remembered = { get: key => { try { return browser.storage.getItem(key); } catch { return null; } },
   set: (key, value) => { try { if (value) browser.storage.setItem(key, value); else browser.storage.removeItem(key); } catch {} } };
+/** The servers the person has chosen here. An address may name one of these, and leads to no other unasked. */
+function chosenServers() {
+  let chosen = [];
+  try { chosen = JSON.parse(remembered.get(SERVES_KEY)) ?? []; } catch { /* damaged: only the one used last is known */ }
+  return new Set([remembered.get(SERVE_KEY), ...Array.isArray(chosen) ? chosen : []].filter(Boolean));
+}
+
+// In a browser the address says which company is open, as #/its-id, so each tab has its own and keeps it. Where the person
+// chose the server, that follows as ?serve=its-address. Windows of the desktop app show no address.
+const addressOf = (session, company) => '#/' + encodeURIComponent(company.id) + (chosenServers().has(session.origin) ? '?serve=' + encodeURIComponent(session.origin) : '');
+/** What the address names: the id of a company and the origin of a server, each or null. */
+function addressed() {
+  const [, id, more] = desktop ? [] : /^#\/([^/?]*)[^?]*(?:\?(.*))?/.exec(location.hash) ?? [];
+  let company = id || null, serve = null;
+  try { company &&= decodeURIComponent(company); } catch { /* as it stands, then: there is none by that name */ }
+  try { const url = new URL(new URLSearchParams(more).get('serve')); if (/^https?:$/.test(url.protocol)) serve = url.origin; } catch { /* none, or not one */ }
+  return { company, serve };
+}
+/** Changes the address without a step for the Back button. */
+const readdress = hash => { if (!desktop && location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search); };
+/** The server an address is for that names none: the one found at the start, or chosen since. Null until it is known. */
+let unnamed = null;
+/**
+ * Where the page is, or is going: a server, null for none, and once they are known the companies there and the id of the one
+ * open or opening. `stuck`: it could not get there.
+ */
+const goingTo = origin => ({ origin, companies: null, id: null, stuck: false });
+let at = goingTo(null), steps = 0;
+/** Begins a step on the way to a workspace. Gives late(), whether another was begun since: then this one shows nothing more. */
+function begin(to) { if (to) at = to; const mine = ++steps; return () => mine !== steps; }
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -115,32 +145,39 @@ async function ownStopped() {
 }
 
 /** Asks for another Serve. The desktop app signs out of this one first and asks on a page of its own. */
-const elsewhere = () => el('p', {}, el('button', { class: 'link', onclick: () => desktop ? desktop.leaveServer() : askForServe() }, 'Use a different Serve'));
+const elsewhere = () => el('p', {}, el('button', { class: 'link', onclick: () => { if (desktop) return desktop.leaveServer(); begin(goingTo(null)); readdress(''); askForServe(); } }, 'Use a different Serve'));
 
 /** The server gave no answer to someone who has a sign-in for it. It may be stopped, or no longer know that sign-in and not say so. */
 const unanswered = (session, remember) => show(...heading('Could not reach the server', `${nameOf(session)} does not answer. It may not be running, or your sign-in may be too old for it.`),
   el('div', { class: 'card choices' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(session.origin) }, 'Try again'), el('button', { onclick: () => signIn(session, remember) }, 'Sign in again')), secondary ? null : elsewhere());
 
-/** Asks for a sign-in after signing out, also of a server that is not there to say whether it remembers people. */
-async function signInAgain(session) {
+/** Signs out and asks for a new sign-in, also of a server that is not there to say whether it remembers people. */
+async function signOut(session) {
+  stopWatching();
+  const late = begin(goingTo(session.origin));
+  await session.signOut();
   const status = await session.status().catch(() => null);
-  signIn(session, Boolean(status?.remember_allowed && session.canRemember));
+  if (!late()) signIn(session, Boolean(status?.remember_allowed && session.canRemember));
 }
 
 /** Connects to a Serve at `origin`; "" is the server this page itself came from. `chosen`: the person named it, so it is used from now on. */
 async function connect(origin, { chosen = false } = {}) {
+  const late = begin(goingTo(origin));
   if (endedAt !== origin) endedAt = null;
   const session = createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
     stores: { session: browser.windowStorage, remembered: browser.storage } });
   let status;
   try { status = await session.status(); }
   catch {
+    if (late()) return;
+    at.stuck = true;
     if (desktop && server.own?.used) return ownStopped();
     if (desktop) return show(...heading('Could not reach the server', `${server.address} does not answer. It may not be running.`),
       el('div', { class: 'card' }, el('button', { class: 'primary', autofocus: true, onclick: () => connect(origin) }, 'Try again')), secondary ? null : elsewhere());
     return askForServe(`Could not reach a Headcount Serve at ${origin}. Check the address, and that the Serve allows this page's address (${location.origin}) in its allowed origins.`, origin);
   }
-  if (chosen) remembered.set(SERVE_KEY, origin);
+  if (late()) return;
+  if (chosen) { unnamed = origin; remembered.set(SERVES_KEY, JSON.stringify([...chosenServers().add(origin)])); remembered.set(SERVE_KEY, origin); }
   const remember = Boolean(status.remember_allowed && session.canRemember);
   // A silent server is asked nothing it would not answer.
   if (status.silent && !(session.hasCredentials() ?? status.signed_in)) return signIn(session, remember, { silent: true });
@@ -149,21 +186,28 @@ async function connect(origin, { chosen = false } = {}) {
     return show(...heading('This Serve has no users yet', `Open ${nameOf(session)} in a browser once to create its first user, then come back.`),
       elsewhere());
   }
-  await onward(session, remember, () => enter(session, remember), status.silent);
+  await onward(session, remember, late => enter(session, remember, late), status.silent);
 }
 
-/** Carries out a step towards the workspace, and says what stopped it. `silent`: the server may leave unanswered what it does not like. */
+/**
+ * Carries out a step towards the workspace, and says what stopped it. The step is given late(), which says whether another
+ * was asked for since. `silent`: the server may leave unanswered what it does not like.
+ */
 async function onward(session, remember, step, silent = false) {
-  try { await step(); }
+  const late = begin();
+  try { await step(late); }
   catch (error) {
-    if (error instanceof SignInRequired) signIn(session, remember);
-    else if (silent || error instanceof NoAnswer) unanswered(session, remember);
+    if (late()) return;
+    if (error instanceof SignInRequired) return signIn(session, remember);
+    at.stuck = true;
+    if (silent || error instanceof NoAnswer) unanswered(session, remember);
     else show(...heading('Something went wrong', error.message), el('p', {}, el('button', { onclick: () => connect(session.origin) }, 'Try again')));
   }
 }
 
 /** Asks for a sign-in. `message` says why, and `silent` that the server has not been heard yet. */
 function signIn(session, rememberAllowed, { message = '', silent = false } = {}) {
+  const late = begin(goingTo(session.origin));
   const login = el('input', { type: 'text', name: 'login', required: true, autofocus: true, autocomplete: 'username' });
   const password = el('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' });
   const remember = el('input', { type: 'checkbox', name: 'remember' });
@@ -183,7 +227,9 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
       event.preventDefault();
       button.disabled = true; error.textContent = '';
       try {
-        noteForgotten(remember.checked, await session.signIn({ login: login.value, password: password.value, remember: remember.checked }));
+        const signedIn = await session.signIn({ login: login.value, password: password.value, remember: remember.checked });
+        if (late()) return;
+        noteForgotten(remember.checked, signedIn);
       } catch (failure) {
         button.disabled = false;
         // A second more than it asked for, as it may count from a little later.
@@ -194,7 +240,7 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
         password.select();
         return;
       }
-      await onward(session, rememberAllowed, () => enter(session, rememberAllowed), silent);
+      await onward(session, rememberAllowed, late => enter(session, rememberAllowed, late), silent);
     } },
       el('label', {}, 'Name', login), el('label', {}, 'Password', password),
       rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
@@ -216,6 +262,7 @@ function setUp(session, rememberAllowed) {
   const remember = el('input', { type: 'checkbox', name: 'remember', checked: true });
   const error = el('p', { class: 'error', role: 'alert' });
   const button = el('button', { class: 'primary', type: 'submit' }, 'Set up');
+  const late = begin(goingTo(session.origin));
   let chosen = false;   // a username the person typed is theirs, and no longer follows the name
   show(...heading('Set up Headcount', 'This server is new. Name your company and make your own sign-in; you will be the one who runs it.'),
     el('form', { class: 'card', onsubmit: async event => {
@@ -223,15 +270,18 @@ function setUp(session, rememberAllowed) {
       button.disabled = true; error.textContent = '';
       try {
         const asked = rememberAllowed && remember.checked;
-        noteForgotten(asked, await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: asked }));
+        const signedIn = await session.setUp({ company: company.value.trim(), name: name.value.trim(), username: username.value, password: password.value, remember: asked });
+        if (late()) return;
+        noteForgotten(asked, signedIn);
       } catch (failure) {
+        if (late()) return;
         if (failure instanceof SignInFailed && failure.status === 409) return signIn(session, rememberAllowed, { message: 'This server has been set up already. Sign in to it.' });
         button.disabled = false;
         error.textContent = failure.message || 'Could not set up the server.';
         return;
       }
       // It is done and cannot be done twice. Whatever fails from here on is said by itself, and tried again without it.
-      await onward(session, rememberAllowed, () => enter(session, rememberAllowed));
+      await onward(session, rememberAllowed, late => enter(session, rememberAllowed, late));
     } },
       el('label', {}, 'Company', company), el('label', {}, 'Your name', name),
       el('label', {}, 'Username', username, el('small', { class: 'quiet' }, 'What you sign in with, and what agents call you.')),
@@ -243,24 +293,52 @@ function setUp(session, rememberAllowed) {
 }
 
 /** Signed in: choose a company and open it. */
-async function enter(session, remember) {
+async function enter(session, remember, late) {
   const companies = await serverCompanies(session.fetch).list();
-  const last = secondary ? server.window.company : remembered.get(COMPANY_KEY);
+  if (late()) return;
+  const { company: named } = addressed();
+  // Taken for an answer, an empty list would lose the tab its company.
+  if (named !== null && companies.length === 0) throw new Error('The server did not say which companies you may open.');
+  const last = secondary ? server.window.company : named ?? remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
-  if (companies.length === 0 || company) return open(session, remember, companies, company);
-  show(...heading('Choose a company'), el('div', { class: 'card' },
-    companies.map(c => el('p', {}, el('button', { onclick: () => onward(session, remember, () => open(session, remember, companies, c)) }, c.name)))),
+  // Another company than the address names is never opened unsaid.
+  const missing = named !== null && company?.id !== named ? `There is no company “${named}” here that you may open.` : null;
+  if (companies.length === 0 || company) {
+    if (missing) toSay = [toSay, missing].filter(Boolean).join(' ');
+    return open(session, remember, companies, company, late);
+  }
+  at = { ...goingTo(session.origin), companies, id: named, session, remember };
+  show(...heading('Choose a company', missing), el('div', { class: 'card' },
+    companies.map(c => el('p', {}, el('button', { onclick: () => onward(session, remember, late => open(session, remember, companies, c, late)) }, c.name)))),
     signOutLine(session));
 }
 
-const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: async () => { stopWatching(); await session.signOut(); await signInAgain(session); } }, 'Sign out'));
+const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: () => signOut(session) }, 'Sign out'));
+
+// The Back button, or a person, changed the address. It is followed also on the way somewhere, and after that failed.
+if (!desktop) addEventListener('hashchange', () => {
+  const { origin, companies, id, stuck, session, remember } = at, { company, serve } = addressed(), to = serve ?? unnamed;
+  if (to === null || to !== origin || stuck) { stopWatching(); return goByAddress(); }
+  if (!companies || company === id) return;   // before the companies are known, the address is read when they are
+  const next = companies.find(one => one.id === company);
+  void onward(session, remember, late => { if (next) return open(session, remember, companies, next, late); stopWatching(); return enter(session, remember, late); });
+});
+/** Goes to the server an address names, or asks first where the person has not chosen it here. */
+function arrive(origin) {
+  if (chosenServers().has(origin)) return connect(origin);
+  begin(goingTo(origin));
+  askForServe('This address leads to a server you have not used here. Connect only if you know it.', origin);
+}
 
 /** Opens a company in the workspace. The pages before it have their own plain styles; the workspace brings its own. */
-async function open(session, remember, companies, company) {
+async function open(session, remember, companies, company, late) {
   stopWatching();
+  at = { ...goingTo(session.origin), companies, id: company?.id ?? null, session, remember };
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
+  readdress(company ? addressOf(session, company) : '');
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
-    onSignedOut: () => { stopWatching(); endedAt = session.origin; connect(session.origin); } }));
+    onSignedOut: () => { if (late()) return; stopWatching(); endedAt = session.origin; connect(session.origin); } }));
+  if (late()) return;
   endedAt = null;
   const live = createLiveCompany({ client, name: company?.name ?? 'Headcount', files: desktop && server.here ? {
     folders: (person, session) => desktop.workFolders({ company: company?.id ?? null, person, session }),
@@ -285,14 +363,17 @@ async function open(session, remember, companies, company) {
   const inServer = serverCompanies(session.fetch);
   let mayAdd = false;
   if (company && !secondary && client.watch.state().value?.server_admin !== false) void inServer.mayAdd().then(may => { mayAdd = may; });
-  const others = companies.filter(one => one.id !== company?.id), goTo = (companies, to) => onward(session, remember, () => open(session, remember, companies, to));
+  const others = companies.filter(one => one.id !== company?.id), goTo = (companies, to) => {
+    if (!desktop) history.pushState(null, '', addressOf(session, to));
+    return onward(session, remember, late => open(session, remember, companies, to, late));
+  };
   const shell = startShell(app, { company: live.company, memory, windows, say, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
-    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one) })),
+    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), ...(desktop ? {} : { href: addressOf(session, one), newTab: `Open ${one.name} in a new tab` }) })),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
     'divider',
-    { label: 'Sign out', run: async () => { stopWatching(); await session.signOut(); await signInAgain(session); } },
+    { label: 'Sign out', run: () => signOut(session) },
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
   ] });
   if (desktop && !secondary) desktop.signedIn(company?.id ?? null);
@@ -311,17 +392,26 @@ function styles(workspace) {
   if (!workspace) document.documentElement.removeAttribute('data-theme');
 }
 
-// When Serve itself hosts this page, use it without asking. Where the page is hosted apart, server.json beside it may name the
-// server, as { "address": "https://serve.example" }. Otherwise ask for the Serve's address once.
-// In the desktop app the page's address already says which server it is for, and the app's first page is for none.
-const stored = desktop ? null : remembered.get(SERVE_KEY);
-if (desktop) { if (server.address) connect(''); else askForServe(); }
-else if (stored) connect(stored);
-else {
-  // null when there is no such answer, also when none comes in time.
-  const read = path => within(8_000, async signal => { const response = await browser.fetch(path, { signal }); return response.ok ? await response.json() : null; }).catch(() => null);
-  const hostedByServe = typeof (await read('/api/auth/status'))?.bootstrapped === 'boolean';
-  let named = null;
-  if (!hostedByServe) try { named = new URL((await read('server.json'))?.address).origin; } catch {}
-  if (hostedByServe) connect(''); else if (named) connect(named); else askForServe();
+/**
+ * Goes where the address says: at the start, and when it changes. Where it names no server, that is the one the person chose
+ * last. Else, when Serve itself hosts this page, that Serve is used without asking. Where the page is hosted apart, server.json
+ * beside it may name the server, as { "address": "https://serve.example" }. Otherwise the person is asked for the address once.
+ */
+async function goByAddress() {
+  const late = begin(goingTo(null)), { serve } = addressed();
+  if (serve !== null) return arrive(serve);
+  unnamed ??= remembered.get(SERVE_KEY);
+  if (unnamed === null) {
+    // null when there is no such answer, also when none comes in time.
+    const read = path => within(8_000, async signal => { const response = await browser.fetch(path, { signal }); return response.ok ? await response.json() : null; }).catch(() => null);
+    const hostedByServe = typeof (await read('/api/auth/status'))?.bootstrapped === 'boolean';
+    let named = null;
+    if (!hostedByServe) try { named = new URL((await read('server.json'))?.address).origin; } catch {}
+    if (late()) return;
+    unnamed = hostedByServe ? '' : named;
+  }
+  if (unnamed !== null) connect(unnamed); else askForServe();
 }
+
+// In the desktop app the page's address already says which server it is for, and the app's first page is for none.
+if (!desktop) goByAddress(); else if (server.address) connect(''); else askForServe();
