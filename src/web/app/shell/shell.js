@@ -34,10 +34,14 @@ import { badgeOf, waitingOn } from './waiting.js';
  * Gives { stop() }, which ends the app's hold on the page.
  */
 export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null }) {
-  const state = createStore({ mode: 'attention', theme: 'system', ...memory.read('choices') });
-  const layout = createStore(L.restoreLayout(memory.read('layout')) ?? L.emptyLayout());
-  state.subscribe(now => memory.write('choices', now));
-  layout.subscribe(now => memory.write('layout', now));
+  // What is open, and which list shows, is each window's own through a reload. A new window starts with the last there was.
+  const mine = key => memory.ofWindow?.read(key) ?? memory.read(key), keepMine = (key, value) => memory.ofWindow?.write(key, value);
+  const state = createStore({ theme: 'system', ...memory.read('choices'), mode: mine('choices')?.mode ?? 'attention' });
+  const layout = createStore(L.restoreLayout(mine('layout')) ?? L.emptyLayout());
+  for (const [key, store] of [['choices', state], ['layout', layout]]) {
+    keepMine(key, store.get());
+    store.subscribe(now => { memory.write(key, now); keepMine(key, now); });
+  }
 
   const rail = el('nav', { class: 'rail', 'aria-label': 'Modes' });
   const navigator = el('aside', { class: 'navigator', 'aria-label': 'Navigator' });
