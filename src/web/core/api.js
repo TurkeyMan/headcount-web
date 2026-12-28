@@ -108,6 +108,8 @@ export function createApi({ read, ask, query, change, run }) {
       handOver: (request, options) => run('session_handover', request, options),
       /** effort null clears the override; `expected` is the { model, account } the choice was made for. */
       setEffort: (session, effort, expected, options) => run('session_effort', { session, effort, expected }, options),
+      /** Lets a session its provider stopped, or one that failed, go on from where it was. `to` may name another { model, account, effort } to go on with. Answers { told }. */
+      goOn: (session, to = {}, options) => change(`session/${enc(session)}/continue`, to, options),
     },
 
     conversations: {

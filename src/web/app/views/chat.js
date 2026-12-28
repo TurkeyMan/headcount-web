@@ -308,7 +308,7 @@ export function chatView({ what, sample, life, inside = null }) {
     const why = person.state === 'failed' ? failureNow()?.value : person.state === 'crowded' ? sample.full : null;
     // A model the provider moved the agent to by itself stands out, and says so under it, until someone chooses again.
     const choice = 'pill choice' + (person.moved ? ' moved' : '');
-    fill(facts, statePill(person.state), why ? el('span', { class: `why truncate ${stateTone(person.state)}`, role: 'status', title: why }, why) : null, el('span', {}, person.role),
+    fill(facts, statePill(person.state, person.stop), why ? el('span', { class: `why truncate ${stateTone(person.state)}`, role: 'status', title: why }, why) : null, el('span', {}, person.role),
       !model && !canChange ? null : !canChange ? el('span', { class: choice }, modelFace)
         : waiting ? [el('span', { class: choice }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
           el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {
@@ -326,9 +326,39 @@ export function chatView({ what, sample, life, inside = null }) {
   // What this person waits on the reader for stands at the top, so it is not missed: each opens where it is answered.
   function drawAsks(person) {
     const waiting = person ? sample.decisions.filter(one => one.from === person.handle) : [];
-    fill(asks, waiting.map(one => el('button', { class: 'ask', dataset: { address: 'decision/' + one.id } },
+    fill(asks, stopNote(person), waiting.map(one => el('button', { class: 'ask', dataset: { address: 'decision/' + one.id } },
       icon(one.kind === 'help' ? 'attention' : 'decision'), el('b', {}, one.kind === 'help' ? 'Needs your help' : 'Waiting for your decision'),
       el('span', { class: 'question truncate', title: one.question }, one.question), el('span', { class: 'since' }, one.blocked), icon('forward'))));
+  }
+
+  // One its provider stopped says so at the top as well: who stopped it, what it was doing, what the provider said, and the
+  // ways to let it go on. Nothing that was said to it is changed here: what to do about it is for the person to say.
+  let goingOn = null;   // what came of asking it to go on, for the stop that was asked of
+  const linkTo = (address, words) => el('a', { class: 'link', href: address, target: '_blank', rel: 'noopener noreferrer' }, words);
+  // The provider's words, as they came. Where they hold the address the server gives as its link, that address opens it.
+  const said = stop => { const at = stop.link ? stop.message.indexOf(stop.link) : -1; return at < 0 ? stop.message : [stop.message.slice(0, at), linkTo(stop.link, stop.link), stop.message.slice(at + stop.link.length)]; };
+  function stopNote(person) {
+    const stop = person?.state === 'flagged' ? person.stop : null;
+    if (goingOn && goingOn.of !== stop?.at) goingOn = null;
+    if (!stop) return null;
+    const again = async () => {
+      const asked = goingOn = { of: stop.at, busy: true, says: '' };
+      drawHead();
+      try { asked.says = await sample.goOn(person) || 'Asked to go on.'; }
+      catch (error) { asked.says = error.code === 'OUTCOME_UNKNOWN' ? 'It is not known whether it went on.' : 'Could not go on: ' + error.message; }
+      asked.busy = false;
+      drawHead();
+    };
+    return el('section', { class: 'stop-note', 'aria-label': stop.says }, icon('shield'),
+      el('div', { class: 'main' },
+        el('p', {}, el('b', {}, stop.says), stop.since ? el('span', { class: 'since' }, stop.since) : null),
+        el('p', {}, stop.doing ? [`${person.name} was working on `, linked(stop.doing, sample.addressOfRef), '. '] : null, 'This may be a false alarm, and nothing is lost: try again, switch to another model, or write to go on.'),
+        stop.message || stop.link ? el('p', { class: 'said' }, stop.message ? [stop.provider ? stop.provider + ': ' : null, el('q', {}, said(stop)), ' '] : null,
+          stop.link && !stop.message?.includes(stop.link) ? linkTo(stop.link, 'Learn more') : null) : null),
+      el('div', { class: 'acts' },
+        sample.goOn ? el('button', { class: 'button primary', disabled: Boolean(goingOn?.busy), onclick: again }, 'Try again') : null,
+        sample.modelChoices ? el('button', { class: 'button', onclick: event => { const at = event.currentTarget.getBoundingClientRect(); showModelPicker(at.left, at.bottom + 4, { person, company: sample }); } }, 'Switch model') : null,
+        goingOn?.says ? el('span', { class: 'says', role: 'status' }, goingOn.says) : null));
   }
 
   if (sample.reading) life.until(sample.reading(id));   // what is open is being read, so it does not count as unread

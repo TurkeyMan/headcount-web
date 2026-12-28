@@ -82,7 +82,7 @@ button.fold-toggle:hover { color: var(--ink); }
 .row.tall { align-items: flex-start; padding: 3px 8px; }
 .row.tall .avatar { margin-top: 1px; }
 .row .kind { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--ink-2); }
-.row .kind.decision, .row .kind.help { background: var(--waiting-soft); color: var(--waiting); }
+.row .kind.decision, .row .kind.help, .row .kind.stop { background: var(--waiting-soft); color: var(--waiting); }
 .row .kind.failure { background: var(--failed-soft); color: var(--failed); }
 .row .kind.chat { background: var(--accent-soft); color: var(--accent); }
 .tree-indent { width: 10px; flex: none; }

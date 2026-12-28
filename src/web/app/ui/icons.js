@@ -35,6 +35,7 @@ const PATHS = {
   file: 'M4.500 2.500h4.500l3 3v8h-7.500ZM9 2.500v3h3',
   rest: 'M3 4h4.500L3 9.500h4.500M9.500 8h3.500l-3.500 4.500h3.500',
   handover: 'M2.500 5.500h10l-2.500-2.500M13.500 10.500h-10l2.500 2.500',
+  shield: 'M8 2 3 4v3.500c0 3.200 2.100 5.400 5 6.500 2.900-1.100 5-3.300 5-6.500V4Z',
 };
 
 /** An icon by name, as an SVG element sized by CSS (`.icon`). */

@@ -63,6 +63,17 @@ const EFFORT_FILL = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 }
 // does not always know which model it was moved from, and then `from` is null.
 const movedOf = given => given && typeof given.to === 'string' && given.to && (given.from == null || typeof given.from === 'string') && given.from !== given.to
   ? { from: given.from || null, to: given.to, by: given.by ?? null, reason: given.reason ?? null, text: given.text ?? '', detail: given.detail ?? null, lasts: given.lasts === 'turn' ? 'turn' : 'session' } : null;
+// A provider's safeguards can stop a session, which then waits for a person. What Serve tells of that is read here and
+// nowhere else: { provider, kind, message, link, at, doing, session }, on the agent as `provider_stop` and, for those who
+// answer to the reader, with `staff` in the state's `provider_stops`. What the provider said is its own words and stays
+// plain text; its link is kept only where it is an https address.
+const wordOf = given => typeof given === 'string' && given.trim() ? given.trim() : null;
+function httpsOf(given) { try { return new URL(given).protocol === 'https:' ? given.trim() : null; } catch { return null; } }
+function stopOf(given) {
+  const told = given && typeof given === 'object' ? given : {}, provider = wordOf(told.provider), doing = told.doing;
+  return { provider, says: 'Stopped by ' + (provider ?? 'its provider'), kind: wordOf(told.kind), message: wordOf(told.message), link: httpsOf(told.link), at: wordOf(told.at), session: wordOf(told.session),
+    doing: wordOf(doing) ?? (doing && typeof doing === 'object' ? wordOf([doing.ticket, doing.title].filter(one => typeof one === 'string').join(' ')) : null) };
+}
 /** An entry of a session's record as the views take it. One that tells of such a move stands where it happened, as text. */
 function entryOf(entry) {
   const moved = entry.kind === 'model_moved' ? movedOf(entry) : null;
@@ -108,6 +119,7 @@ export function createLiveCompany({ client, name, files = null }) {
   /** What a person is doing or why they are not, in one line. */
   function doing(p) {
     if (p.start_error) return 'Could not start: ' + startLine(p.start_error);
+    if (p.state === 'flagged') return stopOf(p.provider_stop).says;
     if (p.state === 'queued' && full) return `Waiting for a free place (${full})`;
     const wait = p.waiting?.[0];
     if (wait) return `Waiting on ${wait.who} ${WAIT_WHY[wait.why] ?? ''} ${wait.ref}`.replace(/\s+/g, ' ');
@@ -152,6 +164,9 @@ export function createLiveCompany({ client, name, files = null }) {
       return p.handle === me ? null : me;   // nobody is left out of the team: without a manager, they stand under the reader
     };
     pools = s.org.filter(role => role.kind === 'worker').map(role => ({ id: role.slug, title: role.title, under: (role.reports_to && holder(role.reports_to)) || me }));
+    // One its provider stopped: what is told of it on the agent, and which session it is from either place.
+    const waiting = new Map((s.provider_stops ?? []).map(one => [bare(one.staff), stopOf(one)]));
+    const stopNow = p => { const stop = stopOf(p.provider_stop); return { ...stop, session: stop.session ?? waiting.get(p.handle)?.session ?? null, since: stop.at ? ago(stop.at) : null }; };
     const shapeOf = p => {
       const model = p.model?.name ?? null;
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
@@ -160,7 +175,7 @@ export function createLiveCompany({ client, name, files = null }) {
         state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
-        moved: p.kind === 'agent' ? movedOf(p.model_moved) : null,
+        moved: p.kind === 'agent' ? movedOf(p.model_moved) : null, stop: p.kind === 'agent' && p.state === 'flagged' ? stopNow(p) : null,
         live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     };
     people = active.map(shapeOf);
@@ -181,6 +196,8 @@ export function createLiveCompany({ client, name, files = null }) {
     attention = [
       ...s.decisions.map(d => ({ kind: d.kind === 'assistance' ? 'help' : 'decision', address: 'decision/' + d.id, who: bare(d.from), title: d.question,
         detail: [`Asked ${ago(d.asked_at)}`, d.ticket].filter(Boolean).join(' · ') })),
+      ...[...waiting].filter(([who]) => who).map(([who, stop]) => ({ kind: 'stop', address: 'chat/@' + who, who, title: `${(p => p?.display || p?.name || who)(active.find(p => p.handle === who))} was stopped by ${stop.provider ?? 'its provider'}`,
+        detail: [stop.doing, stop.at ? ago(stop.at) : null].filter(Boolean).join(' · ') || 'This may be a false alarm' })),
       ...active.filter(p => p.start_error || p.state === 'failed').map(p => ({ kind: 'failure', address: 'chat/@' + p.handle, who: p.handle,
         title: `${p.display || p.name} could not start`, detail: p.start_error ? startLine(p.start_error) : 'The last session failed' })),
     ];
@@ -498,14 +515,21 @@ export function createLiveCompany({ client, name, files = null }) {
       const [detail, options, makers] = await Promise.all([client.api.staff.get(person.handle), client.api.accounts.modelOptions(), client.api.accounts.list().then(given => given.accounts ?? given, () => [])]);
       const usualOf = (account, model) => makers.find(one => one.name === account)?.usage?.models?.find(one => one.id === model)?.default_effort ?? null;
       const active = detail.active, queue = active ? detail.sessions.find(one => one.id === active.session)?.switching : null;
-      const current = active ? { account: active.account, model: active.model, effort: active.effort?.value ?? null } : { account: detail.resolved.account, model: detail.resolved.model, effort: detail.effort ?? null };
+      // One whose session failed when its provider stopped it has no live session to switch: another model goes with the ask
+      // to go on. What is chosen is told apart from what that session ran on, which need not be what is saved for the agent.
+      const failed = !active && person.stop?.session ? detail.sessions?.find(one => one.id === person.stop.session) ?? { id: person.stop.session } : null;
+      const current = active ? { account: active.account, model: active.model, effort: active.effort?.value ?? null }
+        : failed?.model ? { account: failed.account ?? null, model: failed.model, effort: failed.effort?.value ?? null } : { account: detail.resolved.account, model: detail.resolved.model, effort: detail.effort ?? null };
       const usual = active?.effort?.default_effort ?? person.usualEffort ?? null;
       const names = [...new Set([...accounts.map(one => one.name), ...options.models.flatMap(model => model.accounts)])].filter(name => options.models.some(model => model.accounts.includes(name)));
       const providerOf = id => options.models.find(model => model.id === id)?.provider ?? null;
       const target = to => `${to.model ?? 'its default model'}${to.account ? ' on ' + to.account : ''}`;
       const same = chosen => chosen.account === current.account && chosen.model === current.model;
+      // A stopped session goes on by a plain switch. A handover waits for a brief from the agent, which it cannot write while it is stopped.
+      const goesOn = { kind: 'kept', says: 'It goes on from where it was stopped, on this model.' };
       const path = chosen => same(chosen)
-        ? chosen.effort === current.effort ? { kind: 'none' } : { kind: 'kept', says: active ? 'Applies on the next turn in this session. Nothing is lost.' : 'Saved. It applies from its next session.' }
+        ? chosen.effort === current.effort ? { kind: 'none' } : failed ? goesOn : { kind: 'kept', says: active ? 'Applies on the next turn in this session. Nothing is lost.' : 'Saved. It applies from its next session.' }
+        : person.stop ? goesOn
         : !active ? { kind: 'kept', says: 'Saved. It applies from its next session.' }
         : options.agy_same_sign_in?.[current.account]?.includes(chosen.account) ? { kind: 'kept', says: 'Applies on the next turn in this session. Conversation context is kept.' } : { kind: 'choose' };
       return {
@@ -518,7 +542,8 @@ export function createLiveCompany({ client, name, files = null }) {
         badge: (account, model, effort) => company.modelOf({ model, runtime: providerOf(model), account, effort, usualEffort: usualOf(account, model) ?? (account === current.account && model === current.model ? usual : null) }),
         async cancel() { await client.api.sessions.cancelSwitch(active.session); state.refresh?.(); client.watch.staff(person.handle).refresh?.(); },
         async apply(chosen) {
-          if (!active) await client.api.staff.update({ handle: person.handle, model: chosen.model, account: chosen.account, effort: chosen.effort });
+          if (failed) await client.api.sessions.goOn(failed.id, { model: chosen.model, account: chosen.account, ...(chosen.effort ? { effort: chosen.effort } : {}) });
+          else if (!active) await client.api.staff.update({ handle: person.handle, model: chosen.model, account: chosen.account, effort: chosen.effort });
           else if (same(chosen)) await client.api.sessions.setEffort(active.session, chosen.effort, { model: active.model, account: active.account });
           else {
             const request = { session: active.session, model: chosen.model, account: chosen.account, ...(chosen.effort ? { effort: chosen.effort } : {}) };
@@ -529,6 +554,13 @@ export function createLiveCompany({ client, name, files = null }) {
       };
     },
     waitingFrom: handle => attention.filter(item => item.who === handle),
+    /** Lets the session of one its provider stopped go on from where it was, and gives what the server says of that. Only a person may. */
+    async goOn(person) {
+      const detail = person.stop?.session ? null : await client.api.staff.get(person.handle), session = person.stop?.session ?? detail.active?.session ?? detail.sessions?.[0]?.id;
+      if (!session) throw new Error('there is no session to go on with');
+      try { return (await client.api.sessions.goOn(session)).told ?? ''; }
+      finally { state.refresh?.(); client.watch.staff(person.handle).refresh?.()?.catch?.(() => {}); }
+    },
 
     watch: {
       ticket: id => shaped(client.watch.ticket(id), ticketShape),
