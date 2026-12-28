@@ -54,6 +54,29 @@ try {
   const inside = (name: string) => page.locator(`.company-mark[title="${name}"]`).waitFor();
   const change = async (to: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: 'Switch to ' + to }).click(); await inside(to); };
   const view = page.locator('.view:visible', { has: page.locator('.composer') }), message = view.getByLabel('Message');
+  // What was typed and not sent is put back a moment after the box is drawn, so the box is given time to hold it.
+  const holds = async (words: string) => { for (const end = Date.now() + 8000; await message.inputValue() !== words; await page.waitForTimeout(50)) if (Date.now() > end) assert.fail(`the box holds "${await message.inputValue()}", not "${words}"`); };
+  // Where nothing is to come back, the box is read only once the page has looked up what was left for it. The page asks
+  // the browser which windows are open as the last step of that; the test counts those asks, holds the one it waits for
+  // until it has seen it begin, and reads the box when it has ended.
+  await page.addInitScript(() => {
+    const query = navigator.locks.query.bind(navigator.locks), one = (name: string) => sessionStorage.setItem(name, String(Number(sessionStorage.getItem(name) ?? 0) + 1));
+    navigator.locks.query = async () => {
+      one('test:asked');
+      while (sessionStorage.getItem('test:held')) await new Promise(done => setTimeout(done, 20));
+      try { return await query(); } finally { one('test:ended'); }
+    };
+  });
+  /** Carries out `opening`, which shows a chat, and returns once what was left for that chat has been looked up and put in its box. */
+  const lookedUp = async (opening: () => Promise<void>, held = 0) => {
+    const before = await page.evaluate(() => { sessionStorage.setItem('test:held', '1'); return Number(sessionStorage.getItem('test:asked') ?? 0); });
+    await opening();
+    await page.waitForFunction(before => Number(sessionStorage.getItem('test:asked') ?? 0) > before, before);
+    await page.waitForTimeout(held);
+    await page.evaluate(() => sessionStorage.removeItem('test:held'));
+    await page.waitForFunction(() => sessionStorage.getItem('test:asked') === sessionStorage.getItem('test:ended'));
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done))));
+  };
   const openChat = async () => { await page.getByRole('button', { name: 'Chats', exact: true }).click(); await page.locator('.navigator .row', { hasText: 'Alex' }).first().click(); await message.waitFor(); };
 
   await page.goto(files.origin + '/app/');
@@ -70,7 +93,7 @@ try {
 
   await change('Beta');
   assert.equal(await page.locator('.tab').count(), 0, 'nothing of the first company is open in the second');
-  await openChat();
+  await lookedUp(openChat);
   await view.getByText('Hello from Beta').waitFor();
   assert.equal(await message.inputValue(), '');
   assert.equal(await page.getByText('of Alpha').count() + await page.getByText('from Alpha').count(), 0);
@@ -79,21 +102,21 @@ try {
 
   await change('Alpha');
   await view.getByText('Hello from Alpha').waitFor();   // what was open is open again
-  assert.equal(await message.inputValue(), 'Only for Alpha');
+  await holds('Only for Alpha');
   await page.reload();
   await inside('Alpha');
-  assert.equal(await message.inputValue(), 'Only for Alpha');
+  await holds('Only for Alpha');
   await message.press('Enter');
   await view.locator('.message', { hasText: 'Only for Alpha' }).waitFor();
   await change('Beta');
-  assert.equal(await message.inputValue(), 'Only for Beta');
+  await holds('Only for Beta');
   pass('each company keeps what was open and typed in it, through a change and a reload');
 
   // A message whose answer is still out when the company is changed goes where it was written for, and nowhere else.
   let go = () => {};
   await page.route('**/tool/conv_post', async route => { await new Promise<void>(done => { go = done; }); await route.continue().catch(() => {}); }, { times: 1 });
   await message.press('Enter');
-  await change('Alpha');
+  await lookedUp(() => change('Alpha'));
   go();
   await view.getByText('Hello from Alpha').waitFor();
   assert.equal(await message.inputValue(), '');
@@ -103,8 +126,8 @@ try {
   assert.deepEqual(said(alpha), ['Hello from Alpha', 'Only for Alpha']);
   assert.ok(!said(beta).includes('Only for Alpha'));
   // Whether it left before the change is not known, so it was either sent, once, or is still in the box.
-  const sent = said(beta).filter(one => one === 'Only for Beta').length, typed = await message.inputValue();
-  assert.ok(sent === 1 || typed === 'Only for Beta', `sent ${sent} times, and in the box: "${typed}"`);
+  const sent = said(beta).filter(one => one === 'Only for Beta').length;
+  if (sent !== 1) { assert.equal(sent, 0, `sent ${sent} times`); await holds('Only for Beta'); }
   pass('a message on its way while the company is changed is neither lost nor sent to the other one');
 
   // Two tabs of one browser, each in its own company. Where the server is somewhere else, a new tab is signed in when the person chose to be remembered.
