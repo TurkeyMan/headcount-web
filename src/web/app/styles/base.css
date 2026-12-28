@@ -69,6 +69,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
   100% { box-shadow: 0 0 0 0 transparent; background-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .model-badge.working { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--model) 45%, transparent); } }
+/* The provider moved the agent to this model by itself: the badge is ringed until someone chooses again. */
+.model-badge.moved { outline: 2px solid var(--waiting); outline-offset: 1px; }
 button.count { border: 0; cursor: pointer; font-family: inherit; }
 button.count:hover, button.count:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .model-badge.near-limit::after, .model-badge.at-limit::after { content: ""; position: absolute; top: -3px; right: -3px; width: 6px; height: 6px; background: var(--waiting); outline: 1px solid var(--panel); }
@@ -80,6 +82,11 @@ button.pill.choice:hover { background: var(--selected); color: var(--selected-in
 button.pill.choice .icon { width: 14px; height: 14px; }
 button.pill.choice .account { color: var(--ink-3); font-weight: 400; }
 button.pill.choice:hover .account { color: inherit; }
+/* A model the provider moved the agent to by itself: the choice stands out, and calls the eye when it first shows. */
+.pill.choice.moved { border: 1px solid var(--waiting); background: var(--waiting-soft); color: var(--ink); animation: model-moved 1.6s ease-out 3; }
+.pill.choice.moved .model-badge { outline: 0; }
+@keyframes model-moved { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--waiting) 70%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .pill.choice.moved { animation: none; } }
 
 kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--radius-small); background: var(--surface); color: var(--ink-2); font: var(--text-tiny)/16px var(--font); text-align: center; }
 

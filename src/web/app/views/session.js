@@ -3,7 +3,7 @@
 import { isInside } from '../../core/paths.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { linked, ref, skeleton, statePill } from '../ui/parts.js';
+import { linked, movedText, ref, skeleton, statePill } from '../ui/parts.js';
 import { prose } from '../ui/prose.js';
 import { toldOf, noticeOf } from './notices.js';
 import { shellTokens, stepOf } from './steps.js';
@@ -229,6 +229,7 @@ export function sessionFace(source, { addressOf, labelOf, peopleOf, stateOf = se
             icon('gauge'), el('span', {}, refs(entry.is.text)), entry.is.why ? el('span', { class: 'subject' }, refs(entry.is.why)) : null)];
           if (entry.kind === 'step') return [first, el('div', { class: 'rested', dataset: { key: 'rest:' + entry.n } },
             el('span', { class: 'label' }, icon('rest'), 'Rested', entry.is.why ? [': ', refs(entry.is.why)] : null), entry.is.text ? el('div', {}, refs(entry.is.text)) : null)];
+          if (entry.moved) return [first, el('div', { class: 'status-note moved', dataset: { key: 'moved:' + entry.n } }, icon('handover'), el('span', {}, movedText(entry.moved)), entry.moved.detail ? el('span', { class: 'subject' }, refs(entry.moved.detail)) : null)];
           if (entry.role === 'assistant') return [first, el('div', { class: 'said prose', dataset: { key: 'said:' + entry.n } }, prose(entry.text, addressOf, labelOf))];
           const read = toldOf(entry.text);
           if (read) return [first, told(entry, read)];
