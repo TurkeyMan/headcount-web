@@ -30,13 +30,16 @@ function gathered(entries) {
       if (script) script.ran++;
       calls.push(step); out.push(step); continue;
     }
+    // An entry of a kind not known here is a step of its own, called by its kind, with what it says. It is no call's result,
+    // whatever name it carries.
+    if (entry.kind !== 'result') { const kind = String(entry.kind || 'entry'); out.push({ kind: 'step', n: entry.n, name: kind, input: '', output: entry.text ?? '', live: entry.live, is: { kind: 'tool', group: kind, label: kind, gist: '', fields: null } }); continue; }
     const call = calls.findLast(step => step.output === null && step.name === entry.name);
     if (call) call.output = entry.text ?? ''; else out.push({ kind: 'step', n: entry.n, name: entry.name, input: '', output: entry.text ?? '', live: entry.live });
   }
   const grouped = [];
   for (const entry of out) {
     if (entry.kind !== 'step') { grouped.push(entry); continue; }
-    entry.is = stepOf(entry);
+    entry.is ??= stepOf(entry);
     if (APART.has(entry.is.kind) && !failed(entry.output)) { grouped.push(entry); continue; }
     let steps = grouped.at(-1);
     if (steps?.kind !== 'steps' || steps.live !== !!entry.live) grouped.push(steps = { kind: 'steps', n: entry.n, live: !!entry.live, steps: [] });
