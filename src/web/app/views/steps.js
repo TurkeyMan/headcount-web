@@ -83,6 +83,7 @@ function headcount(action, args) {
  * `group` is the short word a run of such steps is counted under.
  */
 export function stepOf({ name, input }) {
+  if (typeof name !== 'string' || !name) name = 'tool';   // a record may hold an entry this page does not know, with no name
   // One program runs its actions from a script it writes; the script is code, not arguments.
   if (name === 'exec' && !parsed(input)) return { kind: 'script', group: 'script', code: String(input ?? '') };
   const raw = String(input ?? '');

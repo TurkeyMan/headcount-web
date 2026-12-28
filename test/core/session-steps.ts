@@ -11,6 +11,10 @@ assert.deepEqual([step('shell', { command: ['bash', '-lc', 'git status'] }).comm
   ['git status', 'powershell', 'ls -la', 'npm test']);
 console.log('PASS a command is read from each program that runs one');
 
+// An entry with no name, as a server newer than this page may record, is still a step.
+assert.deepEqual([stepOf({ name: null, input: '' }), stepOf({ input: 'x' }).label, step('model_moved', '').label], [{ kind: 'tool', group: 'tool', label: 'tool', gist: '', fields: null }, 'tool', 'model_moved']);
+console.log('PASS a step with no name is still read');
+
 // An action in Headcount reads as words, with what it is about set apart and the rest as fields.
 const update = step('mcp__harness__ticket_update', { ticket: 'T-449', now: 'PR is up\nmore' });
 assert.deepEqual([update.kind, update.icon, update.label, update.subject, update.gist, update.fields], ['headcount', 'tickets', 'Update ticket', 'T-449', 'PR is up', [{ name: 'now', value: 'PR is up\nmore' }]]);
