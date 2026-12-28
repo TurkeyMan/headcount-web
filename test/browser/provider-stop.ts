@@ -92,17 +92,24 @@ await signedIn(h => {
   assert.deepEqual([await note.locator('q').innerText(), await note.locator('q a').getAttribute('href'), await note.locator('a').count()], ['Flagged. See https://example.test/why.', 'https://example.test/why', 1]);
   pass('a link that is not https is left out, one that is in the words opens from there, and a provider not named is not guessed');
 
-  // Try again: what the server refuses is said, and the stop stands. Then it is asked once, with nothing in the ask, and the note goes.
-  stops.ada = told();
-  await note.getByText('Stopped by OpenAI', { exact: true }).waitFor({ timeout: 15_000 });
+  // Try again: what the server refuses is said, and stays while that stop stands, however often it is read anew. What was said
+  // of one stop is not said of a newer one. Then it is asked once, with nothing in the ask, and the note goes.
+  const stood = told(), refused = note.getByText('Could not go on: a newer session has taken its place');
+  stops.ada = stood;
+  await note.locator('q', { hasText: SAID }).waitFor({ timeout: 15_000 });   // the page holds the stop that is asked of
   refuses = true;
   await note.getByRole('button', { name: 'Try again' }).click();
-  await note.getByText('Could not go on: a newer session has taken its place').waitFor();
+  await refused.waitFor();
+  stops.ada = { ...stood, doing: 'T-8 Ship the form' };   // the same stop, read anew: other words show that the page has it
+  await note.getByText('Ada was working on T-8 Ship the form.').waitFor({ timeout: 15_000 });
+  assert.deepEqual([await refused.count(), await view.locator('.view-head .pill', { hasText: 'Stopped by OpenAI' }).count()], [1, 1], 'the refusal and the stop stand');
+  stops.ada = told();
+  await refused.waitFor({ state: 'detached', timeout: 15_000 });
   refuses = false;
   await note.getByRole('button', { name: 'Try again' }).click();
   await note.waitFor({ state: 'detached', timeout: 15_000 });
   assert.deepEqual(asked.map(one => [one.path.split('/').slice(-3).join('/'), one.body]), [[`session/S-${sid}/continue`, {}]]);
-  pass('Try again asks the server to let it go on; a refusal is said');
+  pass('Try again asks the server to let it go on; a refusal is said, and stays while its stop stands');
 
   // Switch model, where no session is alive: the choice goes with the ask to go on, and the agent's saved model is left alone.
   // The model saved for her is another than the one the session ran on, so choosing it is a change, and is sent.
