@@ -191,6 +191,18 @@
 .ask .question { flex: 1; min-width: 0; }
 .ask .since { color: var(--ink-2); font-size: var(--text-small); }
 
+/* One its provider stopped: who stopped it, what was said and the ways on, at the top of its tab. */
+.stop-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px var(--pad); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--waiting) 10%, var(--surface)); }
+.stop-note > .icon { flex: none; margin-top: 2px; color: var(--waiting); }
+.stop-note .main { display: grid; gap: 3px; flex: 1 1 320px; min-width: 0; }
+.stop-note p { margin: 0; overflow-wrap: anywhere; }
+.stop-note b { color: var(--waiting); }
+.stop-note .since { margin-left: 8px; color: var(--ink-2); font-size: var(--text-small); }
+.stop-note .said { max-height: 6em; overflow: auto; color: var(--ink-2); }
+.stop-note .link { color: var(--accent); text-decoration: underline; }
+.stop-note .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: none; margin-left: auto; }
+.stop-note .says { flex-basis: 100%; color: var(--ink-2); font-size: var(--text-small); text-align: right; }
+
 /* A decision takes the room it needs, up to three fifths of the view, and the talk about it the rest. */
 .decision > .request { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .decision > .request:has(+ .questions:not([hidden])) { flex: 0 1 auto; max-height: 60%; }

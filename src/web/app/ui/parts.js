@@ -2,9 +2,9 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const STATE_WORDS = { working: 'Working', queued: 'Starting', crowded: 'Waiting for a free place', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start',
+const STATE_WORDS = { working: 'Working', queued: 'Starting', crowded: 'Waiting for a free place', needs_input: 'Waiting on you', stopped: 'Stopped', sleeping: 'Asleep', failed: 'Could not start', flagged: 'Stopped by its provider',
   paused: 'Paused', pausing: 'Pausing', held: 'Waiting for a limit', human: 'Person' };
-const STATE_TONE = { working: 'working', queued: 'working', crowded: 'waiting', needs_input: 'waiting', paused: 'waiting', pausing: 'waiting', held: 'waiting', failed: 'failed' };
+const STATE_TONE = { working: 'working', queued: 'working', crowded: 'waiting', needs_input: 'waiting', paused: 'waiting', pausing: 'waiting', held: 'waiting', flagged: 'waiting', failed: 'failed' };
 
 const WARMTH_WORDS = { warm: 'Cache warm: the next turn is cheap', cold: 'Cache cold: the next turn pays in full', unsure: 'Cache may have run out', unknown: 'Cache state not known' };
 
@@ -14,8 +14,8 @@ export const warmthDot = warmth => WARMTH_WORDS[warmth] ? el('span', { class: 'w
 /** A person's initial on a disc. An agent's carries its cache warmth as a dot. */
 export const avatar = (person, { large = false, warmth = null } = {}) => el('span', { class: 'avatar' + (large ? ' large' : '') }, person.initial ?? person.name[0], warmthDot(warmth));
 
-/** A state in words. */
-export const statePill = state => el('span', { class: 'pill ' + (STATE_TONE[state] ?? '') }, STATE_WORDS[state] ?? state);
+/** A state in words. One whose provider stopped it names the provider, where `stop` tells of it. */
+export const statePill = (state, stop = null) => el('span', { class: 'pill ' + (STATE_TONE[state] ?? '') }, (state === 'flagged' ? stop?.says : null) ?? STATE_WORDS[state] ?? state);
 
 /** A reference that opens `address`. It behaves as every other thing that names an address does. */
 export const ref = (address, text, post) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: post ? { address, post } : { address } }, text);

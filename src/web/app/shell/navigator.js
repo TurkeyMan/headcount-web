@@ -12,14 +12,14 @@ export const MODES = [
   { id: 'tickets', title: 'Tickets', icon: 'tickets' },
   { id: 'knowledge', title: 'Knowledge', icon: 'knowledge' },
 ];
-const KIND_WORD = { decision: 'Decision', help: 'Help', chat: 'Chat', failure: 'Failure', notice: 'Notice' };
-const KIND_ICON = { decision: 'decision', help: 'attention', chat: 'chats', failure: 'session', notice: 'tickets' };
+const KIND_WORD = { decision: 'Decision', help: 'Help', chat: 'Chat', failure: 'Failure', stop: 'Stopped', notice: 'Notice' };
+const KIND_ICON = { decision: 'decision', help: 'attention', chat: 'chats', failure: 'session', stop: 'shield', notice: 'tickets' };
 /** Ways to narrow the team: which states each keeps. */
 const TEAM_FILTERS = [
   { id: 'all', title: 'All', keeps: () => true },
-  { id: 'needs', title: 'Needs you', keeps: p => p.state === 'needs_input' || p.state === 'failed' },
+  { id: 'needs', title: 'Needs you', keeps: p => ['needs_input', 'flagged', 'failed'].includes(p.state) },
   { id: 'working', title: 'Working', keeps: p => p.state === 'working' },
-  { id: 'idle', title: 'Idle', keeps: p => p.kind === 'agent' && !['needs_input', 'failed', 'working'].includes(p.state) },
+  { id: 'idle', title: 'Idle', keeps: p => p.kind === 'agent' && !['needs_input', 'flagged', 'failed', 'working'].includes(p.state) },
 ];
 const TICKET_FILTERS = [
   { id: 'open', title: 'Open', keeps: t => t.status !== 'done' },

@@ -12,7 +12,7 @@ export const company = { name: 'Northwind Robotics', me: { handle: 'manu', name:
 export const efforts = ['low', 'medium', 'high', 'max'];
 
 /**
- * People, in reporting order. state: working, needs_input, stopped, sleeping, failed, paused, human.
+ * People, in reporting order. state: working, needs_input, stopped, sleeping, failed, flagged, paused, human.
  * An agent also says which model it runs on, what it is doing or why it is not, and the tickets and pull requests it has in hand.
  */
 export const people = [
@@ -30,6 +30,10 @@ export const people = [
     account: 'ChatGPT Pro', model: 'Sol', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold' },
   { handle: 'jules', name: 'Jules', role: 'Coder', pool: 'coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
     account: 'Claude Max · spare', model: 'Haiku 4.5', effort: 'low', doing: 'Could not start: no account available', tickets: ['T-433'], prs: [] },
+  { handle: 'pax', name: 'Pax', role: 'Coder', pool: 'coder', kind: 'agent', state: 'flagged', reportsTo: 'steve', unread: 0,
+    account: 'ChatGPT Pro', model: 'Astra', effort: 'high', doing: 'Stopped by OpenAI', tickets: ['T-433'], prs: [],
+    stop: { provider: 'OpenAI', says: 'Stopped by OpenAI', kind: 'cyber', message: 'This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.',
+      link: 'https://example.com/why-flagged', at: 'sample', since: '12 min ago', doing: 'T-433 Narrow layout for phones', session: 'S-7' } },
   { handle: 'sasha', name: 'Sasha', role: 'Designer', kind: 'human', state: 'human', reportsTo: 'manu' },
   ...crowd(),
 ];
@@ -261,6 +265,13 @@ export function pause(handle, paused, { now = false } = {}) {
 /** Stops the turn an agent is in. */
 export function stop(turn) { people.find(p => p.handle === turn.of).state = 'idle'; revision.set(n => n + 1); }
 export const isStopping = () => false;
+/** Lets one its provider stopped go on from where it was. */
+export async function goOn(person) {
+  Object.assign(people.find(p => p.handle === person.handle), { state: 'working', doing: 'Carrying on from where it was stopped', stop: null });
+  attention.splice(attention.findIndex(item => item.kind === 'stop' && item.who === person.handle), 1);
+  revision.set(n => n + 1);
+  return 'Going on from where it was stopped.';
+}
 /** Retires an agent: they leave the team for the list of those who have retired. One with a ticket in hand is refused. */
 export function retire(handle) {
   const at = people.findIndex(p => p.handle === handle), who = people[at];
@@ -368,6 +379,7 @@ export const attention = [
   { kind: 'help', address: 'chat/@ada', who: 'ada', title: 'Needs a test account on the staging Serve', detail: 'Asked 40 min ago · T-431' },
   { kind: 'chat', address: 'chat/C-88', who: 'morgan', title: 'Release planning', detail: '3 new messages' },
   { kind: 'chat', address: 'chat/@riley', who: 'riley', title: 'Riley', detail: '2 new messages' },
+  { kind: 'stop', address: 'chat/@pax', who: 'pax', title: 'Pax was stopped by OpenAI', detail: 'T-433 Narrow layout for phones · 12 min ago' },
   { kind: 'failure', address: 'chat/@jules', who: 'jules', title: 'Jules could not start', detail: 'No account available · T-433' },
   { kind: 'notice', address: 'ticket/T-431', who: 'quinn', title: 'T-431 passed review round 1', detail: '1 h ago' },
 ];
