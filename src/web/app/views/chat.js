@@ -6,7 +6,7 @@ import { icon } from '../ui/icons.js';
 import { showAddPeople, showConclude, showNameChat } from '../shell/chat-forms.js';
 import { showMenu } from '../ui/menu.js';
 import { showModelPicker } from '../shell/model-picker.js';
-import { avatar, inHand, linked, modelBadge, modelText, ref, segments, skeleton, statePill, stateTone } from '../ui/parts.js';
+import { avatar, inHand, linked, modelBadge, modelText, movedText, ref, segments, skeleton, statePill, stateTone } from '../ui/parts.js';
 import { showPicture } from '../ui/picture-viewer.js';
 import { onPoint, takePoint } from '../ui/pointed.js';
 import { keepPlace } from '../ui/scroll.js';
@@ -306,18 +306,21 @@ export function chatView({ what, sample, life, inside = null }) {
     // While a change of model waits on the session, the choice gives way to what is waiting and a way to withdraw it.
     const waiting = canChange ? queuedNow()?.value : null;
     const why = person.state === 'failed' ? failureNow()?.value : person.state === 'crowded' ? sample.full : null;
+    // A model the provider moved the agent to by itself stands out, and says so under it, until someone chooses again.
+    const choice = 'pill choice' + (person.moved ? ' moved' : '');
     fill(facts, statePill(person.state), why ? el('span', { class: `why truncate ${stateTone(person.state)}`, role: 'status', title: why }, why) : null, el('span', {}, person.role),
-      !model && !canChange ? null : !canChange ? el('span', { class: 'pill choice' }, modelFace)
-        : waiting ? [el('span', { class: 'pill choice' }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
+      !model && !canChange ? null : !canChange ? el('span', { class: choice }, modelFace)
+        : waiting ? [el('span', { class: choice }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
           el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {
             const button = event.currentTarget; button.disabled = true;
             try { await waiting.cancel(); } catch (error) { button.disabled = false; button.title = error.message; button.textContent = 'Not cancelled'; }
           } }, 'Cancel'))]
-        : el('button', { class: 'pill choice', 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
+        : el('button', { class: choice, 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
           const at = event.currentTarget.getBoundingClientRect();
           showModelPicker(at.left, at.bottom + 4, { person, company: sample });
         } }, modelFace ?? 'Choose a model', icon('down')),
-      inHand(person));
+      inHand(person),
+      person.moved ? el('span', { class: 'moved-note', role: 'status', title: person.moved.detail ?? '' }, icon('handover'), movedText(person.moved)) : null);
   };
 
   // What this person waits on the reader for stands at the top, so it is not missed: each opens where it is answered.

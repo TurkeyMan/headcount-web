@@ -57,6 +57,18 @@ export function byStrength(a, b) {
 /** How far the badge fills for an effort, on its scale of four. */
 const EFFORT_FILL = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
 
+// A provider can move an agent to another model by itself. What Serve tells of that is read here and nowhere else:
+// { from, to, by, reason, text, detail, lasts }, on the agent as `model_moved` and as an entry of that kind in the record
+// of its session. `text` says it in the server's words and `detail` is what the provider said, if anything. The server
+// does not always know which model it was moved from, and then `from` is null.
+const movedOf = given => given && typeof given.to === 'string' && given.to && (given.from == null || typeof given.from === 'string') && given.from !== given.to
+  ? { from: given.from || null, to: given.to, by: given.by ?? null, reason: given.reason ?? null, text: given.text ?? '', detail: given.detail ?? null, lasts: given.lasts === 'turn' ? 'turn' : 'session' } : null;
+/** An entry of a session's record as the views take it. One that tells of such a move stands where it happened, as text. */
+function entryOf(entry) {
+  const moved = entry.kind === 'model_moved' ? movedOf(entry) : null;
+  return moved ? { ...entry, kind: 'text', text: entry.text ?? '', moved } : { ...entry, text: entry.text ?? '' };
+}
+
 /** A live value seen through `shape`: the same notices, the value turned into what a view draws. */
 function shaped(source, shape) {
   let from, made;
@@ -148,6 +160,7 @@ export function createLiveCompany({ client, name, files = null }) {
         state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
         model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
+        moved: p.kind === 'agent' ? movedOf(p.model_moved) : null,
         live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
     };
     people = active.map(shapeOf);
@@ -353,7 +366,7 @@ export function createLiveCompany({ client, name, files = null }) {
       const lower = person.model.toLowerCase();
       return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false,
         // Left to the model, the effort is the model's default where that is known, so the badge shows it all the same.
-        effort: EFFORT_FILL[person.effort ?? person.usualEffort] ?? 0, effortName: person.effort ?? person.usualEffort, account: person.account, planned: person.planned,
+        effort: EFFORT_FILL[person.effort ?? person.usualEffort] ?? 0, effortName: person.effort ?? person.usualEffort, account: person.account, planned: person.planned, moved: person.moved ?? null,
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,
@@ -543,7 +556,7 @@ export function createLiveCompany({ client, name, files = null }) {
         return Object.assign(shaped(source, ({ row, rows, folders, record, notices: { notices = [], more } = {} }) => row ? { id: row.id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
           ticket: row.ticket, total: record.total, folders,
           // A turn still running is read apart from what is saved, and follows it: its entries are known by their own keys.
-          entries: [...record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), ...(record.live?.entries ?? []).map(entry => ({ ...entry, n: 'live:' + entry.key, text: entry.text ?? '', live: true, cut: !!entry.truncated }))],
+          entries: [...record.entries.map(entryOf), ...(record.live?.entries ?? []).map(entry => ({ ...entryOf(entry), n: 'live:' + entry.key, live: true, cut: !!entry.truncated }))],
           underWay: record.live ? { omitted: record.live.omitted ?? 0 } : null,
           // What the record does not show yet: a notice still waiting for the agent, and one it has taken that is not
           // written down yet. One the record shows, or showed before it was cut short, is left to the record.
@@ -559,7 +572,7 @@ export function createLiveCompany({ client, name, files = null }) {
               if (!row) throw new Error('That session is no longer listed');
               const [record, folders] = await Promise.all([client.api.sessions.record(id, { tail: 300 }), files?.folders(handle, id).catch(() => [])]);
               return { id, model: row.model ?? null, began: row.created_at ? ago(row.created_at) : null, status: status(row), turns: row.turns, cost: row.cost_usd ? '$' + row.cost_usd.toFixed(2) : null,
-                ticket: row.ticket, total: record.total, folders, entries: record.entries.map(entry => ({ ...entry, text: entry.text ?? '' })), underWay: null };
+                ticket: row.ticket, total: record.total, folders, entries: record.entries.map(entryOf), underWay: null };
             } });
       },
       /** What was sent to the reader, newest first: [{ id, text, at, when, read, urgent, announced, afar, chat }]. Reading it marks nothing. */

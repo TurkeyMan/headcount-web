@@ -136,6 +136,10 @@
 .session .sent .label .icon, .session .heard .label .icon, .session .rested .label .icon { width: 13px; height: 13px; }
 .session .status-note { display: flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-left: 2px solid var(--working); color: var(--ink-2); font-size: var(--text-small); }
 .session .status-note .icon { flex: none; align-self: center; width: 13px; height: 13px; color: var(--working); }
+.session .status-note.moved { flex-wrap: wrap; border-left-color: var(--waiting); color: var(--ink); }
+.session .status-note.moved > span:not(.subject) { flex: 1; min-width: 0; }
+.session .status-note.moved .subject { flex-basis: 100%; padding-left: 19px; color: var(--ink-2); overflow-wrap: anywhere; }   /* what the provider said may be long: it stands under the line */
+.session .status-note.moved .icon { color: var(--waiting); }
 .session .under-way { display: flex; align-items: center; gap: 8px; color: var(--working); font-size: var(--text-small); font-weight: 600; }
 .session summary code { font: var(--text-small) var(--font-mono); }
 .memory-scope { margin-top: 8px; }
@@ -160,6 +164,9 @@
 .message.sending { opacity: 0.6; }
 .view-head .why { max-width: 420px; color: var(--failed); }
 .view-head .why.waiting { color: var(--waiting); }
+/* Why the provider moved the agent to another model, under the choice of model. */
+.view-head .facts .moved-note { display: flex; align-items: center; gap: 6px; flex-basis: 100%; color: var(--waiting); }
+.view-head .facts .moved-note .icon { width: 13px; height: 13px; }
 .queued-swap { display: inline-flex; align-items: center; gap: 6px; color: var(--waiting); }
 .queued-swap .button { height: 20px; padding: 0 8px; font-size: var(--text-small); }
 .composer { padding: 6px var(--pad); border-top: 1px solid var(--line-strong); background: var(--raised); flex: none; }

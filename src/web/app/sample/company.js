@@ -24,7 +24,8 @@ export const people = [
   { handle: 'steve', name: 'Steve', role: 'Epic lead', kind: 'agent', state: 'working', reportsTo: 'morgan', unread: 0,
     account: 'Claude Max · spare', model: 'Fable 5.2', effort: 'high', doing: 'Building the workspace frame', tickets: ['T-428', 'T-437'], prs: ['9'] },
   { handle: 'ada', name: 'Ada', role: 'Coder', pool: 'coder', kind: 'agent', state: 'needs_input', reportsTo: 'steve', unread: 1,
-    account: 'Claude Max · work', model: 'Sonnet 5.5', effort: 'medium', doing: 'Asked for help: a staging test account', tickets: ['T-431'], prs: ['186'] },
+    account: 'Claude Max · work', model: 'Sonnet 5.5', effort: 'medium', doing: 'Asked for help: a staging test account', tickets: ['T-431'], prs: ['186'],
+    moved: { from: 'Opus 5.5', to: 'Sonnet 5.5', by: 'claude', reason: 'safeguards', lasts: 'session' } },
   { handle: 'quinn', name: 'Quinn', role: 'Reviewer', kind: 'agent', state: 'paused', reportsTo: 'morgan', unread: 0,
     account: 'ChatGPT Pro', model: 'Sol', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold' },
   { handle: 'jules', name: 'Jules', role: 'Coder', pool: 'coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
@@ -102,7 +103,7 @@ export function modelOf(person) {
   const model = models.find(one => one.name === person.model), account = accounts.find(one => one.name === person.account);
   if (!model || !account) return null;
   return { name: model.name, key: model.key, maker: model.maker.toLowerCase(), old: Boolean(model.old), effort: efforts.indexOf(person.effort) + 1, effortName: person.effort,
-    account: account.name, used: Math.max(...account.windows.map(w => w.used)) };
+    account: account.name, used: Math.max(...account.windows.map(w => w.used)), moved: person.moved ?? null };
 }
 
 /** Counts the changes made to the sample company, so what shows it can draw again. */
@@ -189,6 +190,7 @@ export const watch = {
       { n: 202, kind: 'call', name: 'ticket_get', text: '{ "ticket": "T-431" }' }, { n: 203, kind: 'result', name: 'ticket_get', text: 'T-431 [task] Remember the workspace layout…' },
       { n: 204, kind: 'call', name: 'Read', text: 'src/web/core/workspace-layout.js' }, { n: 205, kind: 'result', name: 'Read', text: '// The layout of the workspace…' },
       { n: 206, kind: 'text', role: 'assistant', text: 'The layout is already a plain value, so remembering it is a matter of saving it when it changes and checking it when it is read back.\n\n- save on every change, per company\n- reject a saved layout that names the same place twice\n\nStarting with the check, since T-431 asks for it first.' },
+      ...(who.moved ? [{ n: 206.5, kind: 'text', role: 'host', text: '', moved: who.moved }] : []),
       { n: 207, kind: 'call', name: 'Edit', text: '/work/headcount-web/src/web/core/workspace-layout.js' }, { n: 208, kind: 'result', name: 'Edit', text: 'Edited.' },
       { n: 208.5, kind: 'call', name: 'mcp__harness__status_update', text: JSON.stringify({ text: 'Running the layout tests', ticket: 'T-431' }) }, { n: 208.6, kind: 'result', name: 'mcp__harness__status_update', text: 'Recorded' },
       { n: 209, kind: 'call', name: 'Bash', text: JSON.stringify({ command: 'cd ui && npm test -- test/core/workspace-layout.mjs 2>&1 | tail -40   # the layout only', description: 'Run the layout tests' }) },

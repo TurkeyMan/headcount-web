@@ -69,14 +69,38 @@ export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed
  * and a mark at the corner warns that the account in use is near or at its limit. Its title says all of it in words, the account included.
  * It pulses while the agent is in the middle of a turn.
  */
-export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
+export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.moved ? ' moved' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
   style: `--model: var(--maker-${model.maker})`, 'aria-label': model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ', working' : ''),
   // Effort, account and its limits are said where they are known.
   title: [model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ' · working now' : ''), model.account ? 'Account: ' + model.account + (model.planned ? ' (for its next session; may change at launch)' : '') : null,
-    model.used == null ? null : model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`].filter(Boolean).join('\n') }, icon(model.key));
+    model.used == null ? null : model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`,
+    model.moved ? movedText(model.moved) : null].filter(Boolean).join('\n') }, icon(model.key));
 
 /** An agent's model and effort as text. */
 export const modelText = person => person.effort ? `${person.model} · ${person.effort}` : person.model;
+
+// Why a provider took an agent off the model that was chosen, by the server's word for it.
+const MOVED_WHY = {
+  safeguards: ({ who }) => `${who}'s safeguards flagged a request`,
+  overload: ({ from }) => `${from} was overloaded`,
+  error: ({ who }) => `${who} had an error on its side`,
+  not_found: ({ from }) => `${from} is not offered any more`,
+  no_access: ({ from }) => `the account may not use ${from}`,
+  credits: ({ from }) => `${from} needs usage credits`,
+};
+const MOVED_BY = { claude: 'Claude', codex: 'Codex' };
+/**
+ * That a provider moved an agent to another model by itself, in one line. moved: { from, to, by, reason, text, detail, lasts },
+ * where lasts is 'session', or 'turn' for an answer by another model that changes nothing after it. A reason not known
+ * here is said in the server's own words, `text`, if it gave any. `detail` is what the provider said of it, for whoever asks.
+ * Where the model it was moved from is not known, only the one it is on now is named.
+ */
+export function movedText(moved) {
+  const why = MOVED_WHY[moved.reason]?.({ from: moved.from ?? 'the model chosen', who: MOVED_BY[moved.by] ?? 'The provider' });
+  if (!why && moved.text) return moved.text;
+  const from = moved.from ? { turn: ` in place of ${moved.from}`, session: ` from ${moved.from}` } : { turn: '', session: '' };
+  return (moved.lasts === 'turn' ? `Answered by ${moved.to}${from.turn} for one turn` : `Moved${from.session} to ${moved.to}`) + (why ? ': ' + why : '');
+}
 
 /** Grey bars standing in for detail that is not built yet. */
 export const skeleton = (...widths) => el('div', {}, widths.map(width => el('span', { class: 'skeleton', style: `width: ${width}%` })));
