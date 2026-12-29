@@ -31,6 +31,8 @@
 .setting .control > .field { width: 260px; }
 .setting.wide .control > .field { width: 100%; }
 .setting .value { font-weight: 600; }
+.setting .handed { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.setting .handed code { min-width: 0; max-width: 46ch; padding: 3px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font: var(--text-small)/1.6 var(--font-mono); user-select: all; }
 .setting:not(.wide) .control :is(.value, .source) { max-width: 380px; overflow-wrap: anywhere; }
 .field.long { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
 /* It grows with its text, as far as leaves the rest of the page in sight. */
@@ -54,8 +56,10 @@
 .things table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
 .things th { padding: 4px 8px; color: var(--ink-3); font-size: var(--text-tiny); font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; }
 .things td { padding: 6px 8px; border-top: 1px solid var(--line); }
+.things td small { display: block; color: var(--ink-3); font-family: var(--font-mono); font-size: var(--text-tiny); white-space: nowrap; }
 .things td.tools { text-align: right; white-space: nowrap; }
 .things td.tools .act + .act { margin-left: 6px; }
+.things > .button { margin-right: 8px; }
 .add-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .add-form label { display: grid; gap: 2px; font-size: var(--text-small); }
 .add-form .field { width: 180px; }

@@ -84,6 +84,14 @@ await sends(() => api.forge.clearConnection(2, 5), 'run', 'forge_connection_clea
 await sends(() => api.watches.list(signal), 'query', 'subscriptions', {}, signal);
 await sends(() => api.watches.add({ target_type: 'ticket', target: 'T-5' }), 'run', 'subscribe', { target_type: 'ticket', target: 'T-5' });
 await sends(() => api.watches.remove(7), 'run', 'unsubscribe', { id: 7 });
+// Pairing with another company: reading an invitation changes nothing, so it is asked and not journalled; the rest are changes.
+await sends(() => api.pairs.list(signal), 'read', 'pairs', undefined, signal);
+await sends(() => api.pairs.read('hc_pair_x', signal), 'ask', 'pairs/read', { invitation: 'hc_pair_x' }, signal);
+await sends(() => api.pairs.invite({ company: 'c-1', server: 's-1', name: 'pc' }), 'change', 'pairs/invite', { company: 'c-1', server: 's-1', name: 'pc' });
+await sends(() => api.pairs.accept({ invitation: 'hc_pair_x', name: 'linux' }), 'change', 'pairs/accept', { invitation: 'hc_pair_x', name: 'linux' });
+await sends(() => api.pairs.confirm('p-1', 'ABCD-EFGH-JKLM'), 'change', 'pairs/confirm', { pair: 'p-1', code: 'ABCD-EFGH-JKLM' });
+await sends(() => api.pairs.end('p-1'), 'change', 'pairs/end', { pair: 'p-1' });
+await sends(() => api.pairs.drop({ name: 'gone' }), 'change', 'pairs/drop', { name: 'gone' });
 await sends(() => api.sessionImport.list('main', { q: 'fix' }), 'read', 'session-import/list?account=main&q=fix');
 await sends(() => api.sessionImport.list('main', { groupTitles: true, cache: true, refresh: true }), 'read', 'session-import/list?account=main&group_titles=1&cache=1&refresh=1');
 await sends(() => api.sessionImport.memories({ account: 'main', cwd: 'D:/x', position: 'coder' }), 'ask', 'session-import/memories', { account: 'main', cwd: 'D:/x', position: 'coder' });

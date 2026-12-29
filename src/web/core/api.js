@@ -269,6 +269,26 @@ export function createApi({ read, ask, query, change, run }) {
       remove: (id, options) => run('unsubscribe', { id }, options),
     },
 
+    /**
+     * The companies this one has agreed to chat with, for whoever manages it, signed in themselves. A pair is
+     * { pair, name, state, peer: { server, company, id, title }, local, dials, made_at, trouble, code }.
+     */
+    pairs: {
+      /** { server, company, pairs, chats: [{ name, server, company, paired, chats, waiting, since }] }: the two IDs are this company's own. */
+      list: signal => read('pairs', signal),
+      /** Who an invitation is from and where it leads, before it is taken up: { invitation: { pair, from: { server, company, id, title }, address, until, local } }. Nobody is contacted. */
+      read: (invitation, signal) => ask('pairs/read', { invitation }, signal),
+      /** { company, server?, name? }; gives { pair, invitation, until }. The invitation is told once. */
+      invite: (wanted, options) => change('pairs/invite', wanted, options),
+      /** { invitation, name? }; gives { pair }. Asked again with the same invitation, it finishes the same pair. */
+      accept: (taken, options) => change('pairs/accept', taken, options),
+      /** { pair, code }: the code the manager who accepted is shown. */
+      confirm: (pair, code, options) => change('pairs/confirm', { pair, code }, options),
+      end: (pair, options) => change('pairs/end', { pair }, options),
+      /** Gives up what waits for a company this one is not paired with: { name, server, company }; gives { dropped }. */
+      drop: (whose, options) => change('pairs/drop', whose, options),
+    },
+
     sessionImport: {
       accounts: signal => read('session-import/accounts', signal),
       /**
