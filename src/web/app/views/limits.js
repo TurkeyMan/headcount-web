@@ -19,12 +19,14 @@ export function limitsView({ sample, life }) {
     const wanted = offered.some(one => one.value === chosen) ? chosen : offered[0]?.value ?? null;
     pick.value = wanted ?? ''; pick.hidden = !offered.length;
     if (wanted !== of) return void read();
+    // Where a bar at the foot of the list shows the part of a limit one model used, it is said here in words.
+    const partOf = label => (w => w?.part ? `${w.part.name} used about ${w.part.used}% of the limit, other models ${w.used - w.part.used}%.` : null)(sample.accounts.find(one => one.name === of)?.windows.find(w => w.label === label));
     const shown = now(), error = source?.error ?? null, open = new Set([...body.querySelectorAll('details[open]')].map(one => one.dataset.of)), top = body.scrollTop;
     fill(body, !offered.length ? el('p', { class: 'quiet' }, 'There is no model account yet. They are added in the settings.')
       : !shown ? error ? el('p', { class: 'quiet' }, 'This could not be read: ' + error.message) : skeleton(40, 90, 90, 60)
       : el('div', { class: 'measured' }, error ? el('p', { class: 'refused', role: 'alert' }, 'Not up to date: ' + error.message) : null, shown.plan ? el('p', { class: 'quiet' }, shown.plan) : null,
         !shown.windows.length ? el('p', { class: 'quiet' }, 'Nothing is known of its limits yet.') : shown.windows.map(one => el('section', { class: 'limit' },
-          el('h3', {}, one.label), el('p', { class: 'quiet' }, [one.now && one.now + '.', one.usual ?? 'It has not been seen to reset yet.'].filter(Boolean).join(' ')),
+          el('h3', {}, one.label), el('p', { class: 'quiet' }, [one.now && one.now + '.', one.now && partOf(one.label), one.usual ?? 'It has not been seen to reset yet.'].filter(Boolean).join(' ')),
           one.points.length ? [columns({ series: one.series, points: one.points, says: one.says, top: 100, about: `${one.label} of ${shown.name}: how full it was each time it reset` }),
             el('details', { class: 'fold numbers', dataset: { of: one.label }, open: open.has(one.label) }, el('summary', {}, 'The numbers'),
               one.months.length > 1 ? table(['Month', 'Used on average', 'Times'], one.months) : null,
