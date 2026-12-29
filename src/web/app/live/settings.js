@@ -17,6 +17,8 @@ const criteriaField = (label, help) => ({ key: 'criteria', label, help, kind: 'l
   columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] });
 const HEALTH = [{ value: 'green', label: 'On track' }, { value: 'amber', label: 'At risk' }, { value: 'red', label: 'In trouble' }];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** The moments a server names in its own words, as this person's clock has them. */
+const inLocalTime = text => String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, at => new Date(at).toLocaleString());
 const SIGN_IN = { default: 'the sign-in of the computer', config_dir: 'a profile folder', api_key_env: 'a key in an environment variable' };
 
 /**
@@ -175,6 +177,10 @@ export function liveSettings(client, company, serve = null) {
   const rolesIn = project => roles.filter(role => (role.project?.slug ?? '') === project);
   const roleOf = slug => roles.find(one => one.slug === slug), projectOf = slug => projects.find(one => one.slug === slug), accountOf = name => accounts.find(one => one.name === name);
   const fullest = account => { const used = (account.usage?.windows ?? []).map(w => w.used_pct).filter(n => n != null); return used.length ? `fullest limit ${Math.round(Math.max(...used))}% used` : null; };
+  // A check of an account's limits that failed after one that succeeded leaves the figures as they were. It is told beside them, with its own time.
+  const failedSince = account => { const usage = account?.usage, failed = usage?.ok ? usage.failed_probe ?? account.failed_probe : null; return failed && !(Date.parse(failed.at) < Date.parse(usage.checked_at)) ? failed : null; };
+  /** When an account was last asked for its limits, whatever came of it. */
+  const lastAsked = account => Math.max(0, ...[account?.usage?.checked_at, failedSince(account)?.at].map(at => Date.parse(at) || 0));
 
   return [...personal,
     { id: 'general', scope: 'Company', title: 'General', about: 'The company as a whole.',
@@ -302,17 +308,28 @@ export function liveSettings(client, company, serve = null) {
             await api.accounts.refresh(name).catch(() => {});   // why it could not be read is shown on its page
             return name;
           } },
-        list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account)].filter(Boolean).join(' · ') })),
-        page: name => ({ title: name,
-          async load() { accounts = listOf(await api.accounts.list(), 'accounts'); },
+        list: () => accounts.map(account => ({ id: account.name, title: account.name, detail: [account.provider, account.disabled ? 'not in use' : null, account.usage?.error ?? fullest(account), failedSince(account) ? 'last check failed' : null].filter(Boolean).join(' · ') })),
+        // `known`: the accounts as read to learn how a check went. The page shows that reading, and asks no second time.
+        page: (name, known = null) => ({ title: name,
+          async load() { accounts = known ?? listOf(await api.accounts.list(), 'accounts'); known = null; },
           values: () => { const account = accountOf(name); return { note: account.note ?? '', default_model: account.default_model ?? '', disabled: Boolean(account.disabled) }; },
           save(values) { const before = this.values(); return api.accounts.define({ name, ...Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== before[key])) }); },
-          sections: () => { const account = accountOf(name); return [
+          sections: () => { const account = accountOf(name), read = account.usage?.checked_at ?? account.checked_at, failed = failedSince(account); return [
             { fields: [
               { key: 'provider', label: 'Maker', kind: 'info', value: account.provider },
               { key: 'signIn', label: 'Signs in with', kind: 'info', value: SIGN_IN[account.kind] ?? account.kind, source: account.value || null },
-              { key: 'checked', label: 'Limits', kind: 'info', value: account.usage?.error ?? fullest(account) ?? 'Not known', source: account.checked_at ? 'Checked ' + new Date(account.checked_at).toLocaleString() : 'Never checked' },
-              { key: 'check', label: 'Check now', help: 'Asks the maker again for this account\'s limits and models.', kind: 'action', run: () => api.accounts.refresh(name) },
+              { key: 'checked', label: 'Limits', kind: 'info', value: account.usage?.error ?? fullest(account) ?? 'Not known', source: read ? 'Checked ' + new Date(read).toLocaleString() : 'Never checked' },
+              ...(failed ? [{ key: 'failed', label: 'Last check failed', kind: 'info', value: failed.error, source: `Tried ${new Date(failed.at).toLocaleString()}. The limits above are older.` }] : []),
+              { key: 'check', label: 'Check now', help: 'Asks the maker again for this account\'s limits and models.', kind: 'action',
+                async run() {
+                  const before = lastAsked(accountOf(name));
+                  try { await api.accounts.refresh(name); } catch (refusal) {
+                    // A check that failed is told above with its time, once the server has kept it. Where it keeps none, or cannot be asked, its refusal is all there is to show.
+                    const now = await api.accounts.list().then(told => listOf(told, 'accounts'), () => null), kept = now?.find(one => one.name === name);
+                    if (!(lastAsked(kept) > before) || (kept.usage?.ok && !failedSince(kept))) throw new Error(inLocalTime(refusal.message), { cause: refusal });
+                    known = now;
+                  }
+                } },
               { key: 'default_model', label: 'Usual model', help: 'Used when neither the person nor the role names one.', kind: 'choice', options: [{ value: '', label: 'Left to the maker' }, ...(account.usage?.models ?? []).filter(model => !model.alias_of).map(model => ({ value: model.id, label: model.name || model.id }))] },
               { key: 'note', label: 'Note', kind: 'text' }] },
             { title: 'Stopping its use', danger: true, fields: [{ key: 'disabled', label: 'Do not start new sessions on it', kind: 'toggle', source: account.disabled_reason || null },
