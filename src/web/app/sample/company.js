@@ -27,7 +27,9 @@ export const people = [
     account: 'Claude Max · work', model: 'Sonnet 5.5', effort: 'medium', doing: 'Asked for help: a staging test account', tickets: ['T-431'], prs: ['186'],
     moved: { from: 'Opus 5.5', to: 'Sonnet 5.5', by: 'claude', reason: 'safeguards', lasts: 'session' } },
   { handle: 'quinn', name: 'Quinn', role: 'Reviewer', kind: 'agent', state: 'paused', reportsTo: 'morgan', unread: 0,
-    account: 'ChatGPT Pro', model: 'Sol', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold' },
+    account: 'Claude Max · work', model: 'Opus 5.5', effort: 'high', doing: 'Paused: weekly limit reached, resumes in 3 h', tickets: [], prs: [], warmth: 'cold',
+    // A change of model waits for its next turn: what it will wake on is what is shown, and `until` is what it has till then.
+    until: { model: 'Sol', effort: 'high', account: 'ChatGPT Pro' } },
   { handle: 'jules', name: 'Jules', role: 'Coder', pool: 'coder', kind: 'agent', state: 'failed', reportsTo: 'steve', unread: 0,
     account: 'Claude Max · spare', model: 'Haiku 4.5', effort: 'low', doing: 'Could not start: no account available', tickets: ['T-433'], prs: [] },
   { handle: 'pax', name: 'Pax', role: 'Coder', pool: 'coder', kind: 'agent', state: 'flagged', reportsTo: 'steve', unread: 0,
@@ -107,7 +109,7 @@ export function modelOf(person) {
   const model = models.find(one => one.name === person.model), account = accounts.find(one => one.name === person.account);
   if (!model || !account) return null;
   return { name: model.name, key: model.key, maker: model.maker.toLowerCase(), old: Boolean(model.old), effort: efforts.indexOf(person.effort) + 1, effortName: person.effort,
-    account: account.name, used: Math.max(...account.windows.map(w => w.used)), moved: person.moved ?? null };
+    account: account.name, used: Math.max(...account.windows.map(w => w.used)), moved: person.moved ?? null, until: person.until ?? null };
 }
 
 /** Counts the changes made to the sample company, so what shows it can draw again. */
