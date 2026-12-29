@@ -36,8 +36,8 @@ function handoverOf(text) {
 
 /** One notice as the company words it for the agent, with no heading around it. */
 export function noticeOf(text) {
-  // The company marks a notice sent as urgent before its words.
-  const urgent = /^\(URGENT\) /.exec(text);
+  // The company marks a notice sent as urgent before its words. The mark has had two wordings, and both are read.
+  const urgent = /^\((?:URGENT|sent at once)\) /.exec(text);
   return urgent ? { ...worded(text.slice(urgent[0].length)), urgent: true } : worded(text);
 }
 function worded(text) {
