@@ -74,10 +74,20 @@ export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed
  * and a mark at the corner warns that the account in use is near or at its limit. Its title says all of it in words, the account included.
  * It pulses while the agent is in the middle of a turn.
  */
-export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.moved ? ' moved' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
-  style: `--model: var(--maker-${model.maker})`, 'aria-label': model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ', working' : ''),
+/**
+ * What is said where the model shown is the one an agent will wake on, a change that waits for its next turn: that it
+ * comes then, and what it runs on until then. `until` is { model, effort, account } of what it has now.
+ */
+export const wakingText = until => `From its next turn. Until then: ${[until.model ?? 'its default model', until.effort].filter(Boolean).join(' · ')}${until.account ? ' on ' + until.account : ''}`;
+
+/** What is said of a change of model that waits while the agent is in a turn. `changing` is { model, account } of what it will run on. */
+export const changingText = changing => `Changes to ${changing.model ?? 'its default model'}${changing.account ? ' on ' + changing.account : ''} at its next turn`;
+
+export const modelBadge = (model, { working = false } = {}) => el('span', { class: `model-badge effort-${model.effort}` + (model.old ? ' old' : '') + (working ? ' working' : '') + (model.moved ? ' moved' : '') + (model.until ? ' waking' : '') + (model.used >= 100 ? ' at-limit' : model.used >= 90 ? ' near-limit' : ''), role: 'img',
+  style: `--model: var(--maker-${model.maker})`, 'aria-label': model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ', working' : '') + (model.until ? ', from its next turn' : ''),
   // Effort, account and its limits are said where they are known.
   title: [model.name + (model.effortName ? `, ${model.effortName} effort` : '') + (working ? ' · working now' : ''), model.account ? 'Account: ' + model.account + (model.planned ? ' (for its next session; may change at launch)' : '') : null,
+    model.until ? wakingText(model.until) : null,
     model.used == null ? null : model.used >= 100 ? 'This account has reached a limit' : `Fullest limit of this account: ${model.used}% used`,
     model.moved ? movedText(model.moved) : null].filter(Boolean).join('\n') }, icon(model.key));
 

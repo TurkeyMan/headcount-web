@@ -6,7 +6,7 @@ import { icon } from '../ui/icons.js';
 import { showAddPeople, showConclude, showNameChat } from '../shell/chat-forms.js';
 import { showMenu } from '../ui/menu.js';
 import { showModelPicker } from '../shell/model-picker.js';
-import { avatar, inHand, linked, modelBadge, modelText, movedText, ref, segments, skeleton, statePill, stateTone } from '../ui/parts.js';
+import { avatar, changingText, inHand, linked, modelBadge, modelText, movedText, ref, segments, skeleton, statePill, stateTone, wakingText } from '../ui/parts.js';
 import { showPicture } from '../ui/picture-viewer.js';
 import { onPoint, takePoint } from '../ui/pointed.js';
 import { keepPlace } from '../ui/scroll.js';
@@ -307,18 +307,22 @@ export function chatView({ what, sample, life, inside = null }) {
     const waiting = canChange ? queuedNow()?.value : null;
     const why = person.state === 'failed' ? failureNow()?.value : person.state === 'crowded' ? sample.full : null;
     // A model the provider moved the agent to by itself stands out, and says so under it, until someone chooses again.
-    const choice = 'pill choice' + (person.moved ? ' moved' : '');
+    // The model an agent that is not in a turn will wake on is the one shown, and says beside it what it has until then.
+    // In a turn it is the other way about: what it runs on is shown, and what it changes to is said beside it. Serve tells
+    // that with the agent as what it will really run on, which says more than the ask that waits on its session.
+    const choice = 'pill choice' + (person.moved ? ' moved' : '') + (person.until ? ' waking' : '');
+    const until = person.until ? wakingText(person.until) : person.changing ? changingText(person.changing) : null;
     fill(facts, statePill(person.state, person.stop), why ? el('span', { class: `why truncate ${stateTone(person.state)}`, role: 'status', title: why }, why) : null, el('span', {}, person.role),
-      !model && !canChange ? null : !canChange ? el('span', { class: choice }, modelFace)
-        : waiting ? [el('span', { class: choice }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, waiting.says),
+      !model && !canChange ? null : !canChange ? [el('span', { class: choice }, modelFace), until ? el('span', { class: 'queued-swap' }, el('span', {}, until)) : null]
+        : waiting ? [el('span', { class: choice }, modelFace), el('span', { class: 'queued-swap' }, el('span', {}, until ?? waiting.says),
           el('button', { class: 'button', title: 'Withdraw the change', onclick: async event => {
             const button = event.currentTarget; button.disabled = true;
             try { await waiting.cancel(); } catch (error) { button.disabled = false; button.title = error.message; button.textContent = 'Not cancelled'; }
           } }, 'Cancel'))]
-        : el('button', { class: choice, 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
+        : [el('button', { class: choice, 'aria-label': 'Change model and effort', title: 'Change model and effort', onclick: event => {
           const at = event.currentTarget.getBoundingClientRect();
           showModelPicker(at.left, at.bottom + 4, { person, company: sample });
-        } }, modelFace ?? 'Choose a model', icon('down')),
+        } }, modelFace ?? 'Choose a model', icon('down')), until ? el('span', { class: 'queued-swap' }, el('span', {}, until)) : null],
       inHand(person),
       person.moved ? el('span', { class: 'moved-note', role: 'status', title: person.moved.detail ?? '' }, icon('handover'), movedText(person.moved)) : null);
   };

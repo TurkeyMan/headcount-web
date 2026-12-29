@@ -90,6 +90,11 @@ const movedOf = given => given && typeof given.to === 'string' && given.to && (g
 // answer to the reader, with `staff` in the state's `provider_stops`. What the provider said is its own words and stays
 // plain text; its link is kept only where it is an https address.
 const wordOf = given => typeof given === 'string' && given.trim() ? given.trim() : null;
+// What Serve tells of a change of model that waits on an agent: what it will really run on, { name, runtime, account,
+// effort }, each null where it is left to a default. Null where nothing waits.
+const IN_A_TURN = ['working', 'pausing'];
+const DEFAULT_MODEL = 'Default model';   // what stands for the model where the change leaves it to the account it goes to
+const pendingOf = given => given && typeof given === 'object' ? { name: wordOf(given.name), runtime: wordOf(given.runtime), account: wordOf(given.account), effort: wordOf(given.effort) } : null;
 function httpsOf(given) { try { return new URL(given).protocol === 'https:' ? given.trim() : null; } catch { return null; } }
 function stopOf(given) {
   const told = given && typeof given === 'object' ? given : {}, provider = wordOf(told.provider), doing = told.doing;
@@ -190,12 +195,19 @@ export function createLiveCompany({ client, name, files = null }) {
     const waiting = new Map((s.provider_stops ?? []).map(one => [bare(one.staff), stopOf(one)]));
     const stopNow = p => { const stop = stopOf(p.provider_stop); return { ...stop, session: stop.session ?? waiting.get(p.handle)?.session ?? null, since: stop.at ? ago(stop.at) : null }; };
     const shapeOf = p => {
-      const model = p.model?.name ?? null;
+      // A change of model that waits for the agent's next turn. In a turn it runs on what it has, and is shown so; at
+      // any other time it is shown as it will wake, and `until` holds what it has until then. Older servers tell none.
+      const next = p.kind === 'agent' && !IN_A_TURN.includes(p.state) ? pendingOf(p.model?.pending) : null;
+      const model = next ? next.name ?? DEFAULT_MODEL : p.model?.name ?? null;
       for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
         rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)), pool: p.positions.find(position => position.kind === 'worker')?.slug ?? null,
         state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
-        model, runtime: p.model?.runtime ?? null, account: p.account ?? null, effort: p.effort ?? null, usualEffort: p.default_effort ?? null, planned: p.model?.source === 'default', // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
+        model, runtime: (next ?? p.model)?.runtime ?? null, account: (next ? next.account : p.account) ?? null, effort: (next ? next.effort : p.effort) ?? null, usualEffort: next ? null : p.default_effort ?? null, planned: !next && p.model?.source === 'default',
+        until: next ? { model: p.model?.name ?? null, account: p.account ?? null, effort: p.effort ?? null } : null,
+        // In a turn the change still waits, and is said beside what it runs on: { model, account }.
+        changing: !next && p.kind === 'agent' && pendingOf(p.model?.pending) ? (to => ({ model: to.name, account: to.account }))(pendingOf(p.model.pending)) : null,
+        // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
         moved: p.kind === 'agent' ? movedOf(p.model_moved) : null, stop: p.kind === 'agent' && p.state === 'flagged' ? stopNow(p) : null,
         live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
@@ -421,7 +433,7 @@ export function createLiveCompany({ client, name, files = null }) {
       const lower = person.model.toLowerCase();
       return { name: person.model, key: SIGNS.find(sign => lower.includes(sign)) ?? 'gauge', maker: makerOf(lower, person.runtime), old: false,
         // Left to the model, the effort is the model's default where that is known, so the badge shows it all the same.
-        effort: EFFORT_FILL[person.effort ?? person.usualEffort] ?? 0, effortName: person.effort ?? person.usualEffort, account: person.account, planned: person.planned, moved: person.moved ?? null,
+        effort: EFFORT_FILL[person.effort ?? person.usualEffort] ?? 0, effortName: person.effort ?? person.usualEffort, account: person.account, planned: person.planned, moved: person.moved ?? null, until: person.until ?? null,
         used: (windows => windows?.length ? Math.max(...windows.map(w => w.used)) : null)(accounts.find(one => one.name === person.account)?.windows) };
     },
     warmthOf: person => person.warmth,

@@ -69,6 +69,9 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
   100% { box-shadow: 0 0 0 0 transparent; background-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .model-badge.working { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--model) 45%, transparent); } }
+/* The model the agent will wake on, a change that waits for its next turn: an arrow leads to the badge, as what comes. */
+.model-badge.waking { margin-left: 12px; }
+.model-badge.waking::before { content: "\2192"; position: absolute; right: calc(100% + 2px); top: 50%; translate: 0 -50%; color: var(--ink-2); font: 700 11px/1 var(--font); }
 /* The provider moved the agent to this model by itself: the badge is ringed until someone chooses again. */
 .model-badge.moved { outline: 2px solid var(--waiting); outline-offset: 1px; }
 button.count { border: 0; cursor: pointer; font-family: inherit; }
