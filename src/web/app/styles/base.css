@@ -79,7 +79,8 @@ button.count:hover, button.count:focus-visible { outline: 2px solid var(--ink); 
 .model-badge.near-limit::after, .model-badge.at-limit::after { content: ""; position: absolute; top: -3px; right: -3px; width: 6px; height: 6px; background: var(--waiting); outline: 1px solid var(--panel); }
 .model-badge.at-limit::after { background: var(--failed); }
 
-button.pill.choice { gap: 6px; padding-right: 4px; cursor: pointer; color: var(--ink); font-weight: 600; }
+.pill.choice { gap: 6px; }
+button.pill.choice { padding-right: 4px; cursor: pointer; color: var(--ink); font-weight: 600; }
 button.pill.choice { border: 1px solid var(--line-strong); background: var(--raised); }
 button.pill.choice:hover { background: var(--selected); color: var(--selected-ink); }
 button.pill.choice .icon { width: 14px; height: 14px; }
