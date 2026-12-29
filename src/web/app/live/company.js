@@ -27,6 +27,28 @@ const MAKERS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };   // whos
 const WINDOW_SHORT = { '5-hour': '5h', Weekly: 'wk', 'Weekly, Opus': 'wk Opus', 'Weekly, Sonnet': 'wk Sonnet' };
 const VERDICT = { pass: 'approved', changes_requested: 'changes' };
 
+// Claude tells what Fable used against a limit of Fable's own. On a Max plan that limit is half the weekly one and is taken
+// from it, so each point of Fable's is half a point of the week. Anthropic does not send this with the figures.
+const FABLE_OF_WEEK = 0.5;
+// The two limits reset at one moment, yet the times told for it have been seen about a second apart, as 05:59:59.983Z
+// and 06:00:00.983Z. Up to a minute apart they are taken as one moment; further apart they are two.
+const RESET_TOGETHER_MS = 60_000;
+const sameTime = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= RESET_TOGETHER_MS;
+/** The two limits of an account that one bar can show together, where it has both and they reset together: { week, fable }, or null. */
+const fablePair = windows => {
+  const week = windows.find(w => w.key === 'claude:seven_day'), fable = windows.find(w => /^claude:model:.*fable/i.test(w.key ?? ''));
+  return week?.used_pct != null && fable?.used_pct != null && sameTime(week.resets_at, fable.resets_at) ? { week, fable } : null;
+};
+/**
+ * How much of the weekly limit Fable used, in points of that limit and never more than was used of it. Null where that
+ * cannot be worked out: where the two limits are not both told and resetting together, or on any plan but the one Serve
+ * tells as `max`. A plan told by another name, be it one of Max, is not known to keep the half.
+ */
+const fableOfWeek = (windows, plan) => {
+  const pair = plan === 'max' ? fablePair(windows) : null;
+  return pair ? Math.max(0, Math.min(pair.week.used_pct, pair.fable.used_pct * FABLE_OF_WEEK)) : null;
+};
+
 /** The prompt an agent was given, by its headings, in the order it reads them: [{ title, note, text }]. */
 function promptParts(prompt) {
   if (!prompt) return [];
@@ -201,13 +223,29 @@ export function createLiveCompany({ client, name, files = null }) {
       ...active.filter(p => p.start_error || p.state === 'failed').map(p => ({ kind: 'failure', address: 'chat/@' + p.handle, who: p.handle,
         title: `${p.display || p.name} could not start`, detail: p.start_error ? startLine(p.start_error) : 'The last session failed' })),
     ];
-    accounts = s.accounts.map(account => ({ name: account.name, error: account.error, windows: account.windows.filter(w => w.used_pct != null).map(w => {
-      const left = w.resets_at ? Date.parse(w.resets_at) - Date.now() : null;
-      return { label: w.label, short: WINDOW_SHORT[w.label] ?? w.label, used: Math.round(w.used_pct),
-        elapsed: left != null && w.duration_ms ? Math.max(0, Math.min(100, Math.round(100 * (1 - left / w.duration_ms)))) : null,
-        resets: resetsAt(w.resets_at) };
-    }) }));
+    told = s;
+    accounts = accountsOf(s);
+    if (!stopPlans && s.accounts.some(account => fablePair(account.windows))) stopPlans = planList.subscribe(() => {
+      if (!planList.value) return;
+      plans = new Map((planList.value.accounts ?? planList.value).map(one => [one.name, one.usage?.plan ?? null]));
+      accounts = accountsOf(told);
+      draw();
+    });
   }
+  // The plan of an account is told with the accounts and not with the state. It is asked for only where a bar could be
+  // divided by it, and seldom. Where it cannot be read the bar is drawn whole.
+  const planList = client.watch.custom('plans', signal => client.api.accounts.list(signal), 600_000);
+  let plans = new Map(), told = null, stopPlans = null;
+  const accountsOf = s => s.accounts.map(account => {
+    const fable = fableOfWeek(account.windows, plans.get(account.name));
+    return { name: account.name, error: account.error, windows: account.windows.filter(w => w.used_pct != null).map(w => {
+      const left = w.resets_at ? Date.parse(w.resets_at) - Date.now() : null, used = Math.round(w.used_pct);
+      return { label: w.label, short: WINDOW_SHORT[w.label] ?? w.label, used,
+        elapsed: left != null && w.duration_ms ? Math.max(0, Math.min(100, Math.round(100 * (1 - left / w.duration_ms)))) : null,
+        resets: resetsAt(w.resets_at),
+        part: fable != null && w.key === 'claude:seven_day' ? { name: 'Fable', used: Math.min(used, Math.round(fable)), width: fable } : null };
+    }) };
+  });
 
   // Serve's state changes in ways that draw the same; only a change in what is drawn counts.
   // What cannot be read, or cannot be made sense of, is said in the navigator and leaves the last good picture standing.
@@ -793,6 +831,7 @@ export function createLiveCompany({ client, name, files = null }) {
   return { company, stop: () => {
     ending.abort();
     for (const stop of stops.splice(0)) stop();
+    stopPlans?.();
     for (const url of pictureUrls.values()) url.then(made => URL.revokeObjectURL(made), () => {});
     pictureUrls.clear();
   } };

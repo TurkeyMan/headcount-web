@@ -342,7 +342,7 @@ const inHours = hours => resetsAt(Date.now() + hours * 3_600_000);
  * For each limit: used is the percentage used, elapsed the percentage of its period gone by.
  */
 export const accounts = [
-  { name: 'Claude Max · work', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 71, elapsed: 66, resets: inHours(1.7) }, { label: 'Week', short: 'wk', used: 38, elapsed: 57, resets: inHours(72) }, { label: 'Week, Opus', short: 'wk Opus', used: 64, elapsed: 57, resets: inHours(72) }] },
+  { name: 'Claude Max · work', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 71, elapsed: 66, resets: inHours(1.7) }, { label: 'Week', short: 'wk', used: 38, elapsed: 57, resets: inHours(72), part: { name: 'Fable', used: 16, width: 16 } }, { label: 'Week, Opus', short: 'wk Opus', used: 64, elapsed: 57, resets: inHours(72) }, { label: 'Fable', short: 'Fable', used: 32, resets: inHours(72) }] },
   { name: 'Claude Max · spare', maker: 'Anthropic', windows: [{ label: '5 hours', short: '5h', used: 4, elapsed: 3, resets: inHours(4.8) }, { label: 'Week', short: 'wk', used: 92, elapsed: 86, resets: inHours(24) }] },
   { name: 'ChatGPT Pro', maker: 'OpenAI', windows: [{ label: '5 hours', short: '5h', used: 12, elapsed: 20, resets: inHours(4) }, { label: 'Week', short: 'wk', used: 100, elapsed: 98, resets: inHours(3) }] },
   { name: 'Gemini Ultra', maker: 'Google', windows: [{ label: 'Week', short: 'wk', used: 51, elapsed: 29, resets: inHours(120) }] },

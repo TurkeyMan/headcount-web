@@ -111,6 +111,10 @@ button.fold-toggle:hover { color: var(--ink); }
 .meter .fill { display: block; height: 100%; background: var(--working); }
 .meter.waiting .fill { background: var(--waiting); }
 .meter.failed .fill { background: var(--failed); }
+/* The part of it one model used: first in the bar, in the bar's own colour drawn towards the ink, with a line of the ground between the two. */
+.meter .part { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--working) 58%, var(--ink)); box-shadow: 1px 0 0 var(--surface); }
+.meter.waiting .part { background: color-mix(in srgb, var(--waiting) 58%, var(--ink)); }
+.meter.failed .part { background: color-mix(in srgb, var(--failed) 58%, var(--ink)); }
 .meter .cursor { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
 .meter .value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink-2); }
 .meter.failed .value { color: var(--failed); }

@@ -53,13 +53,18 @@ export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' 
 /** The tone of a state: working, waiting or failed, or nothing for a state that needs no colour. */
 export const stateTone = state => STATE_TONE[state] ?? '';
 
+/** What is said of the part of a limit that one model used: it is worked out and not told, so it is said as about. */
+const partText = w => w.part ? `about ${w.part.used}% by ${w.part.name}, ${w.used - w.part.used}% by other models` : null;
+
 /**
  * One limit as a bar: how much is used, and a marker for how far through its period it is.
  * Use ahead of the marker is burning faster than the period allows, and is coloured as a warning; near the end it is coloured as failed.
+ * Where it is known how much of it one model used, that part stands first in the bar, in a second tone of its colour.
  */
 export const meter = w => el('span', { class: 'meter ' + (w.used >= 90 ? 'failed' : w.elapsed != null && w.used > w.elapsed ? 'waiting' : ''),
-  title: [w.label, w.resets, w.elapsed != null ? `${w.elapsed}% of the period gone` : null].filter(Boolean).join(', ') },
+  title: [w.label, w.resets, w.elapsed != null ? `${w.elapsed}% of the period gone` : null, partText(w)].filter(Boolean).join(', ') },
   el('span', { class: 'label truncate' }, w.short), el('span', { class: 'track' }, el('span', { class: 'fill', style: `width: ${Math.min(100, w.used)}%` }),
+    w.part ? el('span', { class: 'part', style: `width: ${Math.min(100, w.used, w.part.width)}%` }) : null,
     w.elapsed != null ? el('span', { class: 'cursor', style: `left: ${Math.min(100, w.elapsed)}%` }) : null),
   el('span', { class: 'value' }, w.used + '%'));
 
