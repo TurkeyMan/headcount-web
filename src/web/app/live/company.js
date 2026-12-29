@@ -386,6 +386,8 @@ export function createLiveCompany({ client, name, files = null }) {
       if (JSON.stringify(seenChats.get(seen.id)) !== JSON.stringify(seen)) { seenChats.set(seen.id, seen); queueMicrotask(() => revision.set(n => n + 1)); }
     }
     return { ...chatFacts(conversation), whole: !(conversation.total_messages > conversation.messages.length), peer: !!conversation.cross_company, delivery: conversation.delivery ?? null,
+      // Whether more can be written to the other company ('open', 'apart' while the two are not paired, 'closed' once it refused the chat and why), and how many messages still wait to go.
+      sending: conversation.sending ?? null, refused: conversation.refused ?? null, waiting: conversation.waiting ?? null, certain: conversation.certain ?? null,
     messages: conversation.messages.map(message => ({ id: message.id, from: bare(message.author), when: when(message.at), text: message.body, afar: String(message.author).includes(':') })) };
   };
   const chatFacts = conversation => conversation.id ? { about: { title: conversation.title, agenda: conversation.agenda ?? '', tags: conversation.tags ?? [], members: conversation.members.map(bare), concluded: conversation.status === 'concluded', summary: conversation.summary ?? '' } } : {};
