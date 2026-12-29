@@ -41,6 +41,12 @@ export function stack(levels) {
   };
 }
 const option = one => typeof one === 'string' ? { value: one, label: one || 'Not set' } : one;
+/** A text to hand to someone: all of it, and a button that copies it. */
+function handed(text, label) {
+  const button = el('button', { class: 'button', type: 'button', onclick: () => Promise.resolve(navigator.clipboard?.writeText(text)).then(() => {
+    button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy'; }, 1500); }, () => {}) }, 'Copy');
+  return el('span', { class: 'handed' }, el('code', { 'aria-label': label, tabindex: '0' }, text), button);
+}
 
 /** The page that is the app's own: how it looks on this computer. It applies as it is changed. */
 const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appearance', about: 'How the app looks on this computer.', atOnce: true,
@@ -176,12 +182,25 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
     if (!dirty()) { saved = shown.values ? shown.values() : {}; draft = clone(saved); }
     draw(); body.scrollTop = top;
   };
-  // A page with something under way says how soon it is to be read again. That waits while a question or a list of choices is open.
+  // A page with something under way says how soon it is to be read again. That waits while a question, a list of choices
+  // or a form is open, and while something on the page is selected. A page that can say what it shows (`mark`) is drawn
+  // again only when that has changed, so that reading it over and over moves nothing under the reader.
   let timer = null;
+  const typing = () => [...body.querySelectorAll('.add-form:not([hidden])')].some(form => form.contains(document.activeElement) || [...form.querySelectorAll('input, textarea')].some(one => one.value !== one.defaultValue));
+  const held = () => { const chosen = getSelection(); return Boolean(find.value || body.querySelector('.confirm:not(.refused), select:focus') || typing() || (!chosen.isCollapsed && body.contains(chosen.anchorNode))); };
   const follow = () => {
     clearTimeout(timer);
     const wait = shown.again?.(), mine = opening;
-    if (wait) timer = setTimeout(() => { if (!body.isConnected || mine !== opening) return; if (find.value || body.querySelector('.confirm:not(.refused), select:focus')) follow(); else redraw().catch(follow); }, wait);
+    const read = async () => {
+      if (!shown.mark) return redraw();
+      const was = shown.mark();
+      await shown.load?.();
+      if (mine !== opening) return;
+      if (shown.mark() === was || held()) return follow();
+      const top = body.scrollTop;
+      draw(); body.scrollTop = top;
+    };
+    if (wait) timer = setTimeout(() => { if (!body.isConnected || mine !== opening) return; if (held()) follow(); else read().catch(follow); }, wait);
   };
 
   const list = field => {
@@ -202,7 +221,8 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
   };
   // Adding a thing: a button that opens a few fields in place. `then` is given what adding made, once it is made.
   // Where something has to be chosen and nothing is left to choose from, that is said in its place, in the words of add.none.
-  const adder = (add, then) => {
+  // `shown`: the fields stand open from the start, with nothing to open or to cancel.
+  const adder = (add, then, shown = false) => {
     const fieldsNow = () => { const fields = typeof add.fields === 'function' ? add.fields() : add.fields; return fields.some(one => one.options?.length === 0) ? null : fields; };
     if (!fieldsNow()) return el('p', { class: 'quiet' }, add.none ?? 'There is nothing to choose from.');
     const adding = el('div', { class: 'add-form', hidden: '' }), made = {};
@@ -215,17 +235,18 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
           const button = event.currentTarget; button.disabled = true;
           try { await then(await add.run({ ...made })); }
           catch (error) { button.disabled = false; adding.querySelector('.refused')?.remove(); adding.append(el('span', { class: 'confirm refused', role: 'alert' }, error.message)); }
-        } }, add.label), el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
-      adding.hidden = false; addButton.hidden = true; adding.querySelector('input, select')?.focus();
+        } }, add.label), shown ? null : el('button', { class: 'button', onclick: () => { adding.hidden = true; addButton.hidden = false; } }, 'Cancel')));
+      adding.hidden = false; addButton.hidden = true; if (!shown) adding.querySelector('input, select')?.focus();
     } }, icon('plus'), add.label);
+    if (shown) addButton.click();
     return [addButton, adding];
   };
   const table = field => {
     const rowsNow = field.rows();
     return el('div', { class: 'things' },
       rowsNow.length ? el('table', {}, el('thead', {}, el('tr', {}, field.columns.map(([, title]) => el('th', {}, title)), el('th'))),
-        el('tbody', {}, rowsNow.map(row => el('tr', {}, field.columns.map(([key]) => el('td', {}, row[key])),
-          el('td', { class: 'tools' }, (field.actions ?? []).map(one => act(one.label, { ...one, run: () => one.run(row) }, redraw))))))) : el('p', { class: 'quiet' }, 'None.'),
+        el('tbody', {}, rowsNow.map(row => el('tr', {}, field.columns.map(([key]) => el('td', {}, [row[key]].flat().map((line, index) => index ? el('small', {}, line) : line))),
+          el('td', { class: 'tools' }, (typeof field.actions === 'function' ? field.actions(row) : field.actions ?? []).map(one => act(one.label, { ...one, run: () => one.run(row) }, redraw))))))) : el('p', { class: 'quiet' }, 'None.'),
       field.add ? [field.add].flat().map(add => adder(add, redraw)) : null);
   };
   // Choosing which thing a level shows stands beside the level's name. It is not a change to save, and is refused while
@@ -237,11 +258,13 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
   // What was shown is gone, and with it what was not saved of it: the list it stood in is shown.
   const leave = () => { draft = clone(saved); return open(at.page); };
   const fieldRow = field => {
-    const wide = ['long', 'list', 'table', 'adder'].includes(field.kind);
-    const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? el('span', { class: 'value' }, field.value)
+    const wide = ['long', 'list', 'table', 'adder', 'form'].includes(field.kind);
+    const control = field.kind === 'list' ? list(field) : field.kind === 'table' ? table(field) : field.kind === 'info' ? field.copy ? handed(field.value, field.label) : el('span', { class: 'value' }, field.value)
       : field.kind === 'action' ? act(field.button ?? field.label, field, field.leaves ? leave : redraw)
       // What is added from a field is opened, to be filled in.
-      : field.kind === 'adder' ? el('div', { class: 'things' }, adder(field.add, made => open(at.page, made))) : input(field, draft, value => changed(field.key, value));
+      : field.kind === 'adder' ? el('div', { class: 'things' }, adder(field.add, made => open(at.page, made)))
+      // A few fields filled in and sent at once, after which the page is read again.
+      : field.kind === 'form' ? el('div', { class: 'things' }, adder(field.add, redraw, true)) : input(field, draft, value => changed(field.key, value));
     return el('div', { class: 'setting' + (wide ? ' wide' : ''), role: field.alert ? 'alert' : null, dataset: { key: field.key } },
       el('span', { class: 'label' }, field.label), field.help ? el('span', { class: 'help' }, field.help) : null,
       el('span', { class: 'control' }, control, field.source ? el('span', { class: 'source' }, field.source) : null));

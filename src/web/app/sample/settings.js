@@ -3,7 +3,8 @@
 // A company offers its settings as pages. The window draws any page from its description, so a company read from Serve
 // describes its own in the same shape:
 //   page     { id, scope: 'Personal' | 'Company' | 'Server', title, about, values(), save(values), sections, items }
-//            and for one the server may not have, offered(), and for one that changes by itself, again(): ms to the next load;
+//            and for one the server may not have, offered(), and for one that changes by itself, again(): ms to the next load,
+//            with mark() where it can say what it shows, so that it is drawn again only when that has changed;
 //            news { every, look(), says() } for one with something to tell: says() is a line or null, read again by look() every so many ms
 //   section  { title, about, danger, fields }
 //   field    { key, label, help, kind, source, ... } where kind is one of
@@ -11,13 +12,16 @@
 //                placeholder shows in an empty text or number what counts then
 //              list (columns, max, add, none)   rows the person orders, adds and removes, under `key`; none is said where a
 //                column has nothing to choose from
-//              table (columns, rows(), actions, add)   things that exist, each with what can be done to it
-//              info (value)                   something to know that is not changed here
+//              table (columns, rows(), actions, add)   things that exist, each with what can be done to it; actions may be
+//                a function of the row, and add a list; a cell that is a list has its further lines beneath, smaller
+//              info (value, copy)             something to know that is not changed here; with copy, a text to hand to someone
+//              form (add)                     a few fields filled in and sent at once: add is { label, fields, run(made) }
 //              action (run, button, danger, primary, confirm, keep, file, busy)  something done at once; see `act` in shell/settings.js
 //   items    { noun, list(), page(id), add }: a page that is a list of things, each with a page of its own;
 //            add is { label, fields, run(made) } and gives the id of what it made, which is then opened
 // One thing set at several levels is one page that stacks them (see `stack` in shell/settings.js).
 // A change to a value is kept until the person saves; an action or a table's action happens at once.
+import { pairsPage } from '../live/pairs.js';
 import { runningPage } from '../live/running.js';
 import { updatesPage } from '../live/updates.js';
 import { stack } from '../shell/settings.js';
@@ -31,6 +35,24 @@ const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|
 // A server that takes its time: an update is put in place, tried after a restart, and kept.
 const server = { service: true, version: '0.1.0', trying: false, staged: null, previous: null, rejected: null, doing: null, error: null, checked_at: null, latest: null, automatic: 'tell', restart: null };
 const later = (ms, change) => setTimeout(() => Object.assign(server, change()), ms);
+// Other companies as a server that pairs them tells of them: one on another server in use, one next door that chats and is not paired.
+const paired = { server: '5de8d453-e25d-4862-97b4-84ab461c1441', company: 'b33e71a1-892b-43dd-b6fe-42da4f2f36db', operations: ['chat'],
+  pairs: [{ pair: 'p-1', name: 'linux', state: 'active', peer: { server: 'ddba403a-1c24-4324-8303-58633f8a97f7', company: '9f7c7747-4a46-4517-abd7-0bf4b88e3f6a', id: 'headcount', title: 'Headcount' }, local: false, dials: true, trouble: null, code: null }],
+  chats: [{ name: 'linux', server: 'ddba403a-1c24-4324-8303-58633f8a97f7', company: '9f7c7747-4a46-4517-abd7-0bf4b88e3f6a', paired: true, chats: 6, waiting: 0, since: null, certain: true },
+    { name: 'openwatt', server: '5de8d453-e25d-4862-97b4-84ab461c1441', company: '0c1d2e3f-aaaa-4bbb-8ccc-123456789abc', paired: false, chats: 3, waiting: 2, since: '2026-12-28T10:00:00.000Z', certain: true },
+    { name: 'studio', server: null, company: null, paired: false, chats: 1, waiting: 1, since: '2026-12-02T10:00:00.000Z', certain: false }] };
+const refusePair = text => { throw new Error(text); };
+const pairing = { pairs: {
+  list: async () => clone(paired),
+  async invite({ company, server: at, name }) {
+    paired.pairs.push({ pair: 'p-' + (paired.pairs.length + 1), name: name || 'theirs', state: 'invited', peer: { server: at ?? paired.server, company, id: '', title: '' }, local: !at || at === paired.server, dials: false, trouble: null, code: null });
+    return { pair: paired.pairs.at(-1).pair, invitation: 'hc_pair_sample-of-an-invitation-that-is-handed-to-the-other-manager', until: new Date(Date.now() + 15 * 60_000).toISOString() };
+  },
+  read: async () => ({ invitation: { pair: 'p-9', from: { server: 'ddba403a-1c24-4324-8303-58633f8a97f7', company: '77777777-4a46-4517-abd7-0bf4b88e3f6a', id: 'design', title: 'Design studio' }, address: 'https://design.example', until: new Date(Date.now() + 10 * 60_000).toISOString(), local: false } }),
+  async accept({ name }) { paired.pairs.push({ pair: 'p-9', name: name || 'design', state: 'unconfirmed', peer: { server: 'ddba403a-1c24-4324-8303-58633f8a97f7', company: '77777777-4a46-4517-abd7-0bf4b88e3f6a', id: 'design', title: 'Design studio' }, local: false, dials: true, trouble: null, code: 'ABCD-EFGH-JKLM' }); return {}; },
+  confirm: async () => refusePair('That is not the code the other company\'s manager is shown.'),
+  async end(pair) { paired.pairs.splice(paired.pairs.findIndex(one => one.pair === pair), 1); return {}; },
+  async drop({ name }) { const one = paired.chats.find(chat => chat.name === name); Object.assign(one, { waiting: 0, since: null }); return { dropped: 1 }; } } };
 const runs = [
   { key: 'max_agents', about: 'the most agent turns run at once', kind: 'number', least: 1, most: 1000, default: '100', saved: '12', takes: 'now' },
   { key: 'paused', about: 'true starts with all agents paused until someone resumes them', kind: 'toggle', default: 'false', takes: 'restart' },
@@ -250,6 +272,7 @@ export const settings = [
       pick: { label: 'Role', options: () => Object.keys(roles).map(id => ({ value: id, label: roles[id].values().title })), get: () => chosen.criteriaOfRole, set: id => { chosen.criteriaOfRole = id; } },
       page: () => ({ ...roleCriteria[chosen.criteriaOfRole], sections: [{ fields: [
         { key: 'criteria', label: 'Criteria', kind: 'list', max: 30, add: 'Add a criterion', columns: [{ key: 'id', label: 'Short name', width: '150px' }, { key: 'text', label: 'What the reviewer checks', long: true }] }] }] }) }]) },
+  pairsPage(pairing, { ownId: 'headcount' }),
   runningPage(askServer),
   { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can see is set under Company access.', sections: [{ fields: [
     { key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['admin', ''], ['state', 'State']], rows: () => users,
