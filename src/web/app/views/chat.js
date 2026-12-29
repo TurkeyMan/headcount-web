@@ -150,11 +150,18 @@ export function chatView({ what, sample, life, inside = null }) {
       messages.append(node);
       drawn.set(key, { text: message.text, node });
     });
-    // What was last sent to another company is said to be on its way, or not to have arrived, until it has.
+    // What was last sent to another company is said to be on its way, or not to have arrived, until it has: held while
+    // the two companies are not paired, and refused for good where the other company would not take it. Where pairing
+    // sends nothing, as in a chat from before pairs whose company cannot be told any more, no sending is promised.
     messages.querySelector(':scope > .delivery')?.remove();
-    const delivery = talk.value?.delivery;
-    if (delivery === 'queued' || delivery === 'failed') messages.append(el('p', { class: 'delivery ' + delivery, role: 'status' },
-      delivery === 'queued' ? 'Your last message is on its way to their company.' : 'Your last message has not reached their company yet. Serve keeps trying; there is no need to send it again.'));
+    const delivery = talk.value?.delivery, held = talk.value?.waiting > 1 ? talk.value.waiting : 1, waits = held === 1 ? 'Your last message waits' : `Your last ${held} messages wait`;
+    const says = { queued: 'Your last message is on its way to their company.', failed: 'Your last message has not reached their company yet. Serve keeps trying; there is no need to send it again.',
+      held: over() ? `${waits} here, and pairing the companies will not send ${held === 1 ? 'it' : 'them'}.${whyOver() ? ' ' + whyOver() : ''}`
+        : `${waits} here: the two companies are not paired at present. ${held === 1 ? 'It is sent by itself' : 'They are sent by themselves'} once a manager of each has agreed.`,
+      refused: 'Not delivered. Their company did not accept this chat' + (talk.value?.refused ? ': ' + talk.value.refused : '.') }[delivery];
+    told = Boolean(says) && (delivery === 'refused' || (delivery === 'held' && over()));
+    if (says) messages.append(el('p', { class: 'delivery ' + delivery, role: 'status' }, says));
+    drawShut();
     // The post a link pointed at is marked and brought into sight, once the chat has been read.
     if (wanted !== null && talk.value) {
       const post = wanted, made = drawn.get(String(post));
@@ -252,6 +259,19 @@ export function chatView({ what, sample, life, inside = null }) {
     stop.hidden = !now; stop.disabled = waiting; stop.textContent = waiting ? 'Stopping…' : 'Stop';
   };
   const composer = el('div', { class: 'composer' }, tray, field, el('div', { class: 'foot' }, note, el('span', { class: 'does' }, stop, send)));
+  // A chat with another company takes nothing while the two are not paired, and no more once it is over: the other
+  // company refused it, or it is from before pairs and its company cannot be told for certain any more, so that no
+  // pairing opens it again. Why is said here unless it stands under the messages. What was typed stays where it is.
+  let shut = false, told = false;
+  const over = () => talk.value?.sending === 'closed' || (talk.value?.certain === false && talk.value?.sending !== 'open');
+  const whyOver = () => talk.value?.refused || (talk.value?.certain === false ? 'It can no longer be told for certain which company this chat was with.' : '');
+  function drawShut() {
+    const why = face !== 'Chat' ? null : over() ? 'This chat takes no more messages.' + (whyOver() && !told ? ' ' + whyOver() : '')
+      : talk.value?.sending === 'apart' ? 'Nothing more can be sent until a manager of each company has agreed to pair them.' : null;
+    if (!why && !shut) return;
+    field.disabled = send.disabled = shut = Boolean(why);
+    note.textContent = why ?? (reasons.Chat || 'Enter sends, Shift+Enter breaks the line');
+  }
 
   // The header: who, their state, and what they run on, with model and effort changed in place where the company offers it.
   const facts = el('div', { class: 'facts' }), mark = el('span', { class: 'head-mark' });
