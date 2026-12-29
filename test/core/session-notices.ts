@@ -62,3 +62,6 @@ console.log('PASS a post from another company is heard from its whole name');
 // A notice sent as urgent is read as what it is, and marked.
 assert.deepEqual(toldOf(`[Harness notices: 2 new]\n1. (URGENT) @morgan in C-5:77 "Forms": Stop.\n2. (URGENT) T-7 "Form" reopened${STANDING}`)!.items.map(item => [item.kind, item.urgent, item.text]), [['heard', true, 'Stop.'], ['notice', true, 'T-7 "Form" reopened']]);
 console.log('PASS a notice sent as urgent is marked');
+// The mark as it is worded since: the same is read of it.
+assert.deepEqual(toldOf(`[Harness notices: 2 new]\n1. (sent at once) @morgan in C-5:77 "Forms": Stop.\n2. (sent at once) T-7 "Form" reopened${STANDING}`)!.items.map(item => [item.kind, item.urgent, item.text]), [['heard', true, 'Stop.'], ['notice', true, 'T-7 "Form" reopened']]);
+console.log('PASS a notice marked as sent at once is read as one sent as urgent');
