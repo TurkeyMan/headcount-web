@@ -48,7 +48,8 @@
 .button.danger { border-color: color-mix(in srgb, var(--failed) 55%, var(--line)); color: var(--failed); }
 .act { display: inline-flex; align-items: center; gap: 6px; }
 .act .refused, .add-form .refused { color: var(--failed); }
-.act .confirm { color: var(--ink-2); font-size: var(--text-small); }
+.act .confirm { min-width: 0; color: var(--ink-2); font-size: var(--text-small); text-align: left; overflow-wrap: anywhere; }
+.act .button { flex: none; }
 .item-list { display: grid; gap: 1px; margin-bottom: 14px; }
 .item-list .row { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); }
 .item-list .row .text { flex: 1; min-width: 0; display: grid; }
@@ -78,7 +79,7 @@
 .save-bar.insist { animation: insist 0.4s; background: var(--failed-soft); }
 @keyframes insist { 25% { translate: -4px 0; } 75% { translate: 4px 0; } }
 @media (prefers-reduced-motion: reduce) { .save-bar.insist { animation: none; } }
-.setting { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 24px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 4px 24px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .setting:first-child { padding-top: 0; }
 .setting .label { font-weight: 600; }
 .setting .help { grid-column: 1; color: var(--ink-2); font-size: var(--text-small); }
