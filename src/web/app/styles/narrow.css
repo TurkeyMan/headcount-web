@@ -22,8 +22,8 @@
   .settings.at-pages:not(.finding) > .pane, .settings:not(.at-pages) > nav { display: none; }
   .settings.at-pages.finding { grid-template-rows: auto minmax(0, 1fr); }
   .settings.finding > nav > :not(h2, .field), .settings.at-pages.finding .pane-head { display: none; }
-  .setting:has(> .control > :is(.field, .value)) { grid-template-columns: minmax(0, 1fr); }
-  .setting:has(> .control > :is(.field, .value)) > .control { grid-column: 1; grid-row: auto; justify-items: stretch; text-align: left; }
+  .setting:has(> .control > :is(.field, .value), > .control > .act > .confirm) { grid-template-columns: minmax(0, 1fr); }
+  .setting:has(> .control > :is(.field, .value), > .control > .act > .confirm) > .control { grid-column: 1; grid-row: auto; justify-items: stretch; text-align: left; }
   .setting .control > :is(.value, .source) { overflow-wrap: anywhere; }
   .setting .control > .field { width: 100%; }
   /* A row of a table is a block: what the thing is, and under it what can be done to it. */
