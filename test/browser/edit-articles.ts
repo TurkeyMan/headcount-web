@@ -56,6 +56,13 @@ await signedIn((h) => { h.definePosition({ slug: 'worker', title: 'Worker', repo
 
   await menu('Earlier versions…');
   await form.getByText('@ada · just now · Whom to ask').waitFor();
+  // There are more than the list has room for: the oldest is reached by scrolling within it, and none is drawn outside it.
+  const versions = form.locator('.versions'), oldest = form.getByRole('button', { name: /Version 1/ });
+  const within = () => oldest.evaluate(node => { const row = node.getBoundingClientRect(), list = node.parentElement!.getBoundingClientRect(); return row.top >= list.top - 1 && row.bottom <= list.bottom + 1; });
+  assert.equal(await within(), false, 'the oldest version starts out of sight');
+  await oldest.scrollIntoViewIfNeeded();
+  assert.ok(await versions.evaluate(node => node.scrollTop > 0) && await within(), 'the list scrolls to it');
+  await versions.evaluate(node => { node.scrollTop = 0; });
   await shot('article-versions');
   await form.getByRole('button', { name: /Version 1/ }).click();
   await article.getByText('Version 1 of 5').waitFor();
