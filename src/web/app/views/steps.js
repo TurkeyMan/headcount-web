@@ -18,8 +18,18 @@ const VERB = { get: 'Read', read: 'Read', list: 'List', view: 'Look at', update:
   summary: 'Summarise', recent: 'Read recent', query: 'Query', rebase: 'Rebase', resolve: 'Resolve', close: 'Close', give: 'Give', clone: 'Clone' };
 const SAID = { whoami: 'Read own seat', who_knows: 'Ask who knows', org_chart: 'Read the org chart', search: 'Search', inbox: 'Read inbox', escalate: 'Escalate', subscribe: 'Follow',
   unsubscribe: 'Stop following', subscriptions: 'List what is followed', status_update: 'Set status', rest_note: 'Rest', ask_decision: 'Ask for a decision', ask_assistance: 'Ask for help',
-  broadcast_notice: 'Announce', broadcast_wake: 'Wake', ticket_sign_off: 'Sign off ticket', forge_op_status: 'Check GitHub operation', pr_thread_resolve: 'Resolve pull request thread',
-  project_status: 'Read project status', knowledge_query: 'Query knowledge', forge_issues: 'List GitHub issues' };
+  broadcast_notice: 'Announce', broadcast_wake: 'Set waking by announcements', ticket_sign_off: 'Sign off ticket', forge_op_status: 'Check GitHub operation', pr_thread_resolve: 'Resolve pull request thread',
+  project_status: 'Read project status', knowledge_query: 'Query knowledge', forge_issues: 'List GitHub issues',
+  // Those whose name, taken word by word, says it badly.
+  decision_list: 'List requests', attachment_view: 'Look at image', forge_ci_runs: 'Read CI runs', forge_ci_artifacts: 'List CI artifacts', forge_releases: 'List releases',
+  forge_artifact_download: 'Download from GitHub', forge_artifact_status: 'Check GitHub read', forge_account_stage: 'Enroll GitHub account', forge_connection_set: 'Connect GitHub account',
+  forge_connection_clear: 'Disconnect GitHub account', forge_project_repository_set: 'Link repository to project', forge_ci_policy_set: 'Set required CI checks',
+  review_rebase: 'Carry review over a rebase', land_assert_rebase: 'Vouch for a clean rebase', record_query: 'Search records', stoppages: 'List stoppages', handover_give: 'Hand over',
+  session_handover: 'Ask for a handover', staff_handover: 'Hand over an agent\'s work', session_effort: 'Set effort', session_interrupt: 'Interrupt session', session_input: 'Type into session',
+  host_pause: 'Pause or resume all agents', host_restart: 'Restart the host', staff_list: 'List the team', worker_spawn: 'Spawn worker', startup_guidance_set: 'Set guidance',
+  startup_homes_backfill: 'Write guidance into homes', issue_file: 'File issue', code_ref_add: 'Add code reference', code_ref_update: 'Update code reference', code_ref_remove: 'Remove code reference',
+  record_command: 'Record command output', command_result_view: 'Read command result', finalisation_metadata_get: 'Read finalisation records', finalisation_artifact_record: 'Declare finalisation artifact',
+  finalisation_plan_record: 'Propose finalisation plan', finalisation_observation_record: 'Record finalisation observation', vault_search: 'Search the vault' };
 // Which family an action belongs to, for its mark.
 const FAMILY = [[/^(?:ticket|item|review|land|milestone)/, 'tickets'], [/^(?:decision|ask_decision)/, 'decision'], [/^(?:conv|broadcast|ask|inbox|escalate)/, 'chats'],
   [/^(?:pr|forge|worktree)/, 'pull'], [/^(?:kb|context|vault|search|who_knows|knowledge|record|tags)/, 'knowledge'], [/^(?:staff|session|sessions|whoami|org_chart|position|seat|handover|expertise)/, 'team']];
@@ -60,7 +70,8 @@ function ownName(group, action) {
 function headcount(action, args) {
   const said = SAID[action];
   const [noun, ...rest] = action.split('_'), verb = VERB[rest.at(-1)] ?? VERB[rest[0]];
-  const label = said ?? (NOUN[noun] && verb ? `${verb} ${[NOUN[noun], ...rest.slice(0, -1).filter(word => !VERB[word])].join(' ')}` : action.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()));
+  // What is listed is several: tickets, not a ticket.
+  const label = said ?? (NOUN[noun] && verb ? `${verb} ${[NOUN[noun], ...rest.slice(0, -1).filter(word => !VERB[word])].join(' ')}`.replace(/^(List .*[^s])$/, '$1s') : action.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()));
   const key = args ? ABOUT.find(name => args[name] !== undefined && args[name] !== '') : null;
   const subject = !key ? '' : key === 'pr' && pullOf(args.pr) ? '#' + pullOf(args.pr) : key === 'article' || key === 'slug' ? (String(args[key]).startsWith('kb:') ? '' : 'kb:') + args[key]
     : (key === 'handle' || key === 'to') && /^[a-z0-9][a-z0-9_-]*$/.test(String(args[key])) ? '@' + args[key] : about(args[key]);
