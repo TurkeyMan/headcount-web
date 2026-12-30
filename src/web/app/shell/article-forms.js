@@ -46,7 +46,7 @@ export const showArchive = (company, { slug, title }) => showForm({ title: 'Arch
 
 /** The versions of an article, newest first. look(version) is called with the one chosen. */
 export function showVersions(company, { slug }, look) {
-  const list = el('div', { class: 'import-list versions' }, skeleton(70, 85, 60));
+  const list = el('div', { class: 'import-list scroll versions' }, skeleton(70, 85, 60));
   const close = showOverlay(el('div', { class: 'import' }, el('header', {}, el('h2', {}, 'Versions')), list,
     el('footer', {}, el('button', { class: 'button', type: 'button', autofocus: '', onclick: () => close() }, 'Close'))), { label: 'Versions' });
   company.articleWork.versions(slug).then(versions => fill(list, versions.map((one, at) => el('button', { class: 'import-row', type: 'button', onclick: () => { close(); look(at ? one.version : null); } },
