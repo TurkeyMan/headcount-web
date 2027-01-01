@@ -36,9 +36,11 @@ import { badgeOf, waitingOn } from './waiting.js';
  * `show`, when given, is what to open at the start: { address, post } for a thing, or one post of a chat, and { mode } for a list.
  * `front(address)`, when given, is told what is in use, at the start and whenever that changes: an address, or null for nothing.
  * `linkOf` is what createWorkspace takes.
+ * `server`, when given, is what the server is called: the person uses several, so the company is named with it.
  * Gives { stop(), open({ address, post }) }: stop ends the app's hold on the page.
  */
-export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null, show = null, front = null, linkOf = null }) {
+export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null, show = null, front = null, linkOf = null, server = null }) {
+  const called = () => company.company.name + (server ? ' · ' + server : '');
   // What is open, and which list shows, is each window's own through a reload. A new window starts with the last there was.
   const mine = key => memory.ofWindow?.read(key) ?? memory.read(key), keepMine = (key, value) => memory.ofWindow?.write(key, value);
   const state = createStore({ theme: 'system', ...memory.read('choices'), mode: MODES.find(one => one.id === show?.mode)?.id ?? mine('choices')?.mode ?? 'attention' });
@@ -121,7 +123,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   function drawRail() {
     const { mode } = state.get(), news = newsOf();
     fill(rail,
-      el('div', { class: 'company-mark', title: company.company.name }, company.company.name[0]),
+      el('div', { class: 'company-mark', title: called() }, company.company.name[0]),
       MODES.map(one => el('button', { class: 'rail-button', 'aria-label': one.title, title: one.title, 'aria-pressed': String(one.id === mode),
         onclick: () => { state.set(now => ({ ...now, mode: one.id })); showList(true); } }, icon(one.icon),
         one.id === 'attention' && company.attention.length ? el('span', { class: 'count' }, String(company.attention.length)) : null)),
@@ -165,7 +167,7 @@ export function startShell(root, { company, memory, account = null, settings = [
   const named = () => { const view = L.focusedView(layout.get()); document.title = view ? company.describe(L.addressOf(view)).title : company.company.name; };
   const stopNaming = [];
   if (!windows?.secondary) {
-    const name = () => { document.title = company.company.name + ' – Headcount'; };
+    const name = () => { document.title = called() + ' – Headcount'; };
     name();
     stopNaming.push(company.revision.subscribe(name), () => { document.title = 'Headcount'; });
   } else {

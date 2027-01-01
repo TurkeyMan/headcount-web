@@ -28,6 +28,8 @@ const remembered = { get: key => { try { return browser.storage.getItem(key); } 
   set: (key, value) => { try { if (value) browser.storage.setItem(key, value); else browser.storage.removeItem(key); } catch {} } };
 /** The name under which the company a person opened last on a server is kept, with what else is kept for them there. */
 const LAST = 'workspace:company';
+/** The host of a server, as a person reads it in an address. */
+const hostOf = origin => { try { return new URL(origin || location.origin).host; } catch { return origin; } };
 /** The servers the person has chosen here. An address may name one of these, and leads to no other unasked. */
 function chosenServers() {
   let chosen = [];
@@ -41,7 +43,17 @@ function chosenServers() {
 // app show no address, and the app keeps which company each is for.
 let ofWindow = server?.window.company ?? null;
 /** The address of a company, and of the thing at `path` in it if one is given. */
-const addressOf = (session, company, path = null) => '#/' + encodeURIComponent(company.id) + (path ? '/' + path : '') + (chosenServers().has(session.origin) ? '?serve=' + encodeURIComponent(session.origin) : '');
+const addressOf = (session, company, path = null) => '#/' + encodeURIComponent(company.id) + (path ? '/' + path : '') + serveIn(session.origin);
+/** A server as an address names it. The page's own, where a Serve hosts the page, is named by the address of the page. */
+const spelled = origin => origin || location.origin;
+/**
+ * What an address has to name the server at `origin`: nothing where an address without it leads there. That is so for the
+ * page's own server until the person chooses another, which an address that names none is for from then on.
+ */
+const serveIn = origin => {
+  const named = chosenServers().has(origin) ? origin : remembered.get(SERVE_KEY) ? spelled(origin) : null;
+  return named ? '?serve=' + encodeURIComponent(named) : '';
+};
 /**
  * What the address names, or the app's window is for: the id of a company and the origin of a server, each or null, and
  * the `thing` named in the company: { address, post }, { unknown: true } for one that is nothing here, or null.
@@ -70,6 +82,16 @@ if (!desktop && new URLSearchParams(location.search).has('was')) {
 const readdress = hash => { if (!desktop && location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search); };
 /** The server an address is for that names none: the one found at the start, or chosen since. Null until it is known. */
 let unnamed = null;
+/** The page's own server, as ownServer() found it; undefined until then. */
+let mine;
+/** The person went to a server they had chosen, or to the page's own: an address that names none is for it from now on. */
+const wentTo = (origin, own) => { unnamed = origin; remembered.set(SERVE_KEY, origin === own ? null : origin); };
+/**
+ * Where the person was when they asked for another server: { hash, origin }. Until they are signed in somewhere again, the
+ * form that asks for a server offers the way back, also after a server could not be reached, or was and asks for a sign-in.
+ */
+let wasAt = null;
+const goBack = () => { const { hash, origin } = wasAt; wasAt = null; wentTo(origin, mine); readdress(hash); goByAddress(); };
 /**
  * Where the page is, or is going: a server, null for none, and once they are known the companies there and the id of the one
  * open or opening. `stuck`: it could not get there.
@@ -116,7 +138,7 @@ function typedOrigin(typed) {
 /** Whether a typed address says it all, having a scheme or a port, and not just a name. */
 const inFull = typed => /:\/\/|:\d+\/?$/.test(typed);
 
-/** Asks which Serve to use. */
+/** Asks which Serve to use. One who asked for another server is offered the way back to where they were. */
 function askForServe(message, address = (desktop ? server.last : remembered.get(SERVE_KEY)) ?? '') {
   const input = el('input', { type: 'text', inputmode: 'url', name: 'serve', required: true, autofocus: true, placeholder: 'serve.example', value: address, autocomplete: 'url', autocapitalize: 'none', spellcheck: 'false' });
   const error = el('p', { class: 'error', role: 'alert' }, message ?? '');
@@ -129,10 +151,16 @@ function askForServe(message, address = (desktop ? server.last : remembered.get(
       let origin;
       try { origin = typedOrigin(input.value.trim()); } catch { error.textContent = 'Enter an address, such as serve.example.'; return; }
       button.disabled = true; error.textContent = '';
-      if (!desktop) return connect(origin, { chosen: true });
+      if (!desktop) {
+        // The server that hosts this page is reached as the page's own, also when its address is typed.
+        if (origin !== location.origin || await ownServer() !== '') return connect(origin, { chosen: true });
+        wentTo('', '');
+        return connect('');
+      }
       const refused = await desktop.useServer(origin, inFull(input.value.trim()));
       if (refused.error) { error.textContent = refused.error; button.disabled = false; }
-    } }, own ? el('h2', {}, 'On another server') : null, el('label', {}, 'Serve address', input), error, el('div', {}, button)));
+    } }, own ? el('h2', {}, 'On another server') : null, el('label', {}, 'Serve address', input), error, el('div', {}, button)),
+    wasAt ? el('p', {}, el('button', { class: 'link', onclick: goBack }, 'Back')) : null);
   if (own && !address) app.querySelector('.own button.primary')?.focus();
 }
 
@@ -335,6 +363,7 @@ function setUp(session, rememberAllowed) {
 async function enter(session, remember, late) {
   const [companies, account] = await Promise.all([serverCompanies(session.fetch).list(), within(START_MS, signal => loadServeAccount(path => session.fetch(path, { signal })))]);
   if (late()) return;
+  wasAt = null;
   const { company: named } = addressed();
   // What a torn-off window holds is of its company alone.
   if (secondary && named !== null && !companies.some(c => c.id === named)) return desktop.closeWindow();
@@ -423,7 +452,9 @@ const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick
 
 // The Back button, or a person, changed the address. It is followed also on the way somewhere, and after that failed.
 if (!desktop) addEventListener('hashchange', () => {
-  const { origin, companies, id, stuck, session, remember } = at, { company, serve, thing } = addressed(), to = serve ?? unnamed;
+  const { origin, companies, id, stuck, session, remember } = at, { company, serve, thing } = addressed();
+  // The page's own server may be named in full, where another was chosen since.
+  const to = serve === null ? unnamed : mine != null && serve === spelled(mine) && !chosenServers().has(serve) ? mine : serve;
   if (to === null || to !== origin || stuck) { stopWatching(); return goByAddress(); }
   if (!companies) return;   // before the companies are known, the address is read when they are
   // The same company: the address may name another thing in it.
@@ -451,9 +482,19 @@ async function open(session, remember, companies, company, late) {
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, companyKey, where: nameOf(session), mine: 'workspace:',
     inherits: before() === session.origin, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
     onSignedOut: () => { if (late()) return; stopWatching(); endedAt = session.origin; connect(session.origin); } }));
+  if (!desktop) await ownServer();
   if (late()) return;
   endedAt = null;
   if (company && !secondary) client.memory.set(LAST, company.id);
+  // The other servers of this person: the page's own and those they chose here. With any, each thing says which server it is of:
+  // by the name the server gives itself, else by its host. Another is called by its host, as only a sign-in tells its name.
+  const servers = desktop ? [] : [mine, ...chosenServers()].filter((one, place, all) => one != null && spelled(one) !== spelled(session.origin) && all.findIndex(other => other != null && spelled(other) === spelled(one)) === place);
+  const toServer = origin => '#/?serve=' + encodeURIComponent(spelled(origin));
+  const another = () => {
+    wasAt = { hash: location.hash, origin: session.origin };
+    stopWatching(); begin(goingTo(null)); readdress('');
+    askForServe(null, '');
+  };
   // The person's choices go with them from company to company of a server; what is open, typed and read belongs to the company they are in.
   const kept = key => 'workspace:' + key + (key !== 'choices' && company ? ':' + companyKey : '');
   // What had been read was kept by the company's name alone. It is this company's where the page had used no other server, and this one is known by its address as then.
@@ -494,13 +535,16 @@ async function open(session, remember, companies, company, late) {
     if (!desktop) history.pushState(null, '', addressOf(session, to));
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
-  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown,
+  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: servers.length ? client.server?.name || hostOf(nameOf(session)) : null,
     front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
-    { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
+    { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 
       ...(desktop ? { apart: { label: `Open ${one.name} in a new window`, run: () => desktop.companyWindow(one.id, true) } } : { href: addressOf(session, one), apart: { label: `Open ${one.name} in a new tab` } }) })),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
+    ...(desktop ? [] : ['divider',
+      ...servers.map(one => ({ label: 'Go to ' + hostOf(one), href: toServer(one), run: () => { wentTo(one, mine); location.hash = toServer(one); }, apart: { label: `Open ${hostOf(one)} in a new tab` } })),
+      { label: 'Another server…', run: another }]),
     'divider',
     { label: 'Sign out', run: () => signOut(session) },
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
@@ -527,9 +571,15 @@ function styles(workspace) {
  * Goes where the address says: at the start, and when it changes. Where it names no server, that is the one the person chose
  * last. Else, when Serve itself hosts this page, that Serve is used without asking. Where the page is hosted apart, server.json
  * beside it may name the server, as { "address": "https://serve.example" }. Otherwise the person is asked for the address once.
+ * An address may name the page's own server too, which leads there also after the person chose another.
  */
 async function goByAddress() {
   const late = begin(goingTo(null)), { serve } = addressed();
+  if (serve !== null && !chosenServers().has(serve)) {
+    const found = await ownServer();
+    if (late()) return;
+    if (found !== null && serve === spelled(found)) return connect(found);
+  }
   if (serve !== null) return arrive(serve);
   unnamed ??= remembered.get(SERVE_KEY);
   if (unnamed === null) {
@@ -558,7 +608,7 @@ const ownServer = () => own ??= (async () => {
   hostKnown = status.sure;
   if (typeof status.said?.bootstrapped === 'boolean') return '';
   try { return new URL((await readBeside('server.json')).said?.address).origin; } catch { return null; }
-})();
+})().then(found => mine = found);
 
 /**
  * The server whose things they are that this page kept before it told servers apart, which have no server on them: the
