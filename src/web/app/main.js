@@ -300,15 +300,14 @@ async function enter(session, remember, late) {
   const companies = await serverCompanies(session.fetch).list();
   if (late()) return;
   const { company: named } = addressed();
-  // Taken for an answer, an empty list would lose the tab its company.
-  if (named !== null && companies.length === 0) throw new Error('The server did not say which companies you may open.');
   // What a torn-off window holds is of its company alone.
   if (secondary && named !== null && !companies.some(c => c.id === named)) return desktop.closeWindow();
+  if (companies.length === 0) return none(session, remember, late);
   const last = named ?? remembered.get(COMPANY_KEY);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
   // Another company than the address names is never opened unsaid.
   const missing = named !== null && company?.id !== named ? `There is no company “${named}” here that you may open.` : null;
-  if (companies.length === 0 || company) {
+  if (company) {
     if (missing) toSay = [toSay, missing].filter(Boolean).join(' ');
     return open(session, remember, companies, company, late);
   }
@@ -316,6 +315,52 @@ async function enter(session, remember, late) {
   show(...heading('Choose a company', missing), el('div', { class: 'card' },
     companies.map(c => el('p', {}, el('button', { onclick: () => onward(session, remember, late => open(session, remember, companies, c, late)) }, c.name)))),
     signOutLine(session));
+}
+
+/**
+ * Signed in, and no company of this server is theirs: they were given none, or the person they were there no longer works in
+ * it. The address keeps the company it names, for when they are given it. One who may add a company can, and is its first person.
+ */
+async function none(session, remember, late) {
+  at = { ...goingTo(session.origin), companies: [], id: addressed().company, session, remember };
+  const inServer = serverCompanies(session.fetch), mayAdd = !secondary && await inServer.mayAdd();
+  if (late()) return;
+  show(...heading('No company yet', mayAdd ? `You are signed in to ${nameOf(session)}, but work in none of its companies. Add one of your own, or have another administrator give you one.`
+    : `You are signed in to ${nameOf(session)}, but have not been given a company there. Ask an administrator of the server for one.`),
+    el('div', { class: 'card choices' },
+      mayAdd ? el('button', { class: 'primary', autofocus: true, onclick: () => onward(session, remember, () => addFirst(session, remember, inServer)) }, 'Add a company') : null,
+      el('button', { class: mayAdd ? null : 'primary', autofocus: !mayAdd, onclick: () => connect(session.origin) }, 'Try again')),
+    signOutLine(session), secondary ? null : elsewhere());
+}
+
+/** Asks an administrator without a company for the one to add, and opens it. */
+async function addFirst(session, remember, inServer) {
+  const late = begin(), handle = await inServer.username();
+  if (late()) return;
+  const name = el('input', { type: 'text', name: 'company', required: true, autofocus: true, maxlength: 200, autocomplete: 'organization' });
+  const mine = el('input', { type: 'text', name: 'handle', required: true, maxlength: 64, value: handle, autocapitalize: 'none', spellcheck: 'false' });
+  const error = el('p', { class: 'error', role: 'alert' }), button = el('button', { class: 'primary', type: 'submit' }, 'Add and open');
+  const back = () => onward(session, remember, late => enter(session, remember, late));
+  show(...heading('New company', 'It has its own people, agents, tickets and knowledge, apart from the companies already here. You are the first person in it.'),
+    el('form', { class: 'card', onsubmit: async event => {
+      event.preventDefault();
+      button.disabled = true; error.textContent = '';
+      let added;
+      try { added = await inServer.add({ name: name.value.trim(), handle: mine.value.trim().replace(/^@/, '') }); }
+      catch (failure) {
+        if (late()) return;
+        // Whether it was made is not known: asking again could make a second, so they look first.
+        if (failure.code === 'OUTCOME_UNKNOWN') return void error.replaceChildren(failure.message + ' It may have been added. ', el('button', { type: 'button', class: 'link', onclick: back }, 'See whether it was'));
+        button.disabled = false;
+        return void (error.textContent = failure.message || 'Could not add the company.');
+      }
+      if (late()) return;
+      const { companies, made } = added;
+      await onward(session, remember, late => open(session, remember, companies, companies.find(one => one.id === made), late));
+    } },
+      el('label', {}, 'Name', name), el('label', {}, 'Your handle', mine, el('small', { class: 'quiet' }, 'What its agents call you.')),
+      error, el('div', {}, button)),
+    el('p', {}, el('button', { class: 'link', onclick: back }, 'Back')));
 }
 
 const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick: () => signOut(session) }, 'Sign out'));
