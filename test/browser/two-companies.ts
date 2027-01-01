@@ -132,7 +132,7 @@ try {
 
   // Two tabs of one browser, each in its own company. Where the server is somewhere else, a new tab is signed in when the person chose to be remembered.
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } }), at = (tab: Page) => new URL(tab.url()).hash;
-  const origin = new URL(web!.url).origin, named = (company: string) => `#/${company}?serve=${encodeURIComponent(origin)}`;
+  const origin = new URL(web!.url).origin, named = (company: string, thing = '') => `#/${company}${thing}?serve=${encodeURIComponent(origin)}`;
   context.setDefaultTimeout(8000);
   context.on('page', tab => tab.on('pageerror', error => problems.push(String(error))));
   const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}"]`).waitFor();
@@ -205,7 +205,7 @@ try {
   await second.evaluate(() => { history.forward(); setTimeout(() => history.back(), 30); });
   await second.waitForTimeout(1500);
   await within(second, 'Alpha');
-  assert.equal(at(second), named('alpha'));
+  assert.equal(at(second), named('alpha', '/chat/@alex'), 'the company, and what is in use in it');
   pass('Back returns to the company before, and Forward to the one after');
 
   // Back also leads out of a company that is slow to open, or cannot be.
@@ -223,7 +223,7 @@ try {
     refuse();
     await second.waitForTimeout(300);
     await within(second, 'Alpha');
-    assert.equal(at(second), named('alpha'));
+    assert.equal(at(second), named('alpha', '/chat/@alex'));
     assert.equal(await second.evaluate(() => (globalThis as any).same), true, 'the page did not have to start again');
   }
   pass('Back leads out of a company that is slow to open or cannot be opened');
@@ -258,7 +258,7 @@ try {
   await stranger.getByText('This address leads to a server you have not used here.').waitFor();
   assert.equal(await stranger.getByLabel('Serve address').inputValue(), 'https://serve.example');
   // Back leads to the first server from there, and also while one that was chosen is being connected to, does not answer, or asks for a sign-in.
-  const back = async () => { await stranger.goBack(); await within(stranger, 'Alpha'); assert.equal(at(stranger), named('alpha')); };
+  const back = async () => { await stranger.goBack(); await within(stranger, 'Alpha'); assert.equal(at(stranger), named('alpha', '/chat/@alex')); };
   const other = `#/beta?serve=${encodeURIComponent('https://other.example')}`, forward = (hash: string) => stranger.evaluate(hash => { location.hash = hash; }, hash);
   await stranger.goto(files.origin + '/app/' + named('alpha'));
   await within(stranger, 'Alpha');
@@ -276,7 +276,7 @@ try {
   answer();
   await stranger.waitForTimeout(400);
   await within(stranger, 'Alpha');
-  assert.equal(at(stranger), named('alpha'));
+  assert.equal(at(stranger), named('alpha', '/chat/@alex'));
   await stranger.unroute('https://other.example/**');
   await forward('#/beta?serve=' + encodeURIComponent('http://127.0.0.1:9'));
   await stranger.getByText('Could not reach a Headcount Serve at http://127.0.0.1:9.').waitFor();
@@ -326,7 +326,7 @@ try {
   const plain = await context.newPage();
   await plain.goto(files.origin + '/app/');
   await within(plain, 'Alpha');
-  assert.equal(at(plain), named('alpha'));
+  assert.equal(at(plain), named('alpha', '/chat/@alex'), 'with what was in use there');
   pass('a new sign-in opens the company of the tab');
   await context.close();
   if (problems.length) throw new Error('The page threw: ' + problems.join('\n'));

@@ -24,10 +24,10 @@ await signedIn((h, me) => {
   await rows.filter({ hasText: 'The test runner is down until noon.' }).getByText('Announcement').waitFor();
   await view.getByText(`${waiting} not read`).waitFor();
   await shot('notices');
-  // It has no name to copy, as a ticket or a chat has.
+  // It has no name to copy, as a ticket or a chat has: only its address.
   await entry.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Open beside' }).waitFor();
-  assert.equal(await page.getByRole('menuitem', { name: /^Copy/ }).count(), 0);
+  assert.deepEqual(await page.getByRole('menuitem', { name: /^Copy/ }).allInnerTexts(), ['Copy link']);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
   assert.equal(unread(), waiting);
