@@ -7,11 +7,10 @@ import { showCode, showItem, showItemMenu, showStatuses, showTicket } from '../s
 import { isFree, showWorker } from '../shell/team-forms.js';
 import { el, fill } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { ref, skeleton } from '../ui/parts.js';
+import { pullTone, pullWord, ref, skeleton } from '../ui/parts.js';
 import { inline, prose } from '../ui/prose.js';
 
 const STATUS_TONE = { 'in progress': 'working', done: 'working', blocked: 'failed', review: 'waiting' };
-const PULL_TONE = { merged: 'working', 'in review': 'waiting', open: 'waiting', failed: 'failed' };
 const VERDICT = { approved: { word: 'Approved', tone: 'working' }, changes: { word: 'Changes requested', tone: 'failed' }, pending: { word: 'With the reviewer', tone: 'waiting' } };
 const KINDS = [['scope', 'Scope'], ['risk', 'Risks'], ['consideration', 'Considerations'], ['check', 'Checks']];
 const SHOWN_LOG = 3;   // the lines of the log shown before "show all"
@@ -97,7 +96,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
   const codeRow = code => el('div', { class: 'tied code' }, icon('file'), el('span', { class: 'truncate', title: [code.repo_url, code.local_path, code.branch].filter(Boolean).join('\n') },
     code.title || [code.repo_url?.replace(/^https:\/\/(github\.com\/)?/, '') ?? code.local_path, code.branch?.replace(/^refs\/heads\//, '')].filter(Boolean).join(' · ')));
   const changeCode = code => detail.may?.code && work ? el('button', { class: 'icon-button', title: 'Change this', 'aria-label': 'Change where the code is: ' + (code.pr_label ?? code.title ?? code.branch ?? ''), onclick: () => showCode(sample, ticket.id, code) }, icon('more')) : null;
-  const pullRow = id => { const p = pullOf(id); return el('div', { class: 'tied' }, ref('pr/' + id, '#' + id), el('span', { class: 'truncate' }, p?.title ?? ''), p ? el('span', { class: 'pill ' + (PULL_TONE[p.state] ?? '') }, p.state) : null); };
+  const pullRow = id => { const p = pullOf(id); return el('div', { class: 'tied' }, ref('pr/' + id, p?.label ?? id), el('span', { class: 'truncate' }, p?.title ?? ''), p ? el('span', { class: 'pill ' + pullTone(p.state) }, pullWord(p.state)) : null); };
 
   // Sections fold. Each says in its heading what it holds, so a closed one still reads.
   const sections = {};
@@ -123,7 +122,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
     }),
     detail.subs.length ? tile('tied', 'Sub-tickets', `${subsDone}/${detail.subs.length}`, '', progress(subsDone, detail.subs.length)) : null,
     last ? tile('review', 'Review', `Round ${last.round}`, VERDICT[last.verdict].tone, el('span', { class: 'tile-note' }, VERDICT[last.verdict].word)) : null,
-    pulls.length ? tile('pulls', plural(pulls.length, 'Pull request').replace(/^\d+ /, ''), pulls.map(p => '#' + p.id).join(' '), PULL_TONE[pulls[0].state], el('span', { class: 'tile-note' }, pulls.map(p => p.state).join(', '))) : null,
+    pulls.length ? tile('pulls', plural(pulls.length, 'Pull request').replace(/^\d+ /, ''), pulls.map(p => p.label).join(' '), pullTone(pulls[0].state), el('span', { class: 'tile-note' }, pulls.map(p => pullWord(p.state).toLowerCase()).join(', '))) : null,
     holding.length ? tile('tied', 'Held by', holding.join(' '), 'failed', el('span', { class: 'tile-note' }, 'not done yet')) : null,
   ];
 
@@ -165,7 +164,7 @@ function ticketParts({ ticket, detail }, sample, folded) {
           detail.log.length > SHOWN_LOG ? fold('log-earlier', `${detail.log.length - SHOWN_LOG} earlier`, detail.log.slice(SHOWN_LOG).map(logLine)) : null) : null),
       el('aside', { class: 'ticket-side' },
         detail.code ? detail.code.length || detail.may.code && work ? section('pulls', 'Code', detail.code.length ? String(detail.code.length) : 'none yet', detail.code.length > 0,
-          detail.code.map(code => el('div', { class: 'code-line' }, code.pr_url ? pullRow(code.pr_url.split('/').pop()) : codeRow(code), changeCode(code))), detail.may.code && work ? add('Add a branch or pull request', () => showCode(sample, ticket.id)) : null) : null
+          detail.code.map(code => el('div', { class: 'code-line' }, code.pull ? pullRow(code.pull) : codeRow(code), changeCode(code))), detail.may.code && work ? add('Add a branch or pull request', () => showCode(sample, ticket.id)) : null) : null
           : pulls.length ? section('pulls', 'Pull requests', String(pulls.length), true, detail.prs.map(pullRow)) : null,
         tied ? section('tied', 'Tied to', String(tied), true,
           detail.parent ? [el('div', { class: 'group-title' }, 'Under'), ticketRow(detail.parent)] : null,

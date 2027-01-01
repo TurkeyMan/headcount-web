@@ -40,7 +40,7 @@ function contextFace(person, sample, context, kept, changed) {
     part('Attached', null, facts([
       ['Reports to', person.reportsTo ? ref('chat/@' + person.reportsTo, '@' + person.reportsTo) : null],
       ['Tickets', person.tickets.length ? person.tickets.map(id => ref('ticket/' + id, id)) : 'None'],
-      ['Pull requests', person.prs.length ? person.prs.map(id => ref('pr/' + id, '#' + id)) : 'None'],
+      ['Pull requests', person.prs.length ? person.prs.map(id => ref('pr/' + id, sample.pullOf(id)?.label ?? id)) : 'None'],
       ['Sub-agents', reports.length ? reports.map(p => ref('chat/@' + p.handle, '@' + p.handle)) : 'None'],
       ['Runs on', runsOn || null],
       ['Cost', sample.watch.cost ? ref('cost/@' + person.handle, 'What their work has cost') : null]])),
@@ -333,7 +333,7 @@ export function chatView({ what, sample, life, inside = null }) {
           const at = event.currentTarget.getBoundingClientRect();
           showModelPicker(at.left, at.bottom + 4, { person, company: sample });
         } }, modelFace ?? 'Choose a model', icon('down')), until ? el('span', { class: 'queued-swap' }, el('span', {}, until)) : null],
-      inHand(person),
+      inHand(person, sample.pullOf),
       person.moved ? el('span', { class: 'moved-note', role: 'status', title: person.moved.detail ?? '' }, icon('handover'), movedText(person.moved)) : null);
   };
 

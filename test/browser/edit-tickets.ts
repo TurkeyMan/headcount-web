@@ -131,7 +131,8 @@ await signedIn((h, me) => {
   await field('Pull request').fill('https://github.com/example/site/pull/7');
   await press('Save');
   await gone();
-  await ticket.getByText('#7', { exact: true }).first().waitFor();
+  await ticket.locator('.ref[data-address="pr/example/site#7"]').waitFor();
+  assert.equal(await ticket.locator('.ref[data-address="pr/example/site#7"]').innerText(), 'site#7', 'called by its repository, as the server calls it where the project has none of its own');
   assert.deepEqual(h.codeRefs(1).map(code => [code.repo_url, code.branch, code.pr_url]), [['https://github.com/example/site', 'refs/heads/errors', 'https://github.com/example/site/pull/7']]);
   await shot('ticket-changed');
   await ticket.getByRole('button', { name: /^Change where the code is/ }).click();

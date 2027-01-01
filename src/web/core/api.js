@@ -170,6 +170,22 @@ export function createApi({ read, ask, query, change, run }) {
       define: (project, options) => run('project_define', project, options),
     },
 
+    /**
+     * Pull requests, each named by its address. The words in every answer come from GitHub. `get` and `checks` ask
+     * GitHub, which the server does not wait for: it answers { status: 'pending', operation }, and `read` tells how
+     * that read went.
+     */
+    pulls: {
+      /** What GitHub says of one now, under `pull_request`: title, author, body, state, branches, whether it conflicts. A server from before it could read one refuses with "No such tool". */
+      get: (url, signal) => query('pr_get', { pr: url }, signal),
+      /** The runs of checks on its head, as `runs`, each with workflow, status, conclusion and url. */
+      checks: (url, signal) => query('forge_ci_runs', { url }, signal),
+      /** How a read of GitHub went, by its number: `status` pending, ready with what was asked for beside it, or failed with `error`. Only who began it is told. */
+      read: (operation, signal) => query('forge_artifact_status', { operation }, signal),
+      /** The reviews and comments the server has kept of one tied to a ticket: reviews, conversation, inline, threads, observed_at. */
+      comments: (url, signal) => query('pr_comments', { pr: url }, signal),
+    },
+
     knowledge: {
       /** One batch of a search: { query?, tags, types, continuation? }. Repeat with the continuation it gives until `complete`. */
       search: (request, signal) => query('knowledge_query', request, signal),
