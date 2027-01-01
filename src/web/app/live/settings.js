@@ -71,9 +71,8 @@ export function liveSettings(client, company, serve = null) {
     memories[from].length ? memories[from].map(one => memoryRow(company, { from, scope, key: one.key, summary: one.summary }, kept, changed)) : el('p', { class: 'quiet' }, 'None.'), el('span', { class: 'act' }, memoryAdder(company, [{ from, scope }], changed),
       title && claudeRead ? el('button', { class: 'button', type: 'button', onclick: event => showMemoryImport(company, { from, title }, { from: event.currentTarget, then: changed }) }, 'Import from Claude Code…') : null)) }] }];
   const WATCH_KIND = { ticket: 'a ticket', conversation: 'a chat', kb_article: 'an article', project: 'a project', tag: 'a tag', staff: 'a person', event_type: 'a kind of event', forge_repo: 'a repository' };
-  let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null, admin = { users: [], grants: [], companies: [] };
+  let watches = [], browsers = { sessions: [], current: null }, tokens = { tokens: [], companies: [] }, madeToken = null;
   const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-  const userName = id => admin.users.find(user => user.id === id)?.username ?? 'user ' + id, companyName = id => admin.companies.find(one => one.id === id)?.name ?? id;
   const personal = !serve ? [] : [
     { id: 'browsers', scope: 'Personal', title: 'Signed-in browsers', about: 'Everywhere you are signed in. Signing one out ends it there at once.',
       async load() { browsers = await ask('/api/auth/sessions'); },
@@ -111,34 +110,8 @@ export function liveSettings(client, company, serve = null) {
                 ...(made.days ? { expires_at: new Date(Date.now() + Number(made.days) * 86400000).toISOString() } : {}) });
               madeToken = { label: made.label, token };
             } } }] }] }];
-  // Who may sign in and what they may open: for an administrator of the server only, which Serve checks on every request.
-  // Asked with a POST, as a browser says only then which page asks, and Serve wants to know for all that is the server's own.
-  const readAdmin = async () => { admin = await ask('/api/serve/admin', {}); };
   const running = serve && client.watch.state().value?.server_admin !== false ? runningPage(ask) : null;
-  const server = !running ? [] : [
-    running,
-    { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can open is set under Company access.',
-      load: readAdmin,
-      sections: () => [{ fields: [{ key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['email', 'Email'], ['admin', ''], ['state', '']],
-        rows: () => admin.users.map(user => ({ id: user.id, name: user.username, shown: user.display_name, email: user.email ?? '', admin: user.is_server_admin ? 'administrator' : '', state: user.disabled_at ? 'disabled' : 'active', off: Boolean(user.disabled_at) })),
-        actions: [
-          { label: 'Disable or enable', confirm: 'Change whether this user can sign in? Disabling signs them out everywhere.', run: row => ask('/api/serve/admin/users/disabled', { user_id: row.id, disabled: !row.off }) },
-          { label: 'Revoke tokens', danger: true, confirm: 'Revoke every access token of this user?', run: row => ask('/api/serve/admin/tokens/revoke', { user_id: row.id }) }],
-        add: { label: 'New user', fields: [{ key: 'username', label: 'Signs in as', kind: 'text' }, { key: 'display_name', label: 'Name', kind: 'text' }, { key: 'email', label: 'Email (optional)', kind: 'text' },
-          { key: 'password', label: 'Password, 12 or more', kind: 'secret' }],
-          run: made => ask('/api/serve/admin/users', { username: made.username, display_name: made.display_name, password: made.password, ...(made.email ? { email: made.email } : {}) }) } }] }] },
-    { id: 'grants', scope: 'Server', title: 'Company access', about: 'Which companies a user may open, and which person of the company they are in it.',
-      load: () => Promise.all([readAdmin(), company.readRetired()]),   // one who has retired can still have access
-      sections: () => [{ fields: [{ key: 'grants', label: 'Access', kind: 'table', columns: [['user', 'User'], ['company', 'Company'], ['as', 'As']],
-        rows: () => admin.grants.map(grant => ({ user_id: grant.user_id, company_id: grant.company_id, user: userName(grant.user_id), company: companyName(grant.company_id),
-          as: grant.company_id === serve.company ? '@' + (company.handleOf(grant.staff_id) ?? 'person ' + grant.staff_id) : 'person ' + grant.staff_id })),
-        actions: [{ label: 'Remove', danger: true, confirm: 'Remove this access? The user can no longer open the company.', run: row => ask('/api/serve/admin/grants/revoke', { user_id: row.user_id, company_id: row.company_id }) }],
-        add: { label: 'Give access', fields: [
-          { key: 'user', label: 'User', kind: 'choice', options: admin.users.filter(user => !user.disabled_at).map(user => ({ value: String(user.id), label: user.username })) },
-          { key: 'company', label: 'Company', kind: 'choice', options: admin.companies.map(one => ({ value: one.id, label: one.name })) },
-          { key: 'handle', label: 'As which person of it (their handle)', kind: 'text' }],
-          run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] },
-    updatesPage(ask)];
+  const server = !running ? [] : [running, ...accessPages(ask, { company: serve.company, handleOf: id => company.handleOf(id), readRetired: () => company.readRetired() }), updatesPage(ask)];
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null, forge = { accounts: [] };
   const MAY = { read_only: 'look only', read_write: 'may push' };
   const forgeOf = id => forge.accounts.find(one => String(one.id) === id) ?? { id, state: 'gone', repositories: [] };
@@ -482,4 +455,38 @@ export function liveSettings(client, company, serve = null) {
       sections: () => [...new Set(options.rows.map(row => row.group))].map(group => ({ title: group, fields: options.rows.filter(row => row.group === group).map(row => (
         { key: row.key, label: row.key, help: row.description, kind: 'info', value: String(row.observed ?? row.default ?? ''), source: [row.source, row.applies].filter(Boolean).join(' · ') })) })) },
   ];
+}
+
+/**
+ * Who may sign in to the server and what they may open: two pages for an administrator of it, which Serve checks on every
+ * request. `ask` asks Serve itself. They need no company: where the reader is in one, `company` is its id, handleOf(id)
+ * names a person of it and readRetired() reads those who have left it, so that its people are shown by their handles.
+ */
+export function accessPages(ask, { company = null, handleOf = () => null, readRetired = async () => {} } = {}) {
+  let admin = { users: [], grants: [], companies: [] };
+  const userName = id => admin.users.find(user => user.id === id)?.username ?? 'user ' + id, companyName = id => admin.companies.find(one => one.id === id)?.name ?? id;
+  // Asked with a POST, as a browser says only then which page asks, and Serve wants to know for all that is the server's own.
+  const readAdmin = async () => { admin = await ask('/api/serve/admin', {}); };
+  return [
+    { id: 'users', scope: 'Server', title: 'Users', about: 'Who can sign in to this Serve. What they can open is set under Company access.',
+      load: readAdmin,
+      sections: () => [{ fields: [{ key: 'users', label: 'Users', kind: 'table', columns: [['name', 'Signs in as'], ['shown', 'Name'], ['email', 'Email'], ['admin', ''], ['state', '']],
+        rows: () => admin.users.map(user => ({ id: user.id, name: user.username, shown: user.display_name, email: user.email ?? '', admin: user.is_server_admin ? 'administrator' : '', state: user.disabled_at ? 'disabled' : 'active', off: Boolean(user.disabled_at) })),
+        actions: [
+          { label: 'Disable or enable', confirm: 'Change whether this user can sign in? Disabling signs them out everywhere.', run: row => ask('/api/serve/admin/users/disabled', { user_id: row.id, disabled: !row.off }) },
+          { label: 'Revoke tokens', danger: true, confirm: 'Revoke every access token of this user?', run: row => ask('/api/serve/admin/tokens/revoke', { user_id: row.id }) }],
+        add: { label: 'New user', fields: [{ key: 'username', label: 'Signs in as', kind: 'text' }, { key: 'display_name', label: 'Name', kind: 'text' }, { key: 'email', label: 'Email (optional)', kind: 'text' },
+          { key: 'password', label: 'Password, 12 or more', kind: 'secret' }],
+          run: made => ask('/api/serve/admin/users', { username: made.username, display_name: made.display_name, password: made.password, ...(made.email ? { email: made.email } : {}) }) } }] }] },
+    { id: 'grants', scope: 'Server', title: 'Company access', about: 'Which companies a user may open, and which person of the company they are in it.',
+      load: () => Promise.all([readAdmin(), readRetired()]),   // one who has retired can still have access
+      sections: () => [{ fields: [{ key: 'grants', label: 'Access', kind: 'table', columns: [['user', 'User'], ['company', 'Company'], ['as', 'As']],
+        rows: () => admin.grants.map(grant => ({ user_id: grant.user_id, company_id: grant.company_id, user: userName(grant.user_id), company: companyName(grant.company_id),
+          as: company !== null && grant.company_id === company ? '@' + (handleOf(grant.staff_id) ?? 'person ' + grant.staff_id) : 'person ' + grant.staff_id })),
+        actions: [{ label: 'Remove', danger: true, confirm: 'Remove this access? The user can no longer open the company.', run: row => ask('/api/serve/admin/grants/revoke', { user_id: row.user_id, company_id: row.company_id }) }],
+        add: { label: 'Give access', fields: [
+          { key: 'user', label: 'User', kind: 'choice', options: admin.users.filter(user => !user.disabled_at).map(user => ({ value: String(user.id), label: user.username })) },
+          { key: 'company', label: 'Company', kind: 'choice', options: admin.companies.map(one => ({ value: one.id, label: one.name })) },
+          { key: 'handle', label: 'As which person of it (their handle)', kind: 'text' }],
+          run: made => ask('/api/serve/admin/grants', { user_id: Number(made.user), company_id: made.company, staff_handle: made.handle.replace(/^@/, '') }) } }] }] }];
 }

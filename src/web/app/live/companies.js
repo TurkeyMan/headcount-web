@@ -20,12 +20,15 @@ export function serverCompanies(fetch) {
     if (said.failed || !Array.isArray(said.companies)) throw new Error('The server did not say which companies you may open.');
     return said.companies;
   });
+  /** Whether this person is an administrator of this server: { adds }, whether they may add a company to it, or null for one who is not. An older server does not say that it takes one, and cannot. */
+  const administers = () => within(READ_MS, signal => ask('/api/serve/admin', {}, signal)).then(said => ({ adds: said.adds_companies === true }), () => null);
   return {
     list,
     /** What this person signs in with, or '' where the server does not say. */
     username: () => within(READ_MS, signal => fetch('/api/auth/me', { signal })).then(answer => answer.ok ? answer.json() : {}).then(me => typeof me.username === 'string' ? me.username : '', () => ''),
-    /** Whether this person may add a company to this server. An older one does not say, and cannot. */
-    mayAdd: () => within(READ_MS, signal => ask('/api/serve/admin', {}, signal)).then(said => said.adds_companies === true, () => false),
+    administers,
+    /** Whether this person may add a company to this server. */
+    mayAdd: () => administers().then(admin => Boolean(admin?.adds)),
     /**
      * Adds one, with this person as `handle` in it, and gives { companies, made }: all they may open now, and the id of the
      * new one. Without an answer that can be used it is not known whether it was made, and asking again would make a second.
