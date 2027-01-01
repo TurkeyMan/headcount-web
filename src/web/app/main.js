@@ -186,10 +186,22 @@ async function connect(origin, { chosen = false } = {}) {
   if (status.silent && !(session.hasCredentials() ?? status.signed_in)) return signIn(session, remember, { silent: true });
   if (!status.bootstrapped) {
     if (status.setup) return setUp(session, remember);
-    return show(...heading('This Serve has no users yet', `Open ${nameOf(session)} in a browser once to create its first user, then come back.`),
-      elsewhere());
+    return show(...heading('This server has no users yet', firstUser(session, status.setup)), elsewhere());
   }
   await onward(session, remember, late => enter(session, remember, late), status.silent);
+}
+
+/**
+ * What to do about a server that has no users and offers no setup to this page. Its `setup` is false where the first
+ * user cannot be made from here: a new server makes it only for a page opened on its own computer, and one asked there
+ * that still refuses has a company already, and no sign-in to it. A server from before any could be set up says nothing.
+ */
+function firstUser(session, setup) {
+  if (setup !== false) return 'It is too old to make its first one here. Update the server.';
+  let at = null;
+  try { at = new URL(nameOf(session)); } catch { /* the app's own server, which is on this computer */ }
+  if (!at || ['localhost', '127.0.0.1', '[::1]'].includes(at.hostname)) return 'It has a company already, so its first user is made from a terminal on its computer. Stop the server, then run: headcount auth-bootstrap';
+  return `Its first user is made on the computer it runs on. Open ${at.port ? `http://127.0.0.1:${at.port}/app/` : 'its page'} there${at.port ? '' : ', at http://127.0.0.1 and the port it runs on'}.`;
 }
 
 /**
