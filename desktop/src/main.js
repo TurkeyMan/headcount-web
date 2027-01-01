@@ -6,7 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { BESIDE, CHOOSER, hostOf, isHere, OWN, pageAt, pageHost, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
-import { giveManners } from './manners.js';
+import { giveManners, keptZooms } from './manners.js';
 import { createNotices } from './notices.js';
 import { createOwnServer, folderIn, isOwn, ownProgram } from './own-server.js';
 import { createRelay } from './relay.js';
@@ -28,8 +28,9 @@ function start() {
   app.on('window-all-closed', () => app.quit());
   // A page may start itself again and go nowhere else: the app alone moves a window between pages. Nothing opens a page
   // inside another. A web link opens in the browser.
+  const zooms = keptZooms(() => join(app.getPath('userData'), 'zoom.json'));
   app.on('web-contents-created', (event, contents) => {
-    giveManners(contents, { Menu, clipboard });
+    giveManners(contents, { Menu, clipboard, zooms });
     contents.on('will-attach-webview', attaching => attaching.preventDefault());
     contents.on('will-navigate', leaving => { if (!pageHost(leaving.url) || pageHost(leaving.url) !== pageHost(contents.getURL())) leaving.preventDefault(); });
     contents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
