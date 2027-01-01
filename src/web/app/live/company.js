@@ -121,12 +121,13 @@ function shaped(source, shape) {
 }
 
 /**
- * client: a company client from the core (see core/client.js). name: what the company is called. files: the files of the
+ * client: a company client from the core (see core/client.js). name: what the company is called. memory: { read(key),
+ * write(key, value) }, what this device keeps for the person in this company. files: the files of the
  * server's computer, where that is this one, else null: folders(person, session) gives those a session works in, and
  * reveal(person, session, path) shows a file inside one in its folder and says whether it is there.
  * Gives the company, and `stop()` to end its reading.
  */
-export function createLiveCompany({ client, name, files = null }) {
+export function createLiveCompany({ client, name, memory, files = null }) {
   const revision = createStore(0);
   const state = client.watch.state(), ticketPage = client.watch.tickets({}), chatPage = client.watch.conversations({ mode: 'mine', status: 'open' });
   // The articles changed most recently; finding any other is a search.
@@ -286,9 +287,8 @@ export function createLiveCompany({ client, name, files = null }) {
   // browser. What is there the first time starts as read, and so does an older chat that comes into the list later. A chat
   // made since has a higher number than any known before and starts as unread; that of a decision does not, as the
   // decision itself waits on the person. One that is open is being read.
-  const seenKey = 'headcount:readUpTo:' + name, openChats = new Map();
-  let chatRows = [], readUpTo = {};
-  try { readUpTo = JSON.parse(localStorage.getItem(seenKey)) ?? {}; } catch { /* nothing kept, or storage is closed: every chat starts as read */ }
+  const openChats = new Map();
+  let chatRows = [], readUpTo = memory.read('read') ?? {};   // nothing kept, or storage is closed: every chat starts as read
   const directOf = handle => chatRows.find(c => c.members.length === 2 && c.members.map(bare).includes(handle) && c.members.map(bare).includes(bare(me)))?.id;
   const STARTED = 'C-0', numberOf = id => Number(id.slice(2));   // no chat has this number: it says that counting has begun
   function countUnread() {
@@ -298,7 +298,7 @@ export function createLiveCompany({ client, name, files = null }) {
       readUpTo[c.id] ??= numberOf(c.id) > newest && c.kind !== 'decision' ? 0 : c.messages;
       if (beingRead.has(c.id) || readUpTo[c.id] > c.messages) readUpTo[c.id] = c.messages;
     }
-    if (JSON.stringify(readUpTo) !== before) try { localStorage.setItem(seenKey, JSON.stringify(readUpTo)); } catch { /* counts last while the page does */ }
+    if (JSON.stringify(readUpTo) !== before) memory.write('read', readUpTo);   // where that fails, counts last while the page does
     chats = chatRows.map(c => ({ id: c.id, title: c.title, peer: !!c.cross_company, members: c.members.map(bare), last: c.summary ?? `${c.messages} messages`, unread: c.messages - readUpTo[c.id] }));
     for (const person of people) person.unread = chats.find(c => c.id === directOf(person.handle))?.unread ?? 0;
   }

@@ -1,0 +1,385 @@
+// One page, hosted apart, used with two servers that each have a user 1 and a company "fixture": what the device keeps for
+// one is never shown for the other. A server that comes to give an ID, and one that has taken its place, start with nothing.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type BrowserContext } from 'playwright';
+import { CompanyContext } from '#headcount/company.ts';
+import { registerCompany } from '#headcount/company-registration.ts';
+import { DB } from '#headcount/db.ts';
+import { Harness } from '#headcount/harness.ts';
+import { openWebCompanies } from '#headcount/web-companies.ts';
+import { startWeb } from '#headcount/web.ts';
+import { seedFixtureLogin } from '../fixtures/auth-client.ts';
+import { startFileServer } from '../fixtures/file-server.ts';
+import { webDir } from '../../tools/server-checkout.ts';
+
+const pass = (name: string) => console.log('PASS ' + name);
+const files = await startFileServer(webDir), app = files.origin + '/app/';
+/**
+ * A host that gives the page's files and, under /api, what the server at `behind.url` answers: to a page loaded from it,
+ * it is the Serve that hosts the page.
+ */
+async function hostBefore(behind: { url?: string }) {
+  const host = createServer((asked, answer) => {
+    const api = asked.url!.startsWith('/api/'), to = new URL(api ? behind.url! : files.origin);
+    const passed = request({ host: to.hostname, port: to.port, path: asked.url, method: asked.method,
+      headers: { ...asked.headers, host: to.host, ...(api && asked.headers.origin ? { origin: to.origin } : {}) } }, got => { answer.writeHead(got.statusCode ?? 502, got.headers); got.pipe(answer); });
+    passed.on('error', () => answer.destroy());
+    asked.pipe(passed);
+  });
+  await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
+  return { origin: `http://127.0.0.1:${(host.address() as AddressInfo).port}`, close: () => { host.close(); host.closeAllConnections(); } };
+}
+const behind: { url?: string } = {}, hosted = await hostBefore(behind);
+const allowedBefore = process.env.HARNESS_ALLOWED_ORIGINS;
+process.env.HARNESS_ALLOWED_ORIGINS = files.origin + ',' + hosted.origin;
+
+/**
+ * A server with one company, "fixture", its first user, an agent whose name tells which server this is, and a chat
+ * "Plans" of so many posts, the first chat of its company.
+ */
+async function serverOf(which: string, posts: number) {
+  const root = mkdtempSync(join(tmpdir(), 'headcount-two-servers-')), authDb = join(root, 'auth.db');
+  const h = new Harness(new DB(new CompanyContext(join(root, 'company'), 'fixture')));
+  h.definePosition({ slug: 'manager', title: 'Manager', can_manage: true });
+  h.definePosition({ slug: 'builder', title: 'Builder', reports_to: 'manager' });
+  const operator = h.hire({ handle: 'operator', name: 'Olive Operator', kind: 'human', position: 'manager' });
+  const ada = h.hire({ handle: 'ada', name: 'Ada of ' + which, kind: 'agent', position: 'builder' });
+  h.hire({ handle: 'bo', name: 'Bo of ' + which, kind: 'agent', position: 'builder' });
+  registerCompany(h.db, { name: 'Fixture Company', owner: operator.handle });
+  const talk = h.openConversation({ by: ada.id, title: 'Plans', members: ['operator', 'bo'], message: 'Post 1 of ' + which });
+  for (let post = 2; post <= posts; post++) h.post(talk, ada.id, `Post ${post} of ${which}`);
+  let web: ReturnType<typeof startWeb> | undefined;
+  await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies: openWebCompanies(h, operator.handle, undefined), authDb, port: 0, publicOrigin: '', onListening }); });
+  const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
+  return { which, url: web!.url, login, ada: 'Ada of ' + which, talk, more: () => { h.post(talk, ada.id, 'One more of ' + which); },
+    async close() { await web!.close(); h.db.raw.close(); rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } };
+}
+type Server = Awaited<ReturnType<typeof serverOf>>;
+const a = await serverOf('A', 2), b = await serverOf('B', 5);
+behind.url = a.url;
+assert.equal(a.talk, b.talk, 'the chat has the same number on both');
+// Both are the same to look at: user 1, company "fixture", and the same chat. What a server says of itself is given here, as
+// the server these tests run is from before servers had IDs: none for A at first, and B1 for B.
+const says = new Map<string, { id: string; name: string } | null>([[a.url, null], [b.url, { id: 'B1', name: 'Linux' }]]);
+const browser = await chromium.launch({ executablePath: process.env.WEB_BOOT_CHROMIUM });
+const problems: string[] = [];
+try {
+  /** A browser of its own. `many`: each server has a second company for the person, so that neither opens unasked. */
+  const contextOf = async ({ many = false } = {}) => {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    for (const server of [a, b, { url: hosted.origin }]) {
+      await context.route(server.url + '/api/auth/me', async route => {
+        const response = await route.fetch(), said = says.get(server.url);
+        return response.ok() && said ? route.fulfill({ response, json: { ...await response.json(), server: said } }) : route.fulfill({ response });
+      });
+      if (many) await context.route(server.url + '/api/company-registry', async route => {
+        const response = await route.fetch();
+        if (!response.ok()) return route.fulfill({ response });
+        const said = await response.json();
+        return route.fulfill({ response, json: { ...said, companies: [...said.companies, { id: 'other', name: 'Other Company' }] } });
+      });
+    }
+    return context;
+  };
+  /** The address of the page for a server, with the company named or not. */
+  const at = (server: Server, company = 'fixture') => app + '#/' + company + '?serve=' + encodeURIComponent(server.url);
+  /** A tab of the page, with what a person does in it. */
+  const tabOf = async (context: BrowserContext) => {
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push(String(error)));
+    const message = page.locator('.stack.focused').getByLabel('Message', { exact: true }), ready = () => page.locator('.company-mark[title="Fixture Company"]').waitFor({ timeout: 15_000 });
+    const button = (name: string) => page.getByRole('button', { name, exact: true }), settled = () => page.waitForTimeout(700);
+    const tabs = () => page.locator('.tab').evaluateAll(tabs => tabs.map(tab => (tab as HTMLElement).title));
+    const settings = page.locator('.settings'), plans = page.locator('.navigator .row', { hasText: 'Plans' }).first();
+    return { page, message, ready, tabs, settled,
+      signIn: async (server: Server) => {
+        await page.getByLabel('Name').fill(server.login.login);
+        await page.getByLabel('Password').fill(server.login.password);
+        if (await page.getByLabel('Remember me on this device').count()) await page.getByLabel('Remember me on this device').check();
+        await button('Sign in').click();
+      },
+      /** Is asked which company, and takes the one there is. */
+      choose: async () => { await page.getByRole('heading', { name: 'Choose a company' }).waitFor(); await button('Fixture Company').click(); await ready(); },
+      /** Loads the page anew at an address. */
+      go: async (address: string) => { await page.goto('about:blank'); await page.goto(address); },
+      /** Loads the page anew at the address of the company on a server the person is signed in to. */
+      load: async (server: Server) => { await page.goto('about:blank'); await page.goto(at(server)); await ready(); },
+      /** Waits until just these tabs are open. */
+      shows: async (titles: string[]) => { for (const end = Date.now() + 8000; String(await tabs()) !== String(titles); await page.waitForTimeout(50)) if (Date.now() > end) throw new Error(`"${await tabs()}" is open, not "${titles}"`); },
+      chat: async (server: Server) => { await button('Team').click(); await page.locator('.navigator .row', { hasText: server.ada }).first().click(); await message.waitFor(); },
+      holds: async (words: string) => { for (const end = Date.now() + 8000; await message.inputValue() !== words; await page.waitForTimeout(50)) if (Date.now() > end) throw new Error(`"${await message.inputValue()}" is not "${words}"`); },
+      /** Which list shows. */
+      mode: () => page.locator('.rail-button[aria-pressed="true"]').getAttribute('aria-label'),
+      theme: () => page.evaluate(() => document.documentElement.dataset.theme),
+      setTheme: async (theme: string) => {
+        await button('Settings').first().click();
+        await settings.locator('nav .row', { hasText: 'Appearance' }).click();
+        await page.getByLabel('Theme').selectOption(theme);
+        await settings.getByRole('button', { name: 'Close settings' }).first().click();
+      },
+      /** Waits until the chat "Plans" shows so many posts as not read: "2", or null for none, which is given the time to show otherwise. */
+      unread: async (count: string | null) => {
+        await button('Chats').click();
+        await plans.waitFor();
+        const shown = async () => await plans.locator('.count').count() ? plans.locator('.count').innerText() : null;
+        if (count === null) await settled();
+        for (const end = Date.now() + 15_000; await shown() !== count; await page.waitForTimeout(100)) if (count === null || Date.now() > end) throw new Error(`"Plans" shows ${await shown()} as not read, not ${count}`);
+      },
+      /** What the device keeps for the workspace, as [key, value] in the order of the keys. */
+      kept: (): Promise<string[][]> => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes('harness:workspace:')).sort(([one], [other]) => one < other ? -1 : 1)),
+    };
+  };
+  const LEGACY = 'serve-user:1:harness:workspace:', ofA = `at:${a.url}:${LEGACY}`, ofB = 'server:B1:' + LEGACY;
+
+  // 1. Signed in to both from one page, each keeps its own: what is open, what was typed and not sent, what the person
+  // chose, and how far each chat was read.
+  const context = await contextOf(), one = await tabOf(context);
+  await one.page.goto(app);
+  await one.page.getByLabel('Serve address').fill(a.url);
+  await one.page.getByRole('button', { name: 'Connect' }).click();
+  await one.signIn(a);
+  await one.ready();
+  await one.unread(null);
+  a.more();
+  await one.unread('1');
+  await one.setTheme('phosphor');
+  await one.chat(a);
+  await one.message.fill('For A');
+  await one.go(at(b));
+  await one.page.getByText('This address leads to a server you have not used here.').waitFor();
+  await one.page.getByRole('button', { name: 'Connect' }).click();
+  await one.signIn(b);
+  await one.ready();
+  await one.settled();
+  assert.deepEqual(await one.tabs(), [], 'nothing of the other server is open here');
+  assert.deepEqual([await one.theme(), await one.mode()], ['slate', 'Attention'], 'nor is anything chosen as there');
+  await one.unread(null);   // the same chat has more posts here than were read there
+  await one.chat(b);
+  await one.settled();
+  assert.equal(await one.message.inputValue(), '', 'and nothing typed for the other is in the box of the same person here');
+  await one.message.fill('For B');
+  b.more(); b.more();
+  await one.unread('2');
+  await one.setTheme('paper');
+  await one.load(a);
+  await one.shows([a.ada]);
+  assert.deepEqual([await one.theme(), await one.mode()], ['phosphor', 'Team']);
+  await one.chat(a);
+  await one.holds('For A');
+  await one.unread('1');
+  await one.load(b);
+  await one.shows([b.ada]);
+  assert.deepEqual([await one.theme(), await one.mode()], ['paper', 'Chats']);
+  await one.unread('2');
+  await one.chat(b);
+  await one.holds('For B');
+  const kept = await one.kept();
+  for (const [place, typed, theme] of [[ofA, 'For A', 'phosphor'], [ofB, 'For B', 'paper']]) for (const [name, holds] of [['unsent:fixture', typed], ['layout:fixture', 'chat/@ada'], ['choices', theme], ['read:fixture', `"C-${a.talk}"`], ['company', 'fixture']])
+    assert.ok(kept.some(([key, value]) => key === place + name && value.includes(holds)), `${place}${name} holds ${holds}: ` + kept.map(([key]) => key).join(', '));
+  assert.deepEqual(kept.filter(([key]) => !key.startsWith(ofA) && !key.startsWith(ofB)).map(([key]) => key), [], 'the one that gives no ID by its address, the other by its ID, and nothing without a server');
+  pass('two servers with the same user and company each keep their own');
+
+  // 2. Two tabs, one on each, at the same time.
+  const two = await tabOf(context);
+  await two.load(a);
+  await two.chat(a);
+  await two.message.fill('Second tab, for A');
+  await one.page.reload();
+  await one.ready();
+  await one.chat(b);
+  await one.holds('For B');
+  await two.page.reload();
+  await two.ready();
+  await two.chat(a);
+  await two.holds('Second tab, for A');
+  await two.message.fill('');   // left there, it would go to whoever opens the chat next
+  await two.settled();
+  await two.page.close();
+  pass('tabs on different servers do not touch each other');
+
+  // 3. A's server is updated and gives an ID for the first time. From here that looks the same as another server that has
+  // taken its address, so it starts with nothing, and what was kept for the address stays whole, shown to nobody.
+  // The second is also what another person finds who has the same number and company on a server put at the address of
+  // the first: nothing says that something was left there, and nothing brings it over.
+  const stillKept = async () => JSON.stringify((await one.kept()).filter(([key]) => key.startsWith(ofA)));
+  const ofAddress = await stillKept();
+  assert.match(ofAddress, /For A/);
+  for (const [id, typed, theme] of [['A1', 'For the updated', 'midnight'], ['A2', 'For the one in its place', 'ice']]) {
+    says.set(a.url, { id, name: '' });
+    await one.load(a);
+    await one.settled();
+    assert.deepEqual(await one.tabs(), [], id + ': nothing is open');
+    assert.deepEqual([await one.theme(), await one.mode()], ['slate', 'Attention'], id + ': nothing is chosen');
+    await one.unread(null);   // one post of the chat was not read at the address
+    await one.chat(a);
+    await one.settled();
+    assert.equal(await one.message.inputValue(), '', id + ': nothing typed before is in the box');
+    await one.message.fill(typed);
+    await one.setTheme(theme);
+    await one.settled();
+    assert.equal(await stillKept(), ofAddress, id + ': what was kept for the address is as it was');
+    const own = `server:${id}:${LEGACY}`, now = await one.kept();
+    for (const [name, holds] of [['unsent:fixture', typed], ['choices', theme], ['read:fixture', `"C-${a.talk}"`], ['company', 'fixture']])
+      assert.ok(now.some(([key, value]) => key === own + name && value.includes(holds)), `${id}: ${name} is kept for this server`);
+  }
+  // Each of them finds its own again, and a program from before IDs, started again there, what the address had.
+  says.set(a.url, { id: 'A1', name: '' });
+  await one.load(a);
+  assert.equal(await one.theme(), 'midnight');
+  await one.chat(a);
+  await one.holds('For the updated');
+  says.set(a.url, null);
+  await one.load(a);
+  await one.shows([a.ada]);
+  assert.equal(await one.theme(), 'phosphor');
+  await one.chat(a);
+  await one.holds('For A');
+  await one.unread('1');
+  pass('a server that gives an ID for the first time, or has taken an address, starts with nothing and loses nothing');
+
+  // 4. The company opened last is kept in the same way: it is not taken for that of another server, nor of one that
+  // gives an ID for the first time at the same address. Here each server has two companies, so none opens unasked.
+  await one.load(b);   // so that nothing of A is held by a window
+  const before = (await one.kept()).filter(([key]) => key.startsWith(ofA) && !/:(read:fixture|company)$/.test(key)).map(([key, value]) => [LEGACY + key.slice(ofA.length), value]);
+  await context.close();
+  const many = await contextOf({ many: true }), lone = await tabOf(many);
+  await lone.page.goto(files.origin + '/nothing');   // of the same origin, and not the page itself
+  await lone.page.evaluate(() => localStorage.setItem('headcount:company', 'fixture'));   // as a page before this noted it, with nothing else to say whose it is
+  await lone.page.goto(app);
+  await lone.page.getByLabel('Serve address').fill(a.url);
+  await lone.page.getByRole('button', { name: 'Connect' }).click();
+  await lone.signIn(a);
+  await lone.choose();
+  await lone.go(at(a, ''));
+  await lone.ready();
+  says.set(a.url, { id: 'A1', name: '' });
+  await lone.go(at(a, ''));
+  await lone.choose();
+  await lone.go(at(a, ''));
+  await lone.ready();
+  says.set(a.url, null);
+  await lone.go(at(b, ''));
+  await lone.page.getByRole('button', { name: 'Connect' }).click();
+  await lone.signIn(b);
+  await lone.choose();
+  await lone.go(at(a, ''));
+  await lone.ready();
+  await lone.go(at(a, 'nowhere'));   // an address that names a company is never answered with another
+  await lone.page.getByText('There is no company “nowhere” here that you may open.').waitFor();
+  await many.close();
+  pass('the company opened last is kept for each server, and an address that names one is followed');
+
+  // 5. What a page kept before it told servers apart has no server on it. It is the server's that hosts the page, where
+  // the person never chose another there: the page can have used no other then. Everywhere else it is nobody's. The
+  // servers have two companies here too, so that the company noted then shows whether it is taken up.
+  const READ = 'headcount:readUpTo:Fixture Company', read = JSON.stringify({ 'C-0': 0, 'C-999': 5 });
+  const readFor = (kept: string[][], place: string) => JSON.parse(kept.find(([key]) => key === place + 'read:fixture')?.[1] ?? '{}')['C-999'];
+  /**
+   * A browser as the page before this left it at `origin`: what it kept under no server, and the servers the person chose
+   * there. `own`: the server that the file beside a page hosted apart names.
+   */
+  const earlier = async (origin: string, chosen: Server[], own: Server | null = null) => {
+    const context = await contextOf({ many: true }), tab = await tabOf(context);
+    if (own) await context.route(app + 'server.json', route => route.fulfill({ json: { address: own.url } }));
+    await tab.page.goto(origin + '/nothing');   // of the same origin, and not the page itself
+    await tab.page.evaluate(([entries, chosen, read]) => {
+      for (const [key, value] of [...entries as string[][], read as string[], ['headcount:company', 'fixture']]) localStorage.setItem(key, value);
+      if (!(chosen as string[]).length) return;
+      localStorage.setItem('headcount:serve', (chosen as string[]).at(-1)!);
+      localStorage.setItem('headcount:serves', JSON.stringify(chosen));
+    }, [before, chosen.map(server => server.url), [READ, read]] as const);
+    return { context, tab, settled: () => tab.page.evaluate(() => localStorage.getItem('headcount:before')) };
+  };
+  /** Nothing of then shows, and all of it is where it was. */
+  const untouched = async (tab: Awaited<ReturnType<typeof tabOf>>, server: Server, place: string) => {
+    await tab.settled();
+    assert.deepEqual(await tab.tabs(), []);
+    assert.equal(await tab.theme(), 'slate');
+    await tab.chat(server);
+    await tab.settled();
+    assert.equal(await tab.message.inputValue(), '');
+    const kept = await tab.kept();
+    assert.deepEqual(kept.filter(([key]) => key.startsWith('serve-user:')), before, 'untouched');
+    assert.equal(readFor(kept, place), undefined);
+    assert.equal(await tab.page.evaluate(key => localStorage.getItem(key), READ), read);
+  };
+  const ofHost = `at:${hosted.origin}:${LEGACY}`, ofOther = `at:${b.url}:${LEGACY}`, hostPage = hosted.origin + '/app/', nobodys = JSON.stringify({ of: null });
+  // The Serve that hosts the page, and no other chosen: all of it is there, and is kept for that server from now on.
+  const alone = await earlier(hosted.origin, []);
+  await alone.tab.go(hostPage);
+  await alone.tab.signIn(a);
+  await alone.tab.ready();   // the company noted then is opened, unasked
+  await alone.tab.shows([a.ada]);
+  assert.equal(await alone.tab.theme(), 'phosphor');
+  await alone.tab.chat(a);
+  await alone.tab.holds('For A');
+  assert.deepEqual((await alone.tab.kept()).filter(([key]) => !key.startsWith(ofHost)).map(([key]) => key), [], 'it is kept for that server now');
+  assert.equal(readFor(await alone.tab.kept(), ofHost), 5, 'with what had been read');
+  assert.equal(await alone.settled(), JSON.stringify({ of: '' }));
+  await alone.context.close();
+  // Where the person chose another server on that page, it can be either's: it shows for neither, and stays as it is.
+  // Here neither server gives an ID, and what was kept fits both.
+  says.set(b.url, null);
+  const chose = await earlier(hosted.origin, [b]);
+  await chose.tab.go(hostPage);   // which leads to the one chosen
+  await chose.tab.signIn(b);
+  await chose.tab.choose();
+  await untouched(chose.tab, b, ofOther);
+  assert.equal(await chose.settled(), nobodys);
+  await chose.tab.go(hostPage + '#/?serve=' + encodeURIComponent(hosted.origin));
+  await chose.tab.page.getByRole('button', { name: 'Connect' }).click();
+  await chose.tab.signIn(a);
+  await chose.tab.choose();
+  await untouched(chose.tab, a, ofHost);
+  await chose.context.close();
+  // A page hosted apart has used the server the person chose, or the one a file beside it named, and no more is known.
+  const apart = await earlier(files.origin, [a]);
+  await apart.tab.go(at(a, ''));
+  await apart.tab.signIn(a);
+  await apart.tab.choose();
+  await untouched(apart.tab, a, ofA);
+  assert.equal(await apart.settled(), nobodys);
+  await apart.context.close();
+  const beside = await earlier(files.origin, [], a);
+  await beside.tab.go(app);
+  await beside.tab.signIn(a);
+  await beside.tab.choose();
+  await untouched(beside.tab, a, ofA);
+  assert.equal(await beside.settled(), nobodys);
+  await beside.context.close();
+  // A start that cannot learn whether a Serve hosts the page settles nothing, and shows nothing of then: here the person
+  // is asked for a server, and names the other. The next start can tell that one was chosen.
+  const unsure = await earlier(hosted.origin, []);
+  let fails = 1;
+  await unsure.context.route(hosted.origin + '/api/auth/status', route => fails-- > 0 ? route.abort() : route.continue());
+  await unsure.tab.go(hostPage);
+  await unsure.tab.page.getByLabel('Serve address').fill(b.url);
+  await unsure.tab.page.getByRole('button', { name: 'Connect' }).click();
+  await unsure.tab.signIn(b);
+  await unsure.tab.choose();
+  await untouched(unsure.tab, b, ofOther);
+  assert.equal(await unsure.settled(), null, 'it is not settled by a start that could not tell');
+  await unsure.tab.go(hostPage);
+  await unsure.tab.ready();
+  await unsure.tab.shows([b.ada]);   // what was opened here since, and no more
+  await unsure.tab.settled();
+  assert.equal(await unsure.tab.message.inputValue(), '');
+  assert.deepEqual((await unsure.tab.kept()).filter(([key]) => key.startsWith('serve-user:')), before, 'untouched');
+  assert.equal(await unsure.settled(), nobodys);
+  await unsure.context.close();
+  says.set(b.url, { id: 'B1', name: 'Linux' });
+  pass('what was kept before goes to the server that hosts the page where no other was chosen, and to none elsewhere');
+
+  assert.deepEqual(problems, [], 'no page error');
+} finally {
+  await browser.close();
+  hosted.close();
+  await a.close(); await b.close();
+  await files.close();
+  if (allowedBefore === undefined) delete process.env.HARNESS_ALLOWED_ORIGINS; else process.env.HARNESS_ALLOWED_ORIGINS = allowedBefore;
+}
