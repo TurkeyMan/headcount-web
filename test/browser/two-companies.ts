@@ -135,7 +135,8 @@ try {
   const origin = new URL(web!.url).origin, named = (company: string, thing = '') => `#/${company}${thing}?serve=${encodeURIComponent(origin)}`;
   context.setDefaultTimeout(8000);
   context.on('page', tab => tab.on('pageerror', error => problems.push(String(error))));
-  const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}"]`).waitFor();
+  let beside = '';   // once the browser knows of more than one server, each company is named with its server
+  const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}${beside}"]`).waitFor();
   const account = (tab: Page) => tab.getByRole('button', { name: 'Company', exact: true }).click();
   const signIn = async (tab: Page) => {
     await tab.getByLabel('Name').fill(login.login);
@@ -169,10 +170,12 @@ try {
   await within(second, 'Beta');
   // Another tab may have gone to another server, which is what a new tab starts with.
   await second.evaluate(() => localStorage.setItem('headcount:serve', 'http://127.0.0.1:9'));
+  beside = ' · ' + new URL(origin).host;
   await first.reload();
   await within(first, 'Alpha');
   await (await opened(() => first.getByRole('menuitem', { name: 'Open Beta in a new tab' }).click())).close();
   await second.evaluate(origin => localStorage.setItem('headcount:serve', origin), origin);
+  beside = '';
   pass('a reload keeps each tab in its own company, and on its own server, which a new tab opened from it is on too');
 
   await second.goto(files.origin + '/app/#/alpha');
@@ -266,6 +269,7 @@ try {
   await stranger.getByText('This address leads to a server you have not used here.').waitFor();
   await back();
   await stranger.evaluate(() => localStorage.setItem('headcount:serves', '["https://other.example","http://127.0.0.1:9"]'));
+  beside = ' · ' + new URL(origin).host;
   const headers = { 'access-control-allow-origin': '*' }, status = { headers, json: { bootstrapped: true, remember_allowed: true } };
   let answer = () => {}, asked = Promise.resolve();
   await stranger.route('https://other.example/**', async route => { await new Promise<void>(done => { answer = done; }); await route.fulfill(status).catch(() => {}); });

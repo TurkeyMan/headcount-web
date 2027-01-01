@@ -1,5 +1,6 @@
 // One page, hosted apart, used with two servers that each have a user 1 and a company "fixture": what the device keeps for
 // one is never shown for the other. A server that comes to give an ID, and one that has taken its place, start with nothing.
+// With two servers each is named, and the company menu leads from one to the other.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -92,7 +93,7 @@ try {
   const tabOf = async (context: BrowserContext) => {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(String(error)));
-    const message = page.locator('.stack.focused').getByLabel('Message', { exact: true }), ready = () => page.locator('.company-mark[title="Fixture Company"]').waitFor({ timeout: 15_000 });
+    const message = page.locator('.stack.focused').getByLabel('Message', { exact: true }), ready = () => page.locator('.company-mark[title^="Fixture Company"]').waitFor({ timeout: 15_000 });
     const button = (name: string) => page.getByRole('button', { name, exact: true }), settled = () => page.waitForTimeout(700);
     const tabs = () => page.locator('.tab').evaluateAll(tabs => tabs.map(tab => (tab as HTMLElement).title));
     const settings = page.locator('.settings'), plans = page.locator('.navigator .row', { hasText: 'Plans' }).first();
@@ -113,6 +114,10 @@ try {
       shows: async (titles: string[]) => { for (const end = Date.now() + 8000; String(await tabs()) !== String(titles); await page.waitForTimeout(50)) if (Date.now() > end) throw new Error(`"${await tabs()}" is open, not "${titles}"`); },
       chat: async (server: Server) => { await button('Team').click(); await page.locator('.navigator .row', { hasText: server.ada }).first().click(); await message.waitFor(); },
       holds: async (words: string) => { for (const end = Date.now() + 8000; await message.inputValue() !== words; await page.waitForTimeout(50)) if (Date.now() > end) throw new Error(`"${await message.inputValue()}" is not "${words}"`); },
+      /** Opens the company menu, and gives its item of a name. */
+      menu: async (name: string) => { await button('Company').click(); return page.getByRole('menuitem', { name }); },
+      titled: (title: string) => page.waitForFunction(title => document.title === title, title, { timeout: 8000 }),
+      hash: () => new URL(page.url()).hash,
       /** Which list shows. */
       mode: () => page.locator('.rail-button[aria-pressed="true"]').getAttribute('aria-label'),
       theme: () => page.evaluate(() => document.documentElement.dataset.theme),
@@ -135,6 +140,7 @@ try {
     };
   };
   const LEGACY = 'serve-user:1:harness:workspace:', ofA = `at:${a.url}:${LEGACY}`, ofB = 'server:B1:' + LEGACY;
+  const hostA = new URL(a.url).host, hostB = new URL(b.url).host, named = (server: Server) => '?serve=' + encodeURIComponent(server.url);
 
   // 1. Signed in to both from one page, each keeps its own: what is open, what was typed and not sent, what the person
   // chose, and how far each chat was read.
@@ -144,6 +150,9 @@ try {
   await one.page.getByRole('button', { name: 'Connect' }).click();
   await one.signIn(a);
   await one.ready();
+  await one.titled('Fixture Company – Headcount');   // with one server, as it was
+  assert.equal(await (await one.menu('Go to')).count(), 0);
+  await one.page.keyboard.press('Escape');
   await one.unread(null);
   a.more();
   await one.unread('1');
@@ -201,6 +210,38 @@ try {
   await two.settled();
   await two.page.close();
   pass('tabs on different servers do not touch each other');
+
+  // With two servers each thing says which it is of: by the name the server gives itself, else by its host. The company
+  // menu leads to the other, where the company opened last there opens, and to the form for one more, which has a way back.
+  await one.titled('Fixture Company · Linux – Headcount');
+  assert.equal(await one.page.locator('.company-mark').getAttribute('title'), 'Fixture Company · Linux');
+  const toA = await one.menu('Go to ' + hostA);
+  assert.equal(await toA.getAttribute('href'), '#/' + named(a));
+  await toA.click();
+  await one.shows([a.ada]);
+  await one.titled(`Fixture Company · ${hostA} – Headcount`);
+  assert.equal(one.hash().replace(/^#\/fixture\/[^?]*/, '#/fixture'), '#/fixture' + named(a));
+  assert.equal(await (await one.menu('Go to ' + hostB)).getAttribute('href'), '#/' + named(b));
+  await one.page.getByRole('menuitem', { name: 'Another server…' }).click();
+  await one.page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  assert.equal(await one.page.getByLabel('Serve address').inputValue(), '');
+  await one.page.getByRole('button', { name: 'Back' }).click();
+  await one.shows([a.ada]);
+  // The way back is there still after a server that was asked for could not be reached.
+  await one.page.getByRole('button', { name: 'Company', exact: true }).click();
+  await one.page.getByRole('menuitem', { name: 'Another server…' }).click();
+  await one.page.getByLabel('Serve address').fill('http://127.0.0.1:9');
+  await one.page.getByRole('button', { name: 'Connect' }).click();
+  await one.page.getByText('Could not reach a Headcount Serve at http://127.0.0.1:9.').waitFor();
+  await one.page.getByRole('button', { name: 'Back' }).click();
+  await one.shows([a.ada]);
+  await one.titled(`Fixture Company · ${hostA} – Headcount`);
+  await (await one.menu('Go to ' + hostB)).click();
+  await one.shows([b.ada]);
+  await one.titled('Fixture Company · Linux – Headcount');
+  await one.chat(b);
+  await one.holds('For B');
+  pass('with two servers each is named, and the company menu leads from one to the other');
 
   // 3. A's server is updated and gives an ID for the first time. From here that looks the same as another server that has
   // taken its address, so it starts with nothing, and what was kept for the address stays whole, shown to nobody.
@@ -331,8 +372,7 @@ try {
   await chose.tab.choose();
   await untouched(chose.tab, b, ofOther);
   assert.equal(await chose.settled(), nobodys);
-  await chose.tab.go(hostPage + '#/?serve=' + encodeURIComponent(hosted.origin));
-  await chose.tab.page.getByRole('button', { name: 'Connect' }).click();
+  await chose.tab.go(hostPage + '#/?serve=' + encodeURIComponent(hosted.origin));   // the page's own, which is not asked about
   await chose.tab.signIn(a);
   await chose.tab.choose();
   await untouched(chose.tab, a, ofHost);
@@ -374,6 +414,59 @@ try {
   await unsure.context.close();
   says.set(b.url, { id: 'B1', name: 'Linux' });
   pass('what was kept before goes to the server that hosts the page where no other was chosen, and to none elsewhere');
+
+  // 6. A page may have a server of its own, here by the server.json beside it. Once the person chose another, an address
+  // that names no server is for that one, so the page's own is named in its addresses, and is not asked about. Gone back
+  // to from the menu, it is the one chosen last again.
+  const own = await contextOf(), home = await tabOf(own);
+  await own.route(app + 'server.json', route => route.fulfill({ json: { address: a.url } }));
+  await home.page.goto(app);
+  await home.signIn(a);
+  await home.ready();
+  assert.equal(home.hash(), '#/fixture');
+  // The way back from another server is there until the person is signed in to it, and leads to the server they were on,
+  // though the other answered and is the one chosen last by then.
+  await (await home.menu('Another server…')).click();
+  await home.page.getByLabel('Serve address').fill(b.url);
+  await home.page.getByRole('button', { name: 'Connect' }).click();
+  await home.page.getByLabel('Password').waitFor();
+  await home.page.getByRole('button', { name: 'Use a different Serve' }).click();
+  await home.page.getByRole('button', { name: 'Back' }).click();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  assert.equal(home.hash(), '#/fixture');
+  await home.page.reload();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  assert.equal(home.hash(), '#/fixture');
+  await (await home.menu('Another server…')).click();
+  await home.page.getByLabel('Serve address').fill(b.url);
+  await home.page.getByRole('button', { name: 'Connect' }).click();
+  await home.signIn(b);
+  await home.ready();
+  await home.titled('Fixture Company · Linux – Headcount');
+  assert.equal(home.hash(), '#/fixture' + named(b));
+  assert.equal(await (await home.menu('Go to ' + hostA)).getAttribute('href'), '#/' + named(a));
+  await home.page.keyboard.press('Escape');
+  await home.go(app);
+  await home.ready();
+  await home.titled('Fixture Company · Linux – Headcount');
+  await home.go(app + '#/' + named(a));   // as the menu's link opens it in a new tab
+  await home.ready();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  assert.equal(home.hash(), '#/fixture' + named(a));
+  await home.page.reload();
+  await home.ready();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  await (await home.menu('Go to ' + hostB)).click();
+  await home.titled('Fixture Company · Linux – Headcount');
+  assert.equal(home.hash(), '#/fixture' + named(b));
+  await (await home.menu('Go to ' + hostA)).click();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  assert.equal(home.hash(), '#/fixture');
+  await home.go(app);
+  await home.ready();
+  await home.titled(`Fixture Company · ${hostA} – Headcount`);
+  await own.close();
+  pass('the page\'s own server can be gone back to after another was chosen');
 
   assert.deepEqual(problems, [], 'no page error');
 } finally {
