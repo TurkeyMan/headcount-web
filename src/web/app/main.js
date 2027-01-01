@@ -78,8 +78,17 @@ if (!desktop && new URLSearchParams(location.search).has('was')) {
   history.replaceState(null, '', location.pathname + (String(rest) && '?' + rest)
     + (!from ? location.hash : from.company === null ? '' : '#/' + encodeURIComponent(from.company) + (path ? '/' + path : '')));
 }
+/**
+ * The address as the page last wrote it or was told of it. The browser changes the address first and tells the page after.
+ * What the page has in hand in between may belong to where it was, so it writes nothing over an address it has yet to be told of.
+ */
+let told = location.hash;
 /** Changes the address without a step for the Back button. */
-const readdress = hash => { if (!desktop && location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search); };
+const readdress = hash => {
+  if (desktop || location.hash !== told) return;
+  if (told !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+  told = location.hash;
+};
 /** The server an address is for that names none: the one found at the start, or chosen since. Null until it is known. */
 let unnamed = null;
 /** The page's own server, as ownServer() found it; undefined until then. */
@@ -452,6 +461,7 @@ const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick
 
 // The Back button, or a person, changed the address. It is followed also on the way somewhere, and after that failed.
 if (!desktop) addEventListener('hashchange', () => {
+  told = location.hash;
   const { origin, companies, id, stuck, session, remember } = at, { company, serve, thing } = addressed();
   // The page's own server may be named in full, where another was chosen since.
   const to = serve === null ? unnamed : mine != null && serve === spelled(mine) && !chosenServers().has(serve) ? mine : serve;
@@ -532,7 +542,7 @@ async function open(session, remember, companies, company, late) {
   if (company && !secondary && client.watch.state().value?.server_admin !== false) void inServer.mayAdd().then(may => { mayAdd = may; });
   const others = companies.filter(one => one.id !== company?.id), goTo = async (companies, to) => {
     if (desktop && await desktop.companyWindow(to.id)) return;   // it has a window, which is in front now; else this one is the company's from here on
-    if (!desktop) history.pushState(null, '', addressOf(session, to));
+    if (!desktop) { history.pushState(null, '', addressOf(session, to)); told = location.hash; }
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
   const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: servers.length ? client.server?.name || hostOf(nameOf(session)) : null,
