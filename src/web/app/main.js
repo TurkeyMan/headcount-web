@@ -5,6 +5,7 @@ import { browser } from '../core/browser.js';
 import { createCompanyClient } from '../core/client.js';
 import { SignInRequired } from '../core/identity.js';
 import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
+import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
 import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
 import { liveSettings } from './live/settings.js';
@@ -30,19 +31,36 @@ function chosenServers() {
   return new Set([remembered.get(SERVE_KEY), ...Array.isArray(chosen) ? chosen : []].filter(Boolean));
 }
 
-// In a browser the address says which company is open, as #/its-id, so each tab has its own and keeps it. Where the person
-// chose the server, that follows as ?serve=its-address. Windows of the desktop app show no address, and the app
-// keeps which company each is for.
+// In a browser the address says which company is open, as #/its-id, so each tab has its own and keeps it. After it may
+// come the thing in use there, as #/its-id/ticket/T-12 (see address.js): the address follows what is in use, so it can
+// be sent to someone. Where the person chose the server, that follows as ?serve=its-address. Windows of the desktop
+// app show no address, and the app keeps which company each is for.
 let ofWindow = server?.window.company ?? null;
-const addressOf = (session, company) => '#/' + encodeURIComponent(company.id) + (chosenServers().has(session.origin) ? '?serve=' + encodeURIComponent(session.origin) : '');
-/** What the address names, or the app's window is for: the id of a company and the origin of a server, each or null. */
+/** The address of a company, and of the thing at `path` in it if one is given. */
+const addressOf = (session, company, path = null) => '#/' + encodeURIComponent(company.id) + (path ? '/' + path : '') + (chosenServers().has(session.origin) ? '?serve=' + encodeURIComponent(session.origin) : '');
+/**
+ * What the address names, or the app's window is for: the id of a company and the origin of a server, each or null, and
+ * the `thing` named in the company: { address, post }, { unknown: true } for one that is nothing here, or null.
+ */
 function addressed() {
-  if (desktop) return { company: ofWindow, serve: null };
-  const [, id, more] = /^#\/([^/?]*)[^?]*(?:\?(.*))?/.exec(location.hash) ?? [];
+  if (desktop) return { company: ofWindow, serve: null, thing: null };
+  const [, id, path, more] = /^#\/([^/?]*)(?:\/([^?]*))?(?:\?(.*))?/.exec(location.hash) ?? [];
   let company = id || null, serve = null;
   try { company &&= decodeURIComponent(company); } catch { /* as it stands, then: there is none by that name */ }
   try { const url = new URL(new URLSearchParams(more).get('serve')); if (/^https?:$/.test(url.protocol)) serve = url.origin; } catch { /* none, or not one */ }
-  return { company, serve };
+  return { company, serve, thing: thingIn(path) };
+}
+// The server leads here from an address of the client before this one, and says so in `was`. The fragment is then that
+// client's, and never the id of a company. It is put in this page's words at once, so that a reload or a bookmark
+// carries no `was`. What it named in a company it did not name is kept for the company that opens.
+let carried = null;
+if (!desktop && new URLSearchParams(location.search).has('was')) {
+  const from = cameFrom(location.search), old = from ? fromOld(location.hash) : null, rest = new URLSearchParams(location.search);
+  rest.delete('was');
+  const path = old?.address ? pathOf(old.address, old.post) : null;
+  if (from && (from.company === null || !path)) carried = old;
+  history.replaceState(null, '', location.pathname + (String(rest) && '?' + rest)
+    + (!from ? location.hash : from.company === null ? '' : '#/' + encodeURIComponent(from.company) + (path ? '/' + path : '')));
 }
 /** Changes the address without a step for the Back button. */
 const readdress = hash => { if (!desktop && location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search); };
@@ -71,6 +89,8 @@ const show = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); app.
 const heading = (title, detail) => [el('h1', {}, title), detail ? el('p', { class: 'quiet' }, detail) : null];
 
 let stopWatching = () => {};
+/** Opens the thing an address names, { address, post }, in the workspace that is open, where one is. */
+let openThing = null;
 /** How long opening the workspace may take after a sign-in. It may include renewing it, which goes on by itself if it takes longer. */
 const START_MS = 15_000;
 /** Until when each server takes no more sign-ins, after too many wrong passwords. */
@@ -379,9 +399,11 @@ const signOutLine = session => el('p', {}, el('button', { class: 'link', onclick
 
 // The Back button, or a person, changed the address. It is followed also on the way somewhere, and after that failed.
 if (!desktop) addEventListener('hashchange', () => {
-  const { origin, companies, id, stuck, session, remember } = at, { company, serve } = addressed(), to = serve ?? unnamed;
+  const { origin, companies, id, stuck, session, remember } = at, { company, serve, thing } = addressed(), to = serve ?? unnamed;
   if (to === null || to !== origin || stuck) { stopWatching(); return goByAddress(); }
-  if (!companies || company === id) return;   // before the companies are known, the address is read when they are
+  if (!companies) return;   // before the companies are known, the address is read when they are
+  // The same company: the address may name another thing in it.
+  if (company === id) return void openThing?.(thing);
   const next = companies.find(one => one.id === company);
   void onward(session, remember, late => { if (next) return open(session, remember, companies, next, late); stopWatching(); return enter(session, remember, late); });
 });
@@ -398,7 +420,9 @@ async function open(session, remember, companies, company, late) {
   at = { ...goingTo(session.origin), companies, id: company?.id ?? null, session, remember };
   if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
   ofWindow = company?.id ?? null;
-  readdress(company ? addressOf(session, company) : '');
+  // What the address names in this company is opened in it. It stays in the address meanwhile, for a start that fails.
+  const named = addressed(), thing = company && named.company === company.id ? named.thing : null;
+  readdress(company ? addressOf(session, company, thing?.address ? pathOf(thing.address, thing.post) : null) : '');
   const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
     onSignedOut: () => { if (late()) return; stopWatching(); endedAt = session.origin; connect(session.origin); } }));
   if (late()) return;
@@ -420,8 +444,18 @@ async function open(session, remember, companies, company, late) {
   styles(true);
   const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,
     close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView, tone: desktop.tone };
-  const say = toSay;
+  const old = carried, shown = thing?.address ? { ...thing, mode: old?.mode } : old;
+  carried = null;
+  // The post of a chat that an address named stays in the address while that chat is in use, so that a reload marks it again.
+  let marked = shown?.post != null ? shown : null, inUse = null;
+  const front = address => { inUse = address; if (marked?.address !== address) marked = null; readdress(addressOf(session, company, address && pathOf(address, marked?.post))); };
+  const say = [toSay, thing?.unknown ? 'That address names nothing that can be opened here.' : null].filter(Boolean).join(' ') || null;
   toSay = null;
+  /** The address that opens a thing of this company for someone else. The desktop app shows none: it gives the one of the server's own page. */
+  const linkOf = !company ? null : (address, post) => {
+    const path = pathOf(address, post), page = !desktop ? location.origin + location.pathname : /^https?:\/\//.test(server.address ?? '') ? server.address + '/app/' : null;
+    return path && page ? page + (desktop ? '#/' + encodeURIComponent(company.id) + '/' + path : addressOf(session, company, path)) : null;
+  };
   // Whether another company can be added is asked at the start, so that the menu knows when it opens.
   const inServer = serverCompanies(session.fetch);
   let mayAdd = false;
@@ -431,7 +465,8 @@ async function open(session, remember, companies, company, late) {
     if (!desktop) history.pushState(null, '', addressOf(session, to));
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
-  const shell = startShell(app, { company: live.company, memory, windows, say, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
+  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown,
+    front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 
@@ -444,7 +479,9 @@ async function open(session, remember, companies, company, late) {
   if (desktop && !secondary) desktop.signedIn(company?.id ?? null);
   const visibility = () => document.hidden ? client.live.pause() : client.live.resume();
   document.addEventListener('visibilitychange', visibility);
-  stopWatching = () => { shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+  // An address changed to one that names nothing goes back to saying what is in use.
+  openThing = named => { if (named?.address) { marked = named.post != null ? named : null; shell.open(named); } else if (company) front(inUse); };
+  stopWatching = () => { openThing = null; shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
 }
 
 /** Switches between the plain styles of the pages before sign-in and the styles of the workspace. */

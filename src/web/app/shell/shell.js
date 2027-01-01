@@ -6,6 +6,7 @@ import { showMenu } from '../ui/menu.js';
 import { createStore } from '../ui/store.js';
 import { renderView } from '../views/index.js';
 import { standsFor } from '../ui/parts.js';
+import { point } from '../ui/pointed.js';
 import { enableLinks } from '../workspace/links.js';
 import { createWorkspace } from '../workspace/workspace.js';
 import { hireForm, showHire } from './hire.js';
@@ -32,12 +33,15 @@ import { badgeOf, waitingOn } from './waiting.js';
  * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * `say`, when given, is one line the person is told as it opens. It covers nothing they need and goes by itself.
- * Gives { stop() }, which ends the app's hold on the page.
+ * `show`, when given, is what to open at the start: { address, post } for a thing, or one post of a chat, and { mode } for a list.
+ * `front(address)`, when given, is told what is in use, at the start and whenever that changes: an address, or null for nothing.
+ * `linkOf` is what createWorkspace takes.
+ * Gives { stop(), open({ address, post }) }: stop ends the app's hold on the page.
  */
-export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null }) {
+export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null, show = null, front = null, linkOf = null }) {
   // What is open, and which list shows, is each window's own through a reload. A new window starts with the last there was.
   const mine = key => memory.ofWindow?.read(key) ?? memory.read(key), keepMine = (key, value) => memory.ofWindow?.write(key, value);
-  const state = createStore({ theme: 'system', ...memory.read('choices'), mode: mine('choices')?.mode ?? 'attention' });
+  const state = createStore({ theme: 'system', ...memory.read('choices'), mode: MODES.find(one => one.id === show?.mode)?.id ?? mine('choices')?.mode ?? 'attention' });
   const layout = createStore(L.restoreLayout(mine('layout')) ?? L.emptyLayout());
   for (const [key, store] of [['choices', state], ['layout', layout]]) {
     keepMine(key, store.get());
@@ -62,7 +66,7 @@ export function startShell(root, { company, memory, account = null, settings = [
     if (!first) showList(false);
     return first ??= el('div', { class: 'workspace-first' }, hireForm(company, { first: true, then: meet }));
   };
-  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows, opened: () => showList(false) });
+  const workspace = createWorkspace({ root: main, layout, describe: company.describe, renderView: address => renderView(address, company), unsent: { read: () => memory.read('unsent'), write: entries => memory.write('unsent', entries), reached: company.reached ?? (async () => false) }, empty, windows, opened: () => showList(false), linkOf });
   // Changes of the settings that wait to be saved are kept through a reload. They are this window's: another may have its own.
   const unsaved = { read: () => memory.ofWindow?.read('settings') ?? null, write: changes => memory.ofWindow?.write('settings', changes) };
   const openSettings = (first, options) => showSettings(state, settings, first, { ...options, unsaved });
@@ -191,5 +195,11 @@ export function startShell(root, { company, memory, account = null, settings = [
   dress();
   drawRail();
   list.draw(state.get().mode);
-  return { stop() { for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); removeEventListener('storage', followTheme); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
+  /** Opens a thing, and marks the post of a chat that is meant, if one is. */
+  const open = ({ address, post = null }) => { if (post != null) point(address, post); workspace.open(address); };
+  if (show?.address) open(show);
+  const inFront = now => { const view = L.focusedView(now); return view ? L.addressOf(view) : null; };
+  const stopFront = front ? layout.subscribe((now, before) => { if (inFront(now) !== inFront(before)) front(inFront(now)); }) : () => {};
+  front?.(inFront(layout.get()));
+  return { open, stop() { stopFront(); for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); removeEventListener('storage', followTheme); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
 }

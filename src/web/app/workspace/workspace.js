@@ -26,9 +26,10 @@ const HALF = 0.28;              // the share of a stack, from top and bottom, th
  * unsent keeps what was typed and not sent for the next start: { read(), write(entries), reached(going) }.
  * windows, in the desktop app only, moves views between windows: { secondary, carry, carryBack, drop, openWindow, toMain, taking, received, onCarriedOver, onLanded }.
  * opened() is called after something was asked to be open, also where it was so already.
+ * linkOf(address, post), when given, is the address of the page that opens a thing, or one post of it, for another person; null for what has none.
  * Gives { open, openBeside, openInTab, menuForAddress, maxColumns }.
  */
-export function createWorkspace({ root, layout, describe, renderView, unsent, empty = null, windows = null, opened = () => {} }) {
+export function createWorkspace({ root, layout, describe, renderView, unsent, empty = null, windows = null, opened = () => {}, linkOf = null }) {
   const change = fn => layout.set(fn);
   const maxColumns = () => Math.max(1, Math.floor(root.clientWidth / MIN_COLUMN_WIDTH));
   const open = address => { change(l => L.open(l, address)); opened(); };
@@ -221,12 +222,16 @@ export function createWorkspace({ root, layout, describe, renderView, unsent, em
     if (view && !document.querySelector('.overlay')) change(l => L.close(l, view.id));
   }, whileShown);
 
-  /** Puts the plain id of a thing on the clipboard, since a link shows it as something to open and an article shows its title instead. */
+  /**
+   * Puts the plain id of a thing on the clipboard, since a link shows it as something to open and an article shows its
+   * title instead; or the address that opens it, to send to someone.
+   */
   const copyItems = (address, post) => {
-    const id = idOf(address, post);
-    return !id ? [] : ['divider', { label: 'Copy ' + id, run: async () => {
-      try { await navigator.clipboard.writeText(id); } catch { sayRefused(`${id} was not copied`, 'This page may not write to the clipboard here.'); }
-    } }];
+    const id = idOf(address, post), link = linkOf?.(address, post) ?? null;
+    const copies = (label, text, what) => ({ label, run: async () => {
+      try { await navigator.clipboard.writeText(text); } catch { sayRefused(`${what} was not copied`, 'This page may not write to the clipboard here.'); }
+    } });
+    return !id && !link ? [] : ['divider', ...(id ? [copies('Copy ' + id, id, id)] : []), ...(link ? [copies('Copy link', link, 'The link')] : [])];
   };
 
   /** Everything a drag can do to a view, as menu items: the keyboard's way to the same places. */

@@ -58,6 +58,8 @@ The interface under `src/web/app` has two entries, and any file server can host 
 - `app/` connects to a Serve, signs in and opens the workspace on a company read from it. A Serve only answers pages from origins it allows; see its `HARNESS_ALLOWED_ORIGINS`. To spare each person the address, put a `server.json` beside the page: `{ "address": "https://serve.example" }`.
 - `app/sample.html` opens the same workspace on a made-up company, with no server, to judge how it looks and feels.
 
+The address of `app/` says where it is: `#/<company>`, and after it the thing in use there, as `#/<company>/ticket/T-12`. A thing is `ticket/T-12`, `chat/C-5`, `chat/C-5/812` for one post of a chat, `chat/@handle`, `kb/<slug>`, `pr/<owner>/<name>/<number>` or `decision/D-7`. Loaded at such an address the page opens the thing, a post that it named stays in it while its chat is in use, and "Copy link" in the menu of a thing gives its address. `app/address.js` reads and writes them. It also reads the addresses of the client before this one, where a server leads here from one with `?was=/c/<id>/` or `?was=/` and leaves the old fragment as it was.
+
 Both draw from a company of one shape: `app/sample/company.js` describes it, and `app/live/company.js` makes it from what Serve gives. A view follows what it shows through that company's `watch`, so it stays current.
 
 - `core/workspace-layout.js` is the workspace without drawing: columns, each one stack of tabs or two, and every way a view can be opened, moved and closed. The interface only draws a layout and asks for the next one.
