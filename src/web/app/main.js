@@ -2,8 +2,8 @@
 // It uses only the core, loaded by relative path, so any file server can host this folder.
 // After sign-in it starts the workspace on the chosen company.
 import { browser } from '../core/browser.js';
-import { createCompanyClient } from '../core/client.js';
-import { SignInRequired } from '../core/identity.js';
+import { createCompanyClient, keptKey } from '../core/client.js';
+import { loadServeAccount, SignInRequired } from '../core/identity.js';
 import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
 import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
 import { asks } from './live/ask.js';
@@ -23,9 +23,11 @@ const server = desktop ? await desktop.server() : null;
 const secondary = Boolean(server?.window.secondary);
 /** The server a session is with, as a person would name it. */
 const nameOf = session => session.origin || server?.address || location.origin;
-const SERVE_KEY = 'headcount:serve', SERVES_KEY = 'headcount:serves', COMPANY_KEY = 'headcount:company';
+const SERVE_KEY = 'headcount:serve', SERVES_KEY = 'headcount:serves', COMPANY_KEY = 'headcount:company', BEFORE_KEY = 'headcount:before';
 const remembered = { get: key => { try { return browser.storage.getItem(key); } catch { return null; } },
   set: (key, value) => { try { if (value) browser.storage.setItem(key, value); else browser.storage.removeItem(key); } catch {} } };
+/** The name under which the company a person opened last on a server is kept, with what else is kept for them there. */
+const LAST = 'workspace:company';
 /** The servers the person has chosen here. An address may name one of these, and leads to no other unasked. */
 function chosenServers() {
   let chosen = [];
@@ -331,13 +333,16 @@ function setUp(session, rememberAllowed) {
 
 /** Signed in: choose a company and open it. */
 async function enter(session, remember, late) {
-  const companies = await serverCompanies(session.fetch).list();
+  const [companies, account] = await Promise.all([serverCompanies(session.fetch).list(), within(START_MS, signal => loadServeAccount(path => session.fetch(path, { signal })))]);
   if (late()) return;
   const { company: named } = addressed();
   // What a torn-off window holds is of its company alone.
   if (secondary && named !== null && !companies.some(c => c.id === named)) return desktop.closeWindow();
   if (companies.length === 0) return none(session, remember, late);
-  const last = named ?? remembered.get(COMPANY_KEY);
+  // The company opened last is this person's on this server, and so known only now. What was noted before servers were told
+  // apart is a hint where the rest of then is this server's: only a company that is there is opened.
+  const last = named ?? remembered.get(keptKey({ ...account, where: nameOf(session) })(LAST))
+    ?? (!account.server && before() === session.origin ? remembered.get(COMPANY_KEY) : null);
   const company = companies.find(c => c.id === last) ?? (companies.length === 1 ? companies[0] : null);
   // Another company than the address names is never opened unsaid.
   const missing = named !== null && company?.id !== named ? `There is no company “${named}” here that you may open.` : null;
@@ -437,21 +442,22 @@ function arrive(origin) {
 async function open(session, remember, companies, company, late) {
   stopWatching();
   at = { ...goingTo(session.origin), companies, id: company?.id ?? null, session, remember };
-  if (company && !secondary) remembered.set(COMPANY_KEY, company.id);
   ofWindow = company?.id ?? null;
   // What the address names in this company is opened in it. It stays in the address meanwhile, for a start that fails.
   const named = addressed(), thing = company && named.company === company.id ? named.thing : null;
   readdress(company ? addressOf(session, company, thing?.address ? pathOf(thing.address, thing.post) : null) : '');
-  const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
+  // What is kept on this device is kept for this server, and for the company by what tells it from the others for good.
+  const companyKey = company?.uid ?? company?.id ?? null;
+  const client = await within(START_MS, signal => createCompanyClient({ session, signal, company: company?.id ?? null, companyKey, where: nameOf(session), mine: 'workspace:',
+    inherits: before() === session.origin, storage: browser.storage, windowStorage: browser.windowStorage, newId: browser.newId,
     onSignedOut: () => { if (late()) return; stopWatching(); endedAt = session.origin; connect(session.origin); } }));
   if (late()) return;
   endedAt = null;
-  const live = createLiveCompany({ client, name: company?.name ?? 'Headcount', files: desktop && server.here ? {
-    folders: (person, session) => desktop.workFolders({ company: company?.id ?? null, person, session }),
-    reveal: (person, session, path) => desktop.reveal({ company: company?.id ?? null, person, session }, path),
-  } : null });
-  // The person's choices go with them from company to company; what is open and what is typed belong to the company they are in.
-  const kept = key => 'workspace:' + key + (key !== 'choices' && company ? ':' + company.id : '');
+  if (company && !secondary) client.memory.set(LAST, company.id);
+  // The person's choices go with them from company to company of a server; what is open, typed and read belongs to the company they are in.
+  const kept = key => 'workspace:' + key + (key !== 'choices' && company ? ':' + companyKey : '');
+  // What had been read was kept by the company's name alone. It is this company's where the page had used no other server, and this one is known by its address as then.
+  if (company && !client.server && before() === session.origin && client.memory.get(kept('read')) === null) client.memory.set(kept('read'), remembered.get('headcount:readUpTo:' + company.name));
   const memory = {
     read(key) { if (secondary && key === 'layout') return server.window.layout; try { return JSON.parse(client.memory.get(kept(key))); } catch { return null; } },
     write(key, value) { if (secondary && key === 'layout') return void desktop.keepLayout(value); client.memory.set(kept(key), JSON.stringify(value)); },
@@ -460,6 +466,10 @@ async function open(session, remember, companies, company, late) {
       write(key, value) { client.windowMemory.set(kept(key), value && JSON.stringify(value)); },
     },
   };
+  const live = createLiveCompany({ client, name: company?.name ?? 'Headcount', memory, files: desktop && server.here ? {
+    folders: (person, session) => desktop.workFolders({ company: company?.id ?? null, person, session }),
+    reveal: (person, session, path) => desktop.reveal({ company: company?.id ?? null, person, session }, path),
+  } : null });
   styles(true);
   const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,
     close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView, tone: desktop.tone };
@@ -523,16 +533,57 @@ async function goByAddress() {
   if (serve !== null) return arrive(serve);
   unnamed ??= remembered.get(SERVE_KEY);
   if (unnamed === null) {
-    // null when there is no such answer, also when none comes in time.
-    const read = path => within(8_000, async signal => { const response = await browser.fetch(path, { signal }); return response.ok ? await response.json() : null; }).catch(() => null);
-    const hostedByServe = typeof (await read('/api/auth/status'))?.bootstrapped === 'boolean';
-    let named = null;
-    if (!hostedByServe) try { named = new URL((await read('server.json'))?.address).origin; } catch {}
+    const found = await ownServer();
     if (late()) return;
-    unnamed = hostedByServe ? '' : named;
+    unnamed = found;
   }
   if (unnamed !== null) connect(unnamed); else askForServe();
 }
 
+/**
+ * What a file of this page's own host says: { said }, its JSON, or null for none. `sure` is whether that is known: it is
+ * not where no answer came in time, the host failed, or what it gave could not be read.
+ */
+const readBeside = path => within(8_000, async signal => {
+  const response = await browser.fetch(path, { signal });
+  return response.ok ? { said: await response.json(), sure: true } : { said: null, sure: response.status < 500 };
+}).catch(() => ({ said: null, sure: false }));
+let own = null, hostKnown = false;
+/**
+ * The server this page is for without being told: "" for the Serve that hosts it, else the one server.json names, or null.
+ * Asked once. `hostKnown` says afterwards whether it is known that a Serve hosts the page or that none does.
+ */
+const ownServer = () => own ??= (async () => {
+  const status = await readBeside('/api/auth/status');
+  hostKnown = status.sure;
+  if (typeof status.said?.bootstrapped === 'boolean') return '';
+  try { return new URL((await readBeside('server.json')).said?.address).origin; } catch { return null; }
+})();
+
+/**
+ * The server whose things they are that this page kept before it told servers apart, which have no server on them: the
+ * Serve that hosts the page, "", where the person never chose another here. Then it is the only one the page can have
+ * used. A page hosted apart has used whichever server a file beside it named then, or the person chose, and of those
+ * chosen only the last was noted at first; so there, and for whoever chose a server, they are nobody's and stay as they
+ * are: null. It is found once, at the first start that tells servers apart and before another can be chosen, and
+ * remembered. A start that cannot learn whether a Serve hosts the page leaves it open, undefined, for the next: until
+ * then they are nobody's too. The desktop app has a page for each server, so there it is always the server of the page.
+ */
+function before() {
+  if (desktop) return '';
+  try { return JSON.parse(remembered.get(BEFORE_KEY)).of; } catch { return undefined; }
+}
+async function settleBefore() {
+  if (before() !== undefined) return;
+  let kept = [];
+  try { kept = browser.storage.keys(); } catch { /* nothing can be kept here */ }
+  // A page that kept nothing has nothing to give.
+  if (!kept.some(key => key.startsWith('serve-user:') || key.startsWith('headcount:readUpTo:'))) return remembered.set(BEFORE_KEY, JSON.stringify({ of: null }));
+  if (remembered.get(SERVE_KEY) !== null || remembered.get(SERVES_KEY) !== null) return remembered.set(BEFORE_KEY, JSON.stringify({ of: null }));
+  const found = await ownServer();
+  if (hostKnown) remembered.set(BEFORE_KEY, JSON.stringify({ of: found === '' ? '' : null }));
+}
+
+await settleBefore();
 // In the desktop app the page's address already says which server it is for, and the app's first page is for none.
 if (!desktop) goByAddress(); else if (server.address) connect(''); else askForServe();
