@@ -231,6 +231,36 @@ try {
   }
   pass('Back leads out of a company that is slow to open or cannot be opened');
 
+  // The same where the company comes to open just as Back is pressed: the browser has the address of the company before by then,
+  // and has yet to tell the page. What Serve said is held whole in the page and let go at that moment.
+  await second.addInitScript(() => {
+    const plain = window.fetch.bind(window), my = globalThis as any;
+    window.fetch = async (input: any, init?: any) => {
+      const answer = await plain(input, init);
+      if (!my.held || !String(input).endsWith('/api/auth/me')) return answer;
+      const said = await answer.json();
+      await my.held;
+      return { ok: answer.ok, status: answer.status, headers: answer.headers, json: async () => said } as any;
+    };
+  });
+  await second.reload();
+  await within(second, 'Alpha');
+  await second.evaluate(() => { const my = globalThis as any; my.held = new Promise<void>(go => { my.letGo = go; }); });
+  const answered = second.waitForResponse('**/api/auth/me');
+  await account(second);
+  await second.getByRole('menuitem', { name: 'Switch to Beta' }).click();
+  await answered;
+  await second.waitForTimeout(300);
+  assert.equal(at(second), named('beta'));
+  await second.evaluate(() => { const my = globalThis as any; addEventListener('popstate', () => { my.held = null; my.letGo(); }, { once: true }); history.back(); });
+  await within(second, 'Alpha');
+  assert.equal(at(second), named('alpha', '/chat/@alex'), 'the address Back led to is as it was');
+  await second.goForward();
+  await within(second, 'Beta');
+  await second.goBack();
+  await within(second, 'Alpha');
+  pass('Back leads out of a company that comes to open just as it is pressed');
+
   await second.goto(files.origin + '/app/#/gamma');
   await second.getByRole('heading', { name: 'Choose a company' }).waitFor();
   await second.getByText('There is no company “gamma” here that you may open.').waitFor();
