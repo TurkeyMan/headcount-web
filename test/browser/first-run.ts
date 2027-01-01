@@ -31,10 +31,10 @@ try {
   const account = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   const problems: string[] = [], headers = { 'access-control-allow-origin': files.origin };
   /** A page on what says it is a new server. */
-  async function open(status: { setup?: boolean; bootstrapped?: boolean } = { setup: true }) {
+  async function open(status: { setup?: boolean; bootstrapped?: boolean } = { setup: true }, address = web!.url) {
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 800 } })).newPage();
     page.on('pageerror', error => problems.push(String(error)));
-    await page.addInitScript(address => localStorage.setItem('headcount:serve', address), web!.url);
+    await page.addInitScript(address => localStorage.setItem('headcount:serve', address), address);
     await page.route('**/api/auth/status', route => route.fulfill({ headers, json: { bootstrapped: false, remember_allowed: true, ...status } }));
     return page;
   }
@@ -84,10 +84,19 @@ try {
   await second.getByRole('alert').getByText('This server has been set up already. Sign in to it.').waitFor();
   console.log('PASS a refusal is said, and one set up meanwhile asks for a sign-in');
 
-  const older = await open({});
-  await older.goto(files.origin + '/app/');
-  await older.getByRole('heading', { name: 'This Serve has no users yet' }).waitFor();
-  console.log('PASS a server that cannot be set up from here says where it can');
+  // A server with no users that offers no setup here: what to do depends on why, and is never to look for another page of it.
+  const said = async (status: { setup?: boolean }, address?: string) => {
+    const page = await open(status, address);
+    await page.goto(files.origin + '/app/');
+    await page.getByRole('heading', { name: 'This server has no users yet' }).waitFor();
+    assert.equal(await page.getByLabel('Company').count(), 0, 'no form is offered');
+    return (await page.locator('#app p.quiet').first().innerText()).replace(/\s+/g, ' ').trim();
+  };
+  assert.equal(await said({ setup: false }, 'https://serve.example:8443'), 'Its first user is made on the computer it runs on. Open http://127.0.0.1:8443/app/ there.', 'asked from another computer');
+  assert.equal(await said({ setup: false }, 'https://serve.example'), 'Its first user is made on the computer it runs on. Open its page there, at http://127.0.0.1 and the port it runs on.', 'reached by an address that names no port');
+  assert.equal(await said({ setup: false }), 'It has a company already, so its first user is made from a terminal on its computer. Stop the server, then run: headcount auth-bootstrap', 'asked on its own computer');
+  assert.equal(await said({}), 'It is too old to make its first one here. Update the server.', 'a server from before any could be set up');
+  console.log('PASS a server that cannot be set up from here says what to do instead');
   assert.deepEqual(problems, []);
 } finally {
   await browser.close();
