@@ -54,15 +54,16 @@ const appearance = state => ({ id: 'appearance', scope: 'Personal', title: 'Appe
   sections: [{ fields: [{ key: 'theme', label: 'Colours', help: 'A scheme for the whole app.', kind: 'choice', name: 'Theme', options: THEMES.map(theme => ({ value: theme.id, label: theme.title })) }] }] });
 
 /**
- * state: the store of the person's choices. pages: the settings the company offers, or none where they are not joined
+ * state: the store of the person's choices, or null where they have none to make: then the pages given are all there are. pages: the settings the company offers, or none where they are not joined
  * yet. first: the page to open on, by its id, or "page/item" for one of its things; without it the first page, or in a
  * narrow window the list of them. alone: only that is shown, without the list of pages, as a window about the one thing.
  * A page marked `apart` is reached only that way.
  * key: the setting of that page to show.
  * unsaved: where changes that wait to be saved are kept, so that a reload does not lose them: { read(), write(changes) }.
+ * then: called once the settings are closed. Gives a function that closes them.
  */
-export function showSettings(state, pages = [], first = null, { alone = false, key = null, unsaved = null } = {}) {
-  const all = [appearance(state), ...pages];
+export function showSettings(state, pages = [], first = null, { alone = false, key = null, unsaved = null, then = () => {} } = {}) {
+  const all = [...(state ? [appearance(state)] : []), ...pages];
   const body = el('div', { class: 'pane-body scroll' }), heading = el('h3'), bar = el('div', { class: 'save-bar', hidden: '' });
   const rows = new Map(), withheld = new Set();
   const trail = [];   // the pages gone through, for going back and forward; `step` is where in it the reader is
@@ -367,8 +368,9 @@ export function showSettings(state, pages = [], first = null, { alone = false, k
     el('div', { class: 'pane' }, el('header', { class: 'pane-head' }, alone ? null : el('button', { class: 'icon-button to-pages', 'aria-label': 'All settings', onclick: () => { if (mayClose()) frame.classList.add('at-pages'); } }, icon('back')), heading, closer()), body, bar));
   // Closing would lose what is not saved, so that is saved or discarded first.
   const mayClose = () => { if (dirty()) bar.classList.add('insist'); return !dirty(); };
-  const close = showOverlay(frame, { label: 'Settings', travel, mayClose });
-  const [page, item = null] = (first ?? 'appearance').split('/');
+  const close = showOverlay(frame, { label: 'Settings', travel, mayClose, onClose: then });
+  const [page, item = null] = (first ?? all[0].id).split('/');
   open(page, item, key);
   if (first === null) frame.classList.add('at-pages');
+  return close;
 }

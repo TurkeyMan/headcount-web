@@ -62,8 +62,8 @@ try {
   await told(page).waitFor();
   await page.getByText('have not been given a company there. Ask an administrator of the server for one.').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Try again' }).evaluate(button => button === document.activeElement), true, 'trying again is what Enter does');
-  assert.deepEqual([await page.getByRole('button', { name: 'Add a company' }).count(), await page.getByRole('button', { name: 'Sign out' }).count(), await page.getByRole('button', { name: 'Use a different Serve' }).count()], [0, 1, 1],
-    'one who may not add a company is not offered it; signing out and another server are');
+  assert.deepEqual([await page.getByRole('button', { name: 'Add a company' }).count(), await page.getByRole('button', { name: 'Users and access' }).count(), await page.getByRole('button', { name: 'Sign out' }).count(), await page.getByRole('button', { name: 'Use a different Serve' }).count()], [0, 0, 1, 1],
+    'one who is no administrator is offered neither a company to add nor who may open which; signing out and another server are');
   assert.deepEqual([await page.locator('.company-mark').count(), await page.getByText('Not up to date').count(), await page.getByText('Unknown company').count()], [0, 0, 0], 'no workspace, and nothing that reads as a fault');
   assert.deepEqual(asked, [], 'nothing of a company was asked of the server');
   if (shots) await page.screenshot({ path: `${shots}/no-company.png` });
@@ -137,7 +137,7 @@ try {
   assert.equal(await boss.getByRole('button', { name: 'Add a company' }).count(), 0, 'a server with no room does not offer it');
   adds = true;
   await boss.getByRole('button', { name: 'Try again' }).click();
-  await boss.getByText('work in none of its companies. Add one of your own, or have another administrator give you one.').waitFor();
+  await boss.getByText('work in none of its companies. Add one of your own, or give yourself access to one that is there.').waitFor();
   const add = boss.getByRole('button', { name: 'Add a company' });
   assert.equal(await add.evaluate(button => button === document.activeElement), true, 'adding one is what Enter does');
   await add.click();
@@ -172,6 +172,50 @@ try {
   await boss.unrouteAll({ behavior: 'ignoreErrors' });
   await boss.close();
   pass('an administrator without a company adds one where the server can take it, once, and it opens');
+
+  // 6. An administrator with no company, on a server that takes no other, gives themselves the one that is there and gets in.
+  grants.setGrant(1, 'fixture', null);
+  asked.length = 0;   // every other page is closed by now
+  const chief = await opened(admin.login, admin.password);
+  await told(chief).waitFor();
+  await chief.getByText('work in none of its companies. As an administrator of the server, you can give yourself access to one.').waitFor();
+  const access = chief.getByRole('button', { name: 'Users and access' });
+  assert.deepEqual([await chief.getByRole('button', { name: 'Add a company' }).count(), await access.evaluate(button => button === document.activeElement)], [0, true], 'who may open what is what Enter leads to');
+  await access.click();
+  const settings = chief.locator('.settings'), pages = () => settings.locator('nav button.row').allInnerTexts();
+  await settings.getByRole('heading', { name: 'Company access' }).waitFor();
+  assert.deepEqual(await pages(), ['Users', 'Company access'], 'the pages of the server alone, and none of a company or of the person');
+  // Closed with nothing given, it says the same as before.
+  await chief.keyboard.press('Escape');
+  await told(chief).waitFor();
+  assert.equal(await settings.count(), 0);
+  await access.click();
+  const theirs = () => chief.evaluate(() => [...document.querySelectorAll<HTMLTableRowElement>('.settings .things tbody tr')].filter(row => row.cells[0].textContent === 'fixture').map(row => row.cells[1].textContent));
+  await settings.getByRole('button', { name: 'Give access' }).waitFor();
+  assert.deepEqual(await theirs(), [], 'the list shows that they may open nothing');
+  await settings.getByRole('button', { name: 'Give access' }).click();
+  const form = settings.locator('.add-form');
+  await form.getByLabel('User', { exact: true }).selectOption({ label: admin.login });
+  await form.getByLabel('Company', { exact: true }).selectOption({ label: 'Fixture Company' });
+  await form.getByLabel('As which person of it (their handle)').fill('@operator');
+  await form.getByRole('button', { name: 'Give access' }).click();
+  await chief.waitForFunction(() => [...document.querySelectorAll<HTMLTableRowElement>('.settings .things tbody tr')].some(row => row.cells[0].textContent === 'fixture'));
+  assert.deepEqual(await theirs(), ['Fixture Company'], 'the access given is listed');
+  if (shots) await chief.screenshot({ path: `${shots}/no-company-access.png` });
+  assert.deepEqual(asked, [], 'nothing of a company is asked of the server while they have none');
+  await chief.keyboard.press('Escape');
+  await inside(chief);
+  // Left by the address while they are open, they close.
+  grants.setGrant(1, 'fixture', null);
+  await chief.reload();
+  await told(chief).waitFor();
+  await access.click();
+  await settings.getByRole('heading', { name: 'Company access' }).waitFor();
+  await chief.evaluate(() => { location.hash = '#/fixture?serve=' + encodeURIComponent('https://serve.example'); });
+  await chief.getByText('This address leads to a server you have not used here.').waitFor();
+  assert.equal(await settings.count(), 0, 'the pages of one server are not left over the form that asks for another');
+  await chief.close();
+  pass('an administrator without a company gives themselves one that is there, and gets in');
 
   assert.deepEqual(problems, [], 'no page error');
 } finally {

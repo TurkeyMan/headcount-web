@@ -6,10 +6,12 @@ import { createCompanyClient } from '../core/client.js';
 import { SignInRequired } from '../core/identity.js';
 import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
 import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
+import { asks } from './live/ask.js';
 import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
-import { liveSettings } from './live/settings.js';
+import { accessPages, liveSettings } from './live/settings.js';
 import { showNewCompany } from './shell/company-forms.js';
+import { showSettings } from './shell/settings.js';
 import { startShell } from './shell/shell.js';
 
 const app = document.getElementById('app');
@@ -352,17 +354,34 @@ async function enter(session, remember, late) {
 /**
  * Signed in, and no company of this server is theirs: they were given none, or the person they were there no longer works in
  * it. The address keeps the company it names, for when they are given it. One who may add a company can, and is its first person.
+ * An administrator of the server can give themselves one that is there: who may open what is theirs to say.
  */
 async function none(session, remember, late) {
   at = { ...goingTo(session.origin), companies: [], id: addressed().company, session, remember };
-  const inServer = serverCompanies(session.fetch), mayAdd = !secondary && await inServer.mayAdd();
+  const inServer = serverCompanies(session.fetch), admin = secondary ? null : await inServer.administers(), mayAdd = Boolean(admin?.adds);
   if (late()) return;
-  show(...heading('No company yet', mayAdd ? `You are signed in to ${nameOf(session)}, but work in none of its companies. Add one of your own, or have another administrator give you one.`
+  show(...heading('No company yet', mayAdd ? `You are signed in to ${nameOf(session)}, but work in none of its companies. Add one of your own, or give yourself access to one that is there.`
+    : admin ? `You are signed in to ${nameOf(session)}, but work in none of its companies. As an administrator of the server, you can give yourself access to one.`
     : `You are signed in to ${nameOf(session)}, but have not been given a company there. Ask an administrator of the server for one.`),
     el('div', { class: 'card choices' },
       mayAdd ? el('button', { class: 'primary', autofocus: true, onclick: () => onward(session, remember, () => addFirst(session, remember, inServer)) }, 'Add a company') : null,
-      el('button', { class: mayAdd ? null : 'primary', autofocus: !mayAdd, onclick: () => connect(session.origin) }, 'Try again')),
+      admin ? el('button', { class: mayAdd ? null : 'primary', autofocus: !mayAdd, onclick: () => access(session) }, 'Users and access') : null,
+      el('button', { class: admin ? null : 'primary', autofocus: !admin, onclick: () => connect(session.origin) }, 'Try again')),
     signOutLine(session), secondary ? null : elsewhere());
+}
+
+/**
+ * Shows an administrator who works in no company who may sign in to the server and what each may open: the pages the
+ * settings of a workspace have for it, which they have no workspace to find in. Closing them looks for a company again.
+ * They close by themselves when the address leads elsewhere.
+ */
+function access(session) {
+  const late = begin();
+  show();
+  styles(true);
+  let left = false;
+  const close = showSettings(null, accessPages(asks(session.fetch)), 'grants', { then: () => { stopWatching = () => {}; styles(false); if (!left && !late()) connect(session.origin); } });
+  stopWatching = () => { left = true; close(); };
 }
 
 /** Asks an administrator without a company for the one to add, and opens it. */
