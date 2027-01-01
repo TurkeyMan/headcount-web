@@ -75,11 +75,14 @@ try {
   assert.equal(await driven.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()), false);
   pass('what comes to wait while the person looks elsewhere is told once, and opens when clicked');
 
+  // The zoom is the person's, also when the app ends the moment after they change it.
+  await press('-');
+  await until(async () => await zoom() === -1, 'Ctrl and minus do not zoom');
   await driven.close();
   page = await driven.open();
   await page.locator('.shell').waitFor();
-  assert.equal(await zoom(), -0.5);
-  pass('the zoom is kept');
+  assert.equal(await zoom(), -1);
+  pass('the zoom is kept, also when the app ends right after it changed');
   assert.deepEqual(driven.problems, []);
 } catch (error) { console.error(error); process.exitCode = 1; } finally {
   await driven.close();
