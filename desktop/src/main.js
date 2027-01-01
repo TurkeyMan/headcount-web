@@ -125,7 +125,9 @@ async function run() {
   const telling = new Map();   // web contents -> { notices, count }
   app.on('browser-window-focus', () => { for (const [contents, { notices }] of telling) if (windows.inFront(contents)) notices.seen(); });
   const showCount = () => { if (process.platform !== 'win32') app.setBadgeCount([...telling.values()].reduce((sum, one) => sum + one.count, 0)); };
-  function waiting(contents, given) {
+  /** What a server is called: as it told the app itself, else by its address. The titles of its windows say the same. */
+  const calledOf = of => of.relay.name().slice(0, 80) || (of.origin === OWN ? nameOf(of) : new URL(of.origin).host);
+  function waiting(contents, given, of) {
     if (!windows.isMain(contents)) return;
     const { items = null, count = 0, badge = null, company = null } = given ?? {};
     if (!telling.has(contents)) {
@@ -133,7 +135,9 @@ async function run() {
       contents.once('destroyed', () => { telling.get(contents).notices.report(null); telling.delete(contents); showCount(); });
     }
     const one = telling.get(contents);
-    one.notices.report(items, windows.several() ? company : null);
+    // Where it needs saying, the page says which company and the app which server: no page has its news told as another server's.
+    const where = typeof company === 'string' ? company.slice(0, 100) : '';
+    one.notices.report(items, serving.size > 1 ? (where && where + ' · ') + calledOf(of) : windows.several() ? where : null);
     one.count = Number.isInteger(count) ? count : 0;
     if (process.platform !== 'win32') return showCount();
     const picture = typeof badge === 'string' && badge.length < 20_000 && badge.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(badge) : null;
@@ -235,7 +239,8 @@ async function run() {
     if (left.origin === OWN) await own.stop();
   });
 
-  for (const [name, act] of Object.entries({ waiting, 'signed-in': windows.signedIn, 'keep-layout': windows.keep, 'company-window': windows.companyWindow, carry: windows.carry, 'carry-back': windows.carryBack,
+  handle('waiting', { server: true }, (event, of, given) => waiting(event.sender, given, of));
+  for (const [name, act] of Object.entries({ 'signed-in': windows.signedIn, 'keep-layout': windows.keep, 'company-window': windows.companyWindow, carry: windows.carry, 'carry-back': windows.carryBack,
     drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, of, given) => act(event.sender, given));
   // The app ends once its own server has stopped, which waits for what its agents have in hand. Started again meanwhile,
   // it opens again after that.

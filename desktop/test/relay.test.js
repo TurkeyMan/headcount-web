@@ -51,6 +51,44 @@ test('signing in tells the page only that it worked; the credential goes with wh
   assert.ok(asked.every(one => one.redirect === 'error' && one.credentials === 'omit' && one.url.startsWith(ORIGIN + '/')));
 });
 
+test('what the server says it is called is heard as the page is told it, and not kept past the sign-in', async () => {
+  let name = 'North';
+  const { make, ask } = setUp({ answer: url => json(url.endsWith('/api/auth/me') ? { id: 7, server: { id: 'one', name } } : { server: { name: 'Elsewhere' } }) }), relay = make();
+  const heard = async path => { const told = await (await ask(relay, path)).json(); await new Promise(setImmediate); return [told.server.name, relay.name()]; };
+  assert.equal(relay.name(), '');
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right' });
+  assert.deepEqual(await heard('/api/auth/me'), ['North', 'North']);
+  assert.deepEqual(await heard('/api/state'), ['Elsewhere', 'North'], 'another answer named it');
+  name = 'Northern';
+  assert.deepEqual(await heard('/api/auth/me'), ['Northern', 'Northern'], 'a new name was not heard');
+  name = 7;
+  assert.deepEqual(await heard('/api/auth/me'), [7, ''], 'what is no text was taken for a name');
+  name = 'North';
+  await heard('/api/auth/me');
+  await ask(relay, '/api/auth/logout', {});
+  assert.equal(relay.name(), '');
+});
+
+test('what an ended sign-in is told late does not name the server', async () => {
+  let name = 'Before', holding = true, release;
+  const held = new Promise(resolve => { release = resolve; });
+  const { make, ask } = setUp({ answer: async () => { const said = json({ id: 7, server: { id: 'one', name } }); if (holding) { holding = false; await held; } return said; } }), relay = make();
+  const signIn = () => ask(relay, '/api/auth/login', { login: 'ada', password: 'right' });
+  await signIn();
+  const late = ask(relay, '/api/auth/me').then(answer => answer.json(), () => null);   // answered only after the next sign-in
+  await new Promise(setImmediate);
+  await ask(relay, '/api/auth/logout', {});
+  await signIn();
+  name = 'Now';
+  await (await ask(relay, '/api/auth/me')).json();
+  await new Promise(setImmediate);
+  assert.equal(relay.name(), 'Now');
+  release();
+  await late;
+  await new Promise(setImmediate);
+  assert.equal(relay.name(), 'Now', 'the server is called as a sign-in that ended was told');
+});
+
 test('a wrong password is said as the server said it', async () => {
   const { make, ask } = setUp();
   const refused = await ask(make(), '/api/auth/login', { login: 'ada', password: 'wrong' });
