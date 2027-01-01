@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
-import { CHOOSER, hostOf, isHere, OWN, pageHost, pageOf, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
+import { BESIDE, CHOOSER, hostOf, isHere, OWN, pageAt, pageHost, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { giveManners } from './manners.js';
@@ -45,8 +45,9 @@ async function run() {
   const program = ownProgram({ packaged: app.isPackaged, resources: process.resourcesPath, given: process.env.HEADCOUNT_OWN_SERVER });
   const own = program ? createOwnServer({ program }) : null;
   /**
-   * current: the server in use, or null until one is chosen. last: the one used before, offered when asking again.
-   * folder: where the app's own server is kept, once the person picked one or used it.
+   * current: the server the app was set up with, or null until one is chosen. last: the one used before, offered when
+   * asking again. folder: where the app's own server is kept, once the person picked one or used it. A server added beside
+   * the first is not written down: it is in use until it is left or the app ends.
    */
   let choices = { current: null, last: null, folder: null };
   /** A server's address as kept, or null where it can no longer be used, so that it is asked for again. */
@@ -55,41 +56,70 @@ async function run() {
   if (kept) choices = { current: usable(kept.current), last: usable(kept.last), folder: typeof kept.folder === 'string' ? kept.folder : null };
   const choose = next => { choices = { ...choices, ...next }; writeWhole(choicesFile, JSON.stringify(choices)); };
 
-  const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: host => `${SCHEME}://${host}/app/`,
-    make(options, { secondary }) {
+  /**
+   * The servers in use, by the host of their pages: { host, origin, relay, first }. No other has a way to it. `first`: the
+   * one the app was set up with, whose pages are where they always were and whose sign-in may be remembered. Each one added
+   * beside it has pages that share nothing with those of another, and no sign-in to it is kept.
+   */
+  const serving = new Map();
+  const isFirst = host => host === CHOOSER || serving.get(host)?.first === true;
+  /** Where the pages of a host are kept and answered. What is kept for the first server, and asked by its pages, is never where another's pages are. */
+  const partOf = host => isFirst(host) ? null : host === BESIDE ? 'another' : 'persist:' + host;
+  const sessionOf = host => { const part = partOf(host); return part ? session.fromPartition(part) : session.defaultSession; };
+  const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: pageAt, mayGo: (contents, host) => contents.session === sessionOf(host), lasting: host => isFirst(host),
+    make(options, { secondary, host }) {
       const window = new BrowserWindow({ ...options, show: false, title: 'Headcount', backgroundColor: '#17181a',
-        webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: secondary } });
+        webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: secondary, ...(partOf(host) ? { partition: partOf(host) } : {}) } });
       window.once('ready-to-show', () => window.show());
       return window;
     } });
   const vault = createVault({ file: join(app.getPath('userData'), 'sign-ins.json'), safeStorage });
+  /** Keeps nothing, for the sign-in to a server that was added. */
+  const nowhere = { available: false, getItem: () => null, setItem() { throw new Error('Nothing is kept for this server'); }, removeItem() {} };
   // What Chromium says of an address with no server behind it, or none that can be trusted.
   const NOWHERE = /ERR_(NAME_|CONNECTION_REFUSED|INTERNET_DISCONNECTED|ADDRESS_|CERT_|SSL_)/;
-  const relayTo = origin => {
+  const relayTo = (origin, first) => {
     const host = hostOf(origin);
-    return { host, origin, relay: createRelay({ core, origin, vault, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message), ended: ({ byPerson }) => windows.signedOut(host, byPerson),
+    return { host, origin, first, relay: createRelay({ core, origin, vault: first ? vault : nowhere, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message), ended: ({ byPerson }) => windows.signedOut(host, byPerson),
       fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) }) };
   };
-  /** The one server pages are served for, { host, origin, relay }, or null while one is being chosen. No other has a way to it. */
-  let serving = choices.current ? relayTo(choices.current) : null;
+  const files = createFiles(web);
+  // The page may put text on the clipboard. Everything else a web page can ask leave for is refused.
+  const allowed = new Set(['clipboard-sanitized-write']);
+  /**
+   * Answers what pages ask where they are kept: files of the app, and of a server what its relay gives. `mine(host)` says
+   * which hosts are answered there. A page so reaches no server but its own, whatever address it asks.
+   */
+  const answerIn = (part, mine) => {
+    part.setPermissionRequestHandler((contents, permission, answer) => answer(allowed.has(permission)));
+    part.setPermissionCheckHandler((contents, permission) => allowed.has(permission));
+    part.protocol.handle(SCHEME, async request => {
+      const url = new URL(request.url);
+      if (!mine(url.hostname)) return new Response('Not found', { status: 404 });
+      if (!url.pathname.startsWith('/api/')) return files(url.pathname);
+      const known = serving.get(url.hostname);
+      if (!known) return new Response('{"error":"No server is chosen"}', { status: 404, headers: { 'content-type': 'application/json' } });
+      // A server that cannot be reached is a request that failed, as in a browser, and not an answer.
+      try { return await known.relay.answer(request); } catch { return Response.error(); }
+    });
+  };
+  answerIn(session.defaultSession, isFirst);
+  answerIn(session.fromPartition('another'), host => host === BESIDE);
+  const answered = new Set();
+  /** Takes a server into use. */
+  const serve = one => {
+    serving.set(one.host, one);
+    if (!one.first && !answered.has(one.host)) { answered.add(one.host); answerIn(sessionOf(one.host), host => host === one.host && serving.get(host)?.first === false); }
+    return one;
+  };
+  if (choices.current) serve(relayTo(choices.current, true));
   /** The folder of the app's own server: the one it has, else one in the person's own folder that nothing else is in. */
   function ownFolder() {
     for (const name of choices.folder ? [] : ['Headcount', 'Headcount server']) try { return folderIn(join(app.getPath('home'), name)); } catch { /* something else is there */ }
     return choices.folder;
   }
   // Its page is opened at once, and what it asks waits for the server. Why one did not start is asked for by the page.
-  if (serving?.origin === OWN) own.start(choices.folder, true).catch(() => {});
-
-  const files = createFiles(web);
-  protocol.handle(SCHEME, async request => {
-    const url = new URL(request.url);
-    const known = url.hostname === serving?.host ? serving : null;
-    if (url.hostname !== CHOOSER && !known) return new Response('Not found', { status: 404 });
-    if (!url.pathname.startsWith('/api/')) return files(url.pathname);
-    if (!known) return new Response('{"error":"No server is chosen"}', { status: 404, headers: { 'content-type': 'application/json' } });
-    // A server that cannot be reached is a request that failed, as in a browser, and not an answer.
-    try { return await known.relay.answer(request); } catch { return Response.error(); }
-  });
+  if (serving.has(hostOf(OWN))) own.start(choices.folder, true).catch(() => {});
 
   // What waits on the person, told by the window of each company. It goes on reading while it is out of sight, or it could not tell.
   const telling = new Map();   // web contents -> { notices, count }
@@ -110,30 +140,51 @@ async function run() {
     BrowserWindow.fromWebContents(contents).setOverlayIcon(count > 0 && picture && !picture.isEmpty() ? picture : null, count > 0 ? `${Number(count)} waiting on you` : '');
   }
 
-  // The page may put text on the clipboard. Everything else a web page can ask leave for is refused.
-  const allowed = new Set(['clipboard-sanitized-write']);
-  session.defaultSession.setPermissionRequestHandler((contents, permission, answer) => answer(allowed.has(permission)));
-  session.defaultSession.setPermissionCheckHandler((contents, permission) => allowed.has(permission));
-
-  /** Answers `name` for the page that asks for a server, for the page of the server in use, or for both. */
+  /** The page that asks for a server: the one that sets the app up with its first, or the one that adds another. Else null. */
+  const asking = contents => { const host = windows.hostOf(contents); return host === BESIDE || host === CHOOSER && ![...serving.values()].some(one => one.first) ? host : null; };
+  /**
+   * Answers `name` for the page that asks for a server, for the page of a server in use, or for both, and gives `act` the
+   * server whose page it is, or null. A page is known by the window the app put it in and by where its pages are kept, and
+   * not by what it says: one that is no longer where the app has that window is told nothing.
+   */
   const handle = (name, { chooser = false, server = false }, act) => ipcMain.handle(name, (event, ...given) => {
-    const host = event.senderFrame === event.sender.mainFrame ? pageHost(event.senderFrame?.url) : null;
-    if (!(chooser && host === CHOOSER && !serving) && !(server && serving && host === serving.host)) throw new Error('Not asked by a page that may');
-    return act(event, ...given);
+    const host = event.senderFrame && event.senderFrame === event.sender.mainFrame ? pageHost(event.senderFrame.url) : null;
+    const bound = host !== null && host === windows.hostOf(event.sender) && event.sender.session === sessionOf(host);
+    const of = bound ? serving.get(host) ?? null : null;
+    if (!(chooser && bound && asking(event.sender)) && !(server && of)) throw new Error('Not asked by a page that may');
+    return act(event, of, ...given);
   });
-  const onThisComputer = () => serving !== null && (serving.origin === OWN || isHere(serving.origin));
-  handle('server', { chooser: true, server: true }, event => ({ address: serving?.origin === OWN ? 'this computer' : serving?.origin ?? null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender), here: onThisComputer(),
-    own: own && { folder: ownFolder(), used: serving?.origin === OWN, before: isOwn(ownFolder()), trouble: own.trouble } }));
-  handle('use-own-server', { chooser: true, server: true }, async () => {
-    const again = serving, folder = ownFolder();
+  const onThisComputer = of => of !== null && (of.origin === OWN || isHere(of.origin));
+  const nameOf = of => of.origin === OWN ? 'this computer' : of.origin;
+  /** The other servers in use, for the page of one to lead to: the host of their pages, and the address a person knows each by. */
+  const others = of => [...serving.values()].filter(one => one !== of).map(one => ({ host: one.host, address: nameOf(one) }));
+  const tellOthers = () => windows.tell('servers', host => others(serving.get(host) ?? null));
+  handle('server', { chooser: true, server: true }, (event, of) => ({ address: of ? nameOf(of) : null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender), here: onThisComputer(of), others: others(of),
+    own: own && { folder: ownFolder(), used: of?.origin === OWN, before: isOwn(ownFolder()), trouble: own.trouble } }));
+  /**
+   * Takes into use the server that the page of `contents` asked for and found, and shows its page there. The first server
+   * of the app is the one asked for on the page that sets the app up. One in use already is only gone to.
+   */
+  function arrive(contents, found, more = {}) {
+    const from = asking(contents), held = serving.get(found.host);
+    if (!from) return;   // the window went elsewhere meanwhile
+    if (held) return windows.toHost(contents, held.host, true);
+    if (found.first !== (from === CHOOSER)) return;
+    serve(found);
+    if (found.first) choose({ current: found.origin, last: found.origin, ...more }); else if (Object.keys(more).length) choose(more);
+    windows.go(contents, found.host);
+    tellOthers();
+  }
+  handle('use-own-server', { chooser: true, server: true }, async (event, again) => {
+    const folder = ownFolder();
     if (!own || again && again.origin !== OWN) throw new Error('Not asked by a page that may');
     if (!folder) return { error: 'Choose a folder to keep it in.' };
+    const first = asking(event.sender) === CHOOSER, held = serving.get(hostOf(OWN));
+    if (held && !again) { arrive(event.sender, held); return {}; }   // it runs already, and is only gone to
     try { await own.start(folder, again !== null); } catch (error) { return { error: error.message }; }
-    if (serving !== again) { if (serving?.origin !== OWN) await own.stop(); return {}; }   // another was asked for meanwhile, and answered first
     if (again) return {};
-    serving = relayTo(OWN);
-    choose({ current: OWN, last: OWN, folder });
-    windows.show(pageOf(OWN));
+    if (!event.sender.isDestroyed() && asking(event.sender)) arrive(event.sender, serving.get(hostOf(OWN)) ?? relayTo(OWN, first), { folder });
+    if (!serving.has(hostOf(OWN))) await own.stop();   // another was asked for there meanwhile, and answered first
     return {};
   });
   handle('choose-folder', { chooser: true }, async event => {
@@ -141,45 +192,51 @@ async function run() {
     if (canceled || !picked) return { folder: ownFolder(), before: isOwn(ownFolder()) };
     try { choose({ folder: folderIn(picked) }); return { folder: choices.folder, before: isOwn(choices.folder) }; } catch (error) { return { error: error.message }; }
   });
-  handle('use-server', { chooser: true }, async (event, address, exact) => {
+  handle('use-server', { chooser: true }, async (event, none, address, exact) => {
     let origin;
     try { origin = serverOrigin(address); } catch (error) { return { error: error.message }; }
+    const first = asking(event.sender) === CHOOSER;
+    // One in use is not asked again: it is gone to as it is.
     const ask = async origin => {
-      const next = relayTo(origin);
-      return { next, status: await next.relay.answer(new Request(origin + '/api/auth/status')).then(answer => answer.json(), () => null) };
+      const next = serving.get(hostOf(origin)) ?? relayTo(origin, first);
+      return { next, status: serving.has(next.host) ? { bootstrapped: true } : await next.relay.answer(new Request(origin + '/api/auth/status')).then(answer => answer.json(), () => null) };
     };
     let { next, status } = await ask(origin);
     // The web client may be there, which knows where its server is. What says nothing may be either, so an exact address is kept.
     const named = status?.bootstrapped === undefined || status.silent && !exact ? await serverNamedAt(origin, (url, init) => net.fetch(url, init)) : null;
     if (named && named !== origin) ({ next, status } = await ask(named));
-    if (serving) return {};   // another was asked for meanwhile, and answered first
+    if (event.sender.isDestroyed() || !asking(event.sender)) return {};   // another was asked for there meanwhile, and answered first
     if (typeof status?.bootstrapped !== 'boolean') return { error: `Could not reach a Headcount server at ${next.origin}${next.origin === origin ? '' : `, where ${origin} says it is`}. Check the address, and that the server is running.` };
-    serving = next;
-    choose({ current: next.origin, last: next.origin });
-    windows.show(pageOf(next.origin));
+    arrive(event.sender, next);
     return {};
   });
+  // From the page of one server, a person goes to another that is in use, or asks for one more. Nothing of the other comes
+  // back to the page that asks, and no server is started by it.
+  handle('go-to-server', { server: true }, (event, of, host) => { const to = typeof host === 'string' ? serving.get(host) : null; if (to && to !== of && windows.isMain(event.sender)) windows.toHost(event.sender, to.host); });
+  handle('another-server', { server: true }, event => { if (windows.isMain(event.sender)) windows.toHost(event.sender, BESIDE); });
   /** The folders an agent's session works in, asked of the server itself, so that a page cannot name others. */
-  const workFolders = of => {
-    const { origin, relay } = serving;
-    return foldersOf(path => relay.answer(new Request(origin + path)).then(answer => answer.ok ? answer.json() : null).catch(() => null), of);
-  };
-  handle('work-folders', { server: true }, async (event, of) => onThisComputer() ? onlyHere(await workFolders(of)) : []);
-  handle('reveal', { server: true }, async (event, of, path) => onThisComputer() && reveal(path, { folders: await workFolders(of), shell }));
-  handle('tone', { server: true }, (event, tone) => { if (windows.isMain(event.sender) && ['light', 'dark', 'system'].includes(tone)) nativeTheme.themeSource = tone; });
-  // Leaving a server signs out of it, whether or not the page did. The way to it is closed first.
-  handle('leave-server', { server: true }, async () => {
-    const left = serving;
-    serving = null;
+  const workFolders = ({ origin, relay }, of) => foldersOf(path => relay.answer(new Request(origin + path)).then(answer => answer.ok ? answer.json() : null).catch(() => null), of);
+  handle('work-folders', { server: true }, async (event, of, which) => onThisComputer(of) ? onlyHere(await workFolders(of, which)) : []);
+  handle('reveal', { server: true }, async (event, of, which, path) => onThisComputer(of) && reveal(path, { folders: await workFolders(of, which), shell }));
+  // The bars and menus of all windows go with the page the person has before them: light, dark, or as the device is. That
+  // page alone is heard, and what another says is neither followed nor kept. A page is asked again when it comes to the front.
+  app.on('browser-window-focus', () => windows.tellFront('in-front'));
+  handle('tone', { server: true }, (event, of, tone) => { if (windows.isMain(event.sender) && windows.inFront(event.sender) && ['light', 'dark', 'system'].includes(tone)) nativeTheme.themeSource = tone; });
+  // Leaving a server signs out of it, whether or not the page did. The way to it is closed first. Where it was the app's
+  // first, the next one asked for there is; no other takes its place.
+  handle('leave-server', { server: true }, async (event, left) => {
+    serving.delete(left.host);
     nativeTheme.themeSource = 'system';
     await left.relay.close();
-    choose({ current: null, last: left.origin });
-    windows.show(pageOf(null));
+    if (left.first) choose({ current: null, last: left.origin });
+    windows.left(event.sender, left.host, left.first || !serving.size ? CHOOSER : BESIDE);
+    windows.tellFront('in-front');
+    tellOthers();
     if (left.origin === OWN) await own.stop();
   });
 
   for (const [name, act] of Object.entries({ waiting, 'signed-in': windows.signedIn, 'keep-layout': windows.keep, 'company-window': windows.companyWindow, carry: windows.carry, 'carry-back': windows.carryBack,
-    drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, given) => act(event.sender, given));
+    drop: windows.drop, taking: windows.taking, received: windows.received, 'open-window': windows.openBeside, 'to-main': windows.toMain, 'close-window': windows.close })) handle(name, { server: true }, (event, of, given) => act(event.sender, given));
   // The app ends once its own server has stopped, which waits for what its agents have in hand. Started again meanwhile,
   // it opens again after that.
   let ending = null, again = false;
@@ -192,7 +249,8 @@ async function run() {
     const telling = setTimeout(sayStopping, 600);
     ending = own.stop().then(() => { clearTimeout(telling); if (again) app.relaunch(); app.quit(); });
   });
-  windows.start(pageOf(choices.current));
+  // The app opens on its first server, or asks for one. No other is in use at the start.
+  windows.start(pageAt(choices.current ? hostOf(choices.current) : CHOOSER));
 }
 
 /** Says why the app is not gone yet. */

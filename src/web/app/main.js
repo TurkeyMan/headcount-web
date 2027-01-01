@@ -19,6 +19,9 @@ const app = document.getElementById('app');
 // the page it is as if that server hosted it; the page only says which server to use.
 const desktop = globalThis.headcountDesktop ?? null;
 const server = desktop ? await desktop.server() : null;
+/** In the desktop app, the other servers in use: { host, address }. The app says when they change. */
+let beside = server?.others ?? [], renamed = null;
+desktop?.onServers(now => { beside = now; renamed?.(); });
 /** A window torn off from the main one. It opens the company of the window it came from, and has no sign-in of its own to ask for. */
 const secondary = Boolean(server?.window.secondary);
 /** The server a session is with, as a person would name it. */
@@ -523,7 +526,7 @@ async function open(session, remember, companies, company, late) {
   } : null });
   styles(true);
   const windows = desktop && { secondary, carried: server.window.carried, landing: server.window.landing, taking: desktop.taking, received: desktop.received, carry: desktop.carry, carryBack: desktop.carryBack, drop: desktop.drop, openWindow: desktop.openWindow, toMain: desktop.toMain,
-    close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView, tone: desktop.tone };
+    close: desktop.closeWindow, onCarriedOver: desktop.onCarriedOver, onLanded: desktop.onLanded, waiting: desktop.waiting, onOpenView: desktop.onOpenView, tone: desktop.tone, onInFront: desktop.onInFront };
   const old = carried, shown = thing?.address ? { ...thing, mode: old?.mode } : old;
   carried = null;
   // The post of a chat that an address named stays in the address while that chat is in use, so that a reload marks it again.
@@ -545,14 +548,17 @@ async function open(session, remember, companies, company, late) {
     if (!desktop) { history.pushState(null, '', addressOf(session, to)); told = location.hash; }
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
-  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: servers.length ? client.server?.name || hostOf(nameOf(session)) : null,
+  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? beside : servers).length ? client.server?.name || hostOf(nameOf(session)) : null,
     front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 
       ...(desktop ? { apart: { label: `Open ${one.name} in a new window`, run: () => desktop.companyWindow(one.id, true) } } : { href: addressOf(session, one), apart: { label: `Open ${one.name} in a new tab` } }) })),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
-    ...(desktop ? [] : ['divider',
+    ...(desktop ? secondary ? [] : ['divider',
+      ...beside.map(one => ({ label: 'Go to ' + hostOf(one.address), run: () => desktop.goToServer(one.host) })),
+      { label: 'Another server…', run: () => desktop.anotherServer() }]
+    : ['divider',
       ...servers.map(one => ({ label: 'Go to ' + hostOf(one), href: toServer(one), run: () => { wentTo(one, mine); location.hash = toServer(one); }, apart: { label: `Open ${hostOf(one)} in a new tab` } })),
       { label: 'Another server…', run: another }]),
     'divider',
@@ -564,7 +570,8 @@ async function open(session, remember, companies, company, late) {
   document.addEventListener('visibilitychange', visibility);
   // An address changed to one that names nothing goes back to saying what is in use.
   openThing = named => { if (named?.address) { marked = named.post != null ? named : null; shell.open(named); } else if (company) front(inUse); };
-  stopWatching = () => { openThing = null; shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+  renamed = shell.renamed;
+  stopWatching = () => { openThing = null; renamed = null; shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
 }
 
 /** Switches between the plain styles of the pages before sign-in and the styles of the workspace. */

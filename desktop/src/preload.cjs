@@ -7,7 +7,8 @@ const whenTold = name => act => { const told = (event, given) => act(given); ipc
 contextBridge.exposeInMainWorld('headcountDesktop', {
   /**
    * The server this page stands for, or null on the page that asks for one; the one last used; which window this is; `here`,
-   * whether it runs on this computer; and `own`, where the app can run a server itself: { folder, used, before, trouble }.
+   * whether it runs on this computer; `others`, the other servers in use, each { host, address }; and `own`, where the app
+   * can run a server itself: { folder, used, before, trouble }.
    */
   server: () => ipcRenderer.invoke('server'),
   /**
@@ -21,12 +22,21 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   /** Leaves this server and asks for another. */
   leaveServer: () => ipcRenderer.invoke('leave-server'),
+  /** Brings a window of another server in use to the front, or opens one. `host` is as `server()` gives it among `others`. Tells nothing. */
+  goToServer: host => ipcRenderer.invoke('go-to-server', String(host)).then(() => {}),
+  /** Opens the page that asks for one more server, beside this one. */
+  anotherServer: () => ipcRenderer.invoke('another-server').then(() => {}),
   /** The folders of this computer that an agent's session works in; `of` is { company, person, session }. None where the server runs on another. */
   workFolders: of => ipcRenderer.invoke('work-folders', of),
   /** Shows a file inside one of those in its folder. False where there is none. */
   reveal: (of, path) => ipcRenderer.invoke('reveal', of, path),
-  /** Whether the page is 'light' or 'dark', or follows the 'system', so that the bars and menus of the app's windows go with it. For the window of a company to say. */
+  /**
+   * Whether the page is 'light' or 'dark', or follows the 'system', so that the bars and menus of the app's windows go with it.
+   * For the window of a company to say, and heard only while the person has it before them: so it is said again when told
+   * that they do.
+   */
   tone: tone => ipcRenderer.invoke('tone', tone),
+  onInFront: whenTold('in-front'),
   // Windows. What is carried between them is a view: { address, title, ... }, made and read by the pages alone.
   /** The window shows this company; the windows that were open before come back. */
   signedIn: company => ipcRenderer.invoke('signed-in', company),
@@ -53,4 +63,6 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   onLanded: whenTold('landed'),
   /** The view at an address is to be opened here, as when its notification was clicked. */
   onOpenView: whenTold('open-view'),
+  /** The other servers in use are now these, as `server()` gives them among `others`. */
+  onServers: whenTold('servers'),
 });

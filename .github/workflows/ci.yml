@@ -251,7 +251,7 @@ jobs:
       # The server the app can run itself: the release pinned in desktop/server.json.
       - run: npm run get-server
         working-directory: desktop
-      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows && $ON_A_DESKTOP npm run test:companies && $ON_A_DESKTOP npm run test:manners && $ON_A_DESKTOP npm run test:own
+      - run: npm test && $ON_A_DESKTOP npm run test:app && $ON_A_DESKTOP npm run test:windows && $ON_A_DESKTOP npm run test:companies && $ON_A_DESKTOP npm run test:servers && $ON_A_DESKTOP npm run test:manners && $ON_A_DESKTOP npm run test:own
         working-directory: desktop
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server

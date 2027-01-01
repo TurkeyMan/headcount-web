@@ -23,7 +23,8 @@
     "make": "electron-forge make",
     "test:installed": "node test/installed.js",
     "test:windows": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/windows.ts",
-    "test:companies": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/companies.ts"
+    "test:companies": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/companies.ts",
+    "test:servers": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/servers.ts"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.1.2",

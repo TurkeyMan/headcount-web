@@ -222,6 +222,89 @@ test('two requests that find the sign-in spent renew it once', async () => {
   assert.equal(asked.filter(one => one.url.endsWith('/refresh')).length, 1);
 });
 
+/**
+ * Two servers that know nothing of each other, each with user 1 under the same name, and a vault they are both kept in.
+ * Each issues credentials that say whose they are, refuses any other, and remembers what was asked of it: the path, and
+ * whether the credential that came was its own. `hold(origin, path)` keeps answers to that path back until it is let go.
+ */
+function twoServers() {
+  const kept = new Map(), vault = { available: true, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: key => { kept.delete(key); } };
+  const held = new Map(), ended = { a: [], b: [] };
+  const servers = Object.fromEntries(['a', 'b'].map(name => {
+    const origin = `https://${name}.example`, asked = [], spent = new Set();
+    let issued = 0, ids = 0, revoked = false;
+    const pair = (who, remember = true) => ({ token: `${name}-${who}-token-${++issued}`, expires_at: new Date(Date.now() + 3600e3).toISOString(), ...(remember ? { refresh_token: `${name}-${who}-refresh-${issued}` } : {}) });
+    const fetch = async (url, init = {}) => {
+      assert.ok(url.startsWith(origin + '/'), 'asked of its own server only');
+      const path = url.slice(origin.length), body = path.startsWith('/api/auth/') && init.body ? JSON.parse(init.body) : null;
+      const came = init.headers?.authorization?.slice(7) ?? body?.refresh_token ?? null;
+      asked.push({ path, own: came === null ? null : came.startsWith(name + '-'), came });
+      await held.get(origin + path)?.wait;
+      if (path === '/api/auth/status') return json({ bootstrapped: true, remember_allowed: true });
+      if (path === '/api/auth/login') return body.password !== name + '-' + body.login ? json({ error: 'Not known' }, 401) : json(pair(body.login, body.remember));
+      if (path === '/api/auth/refresh') return revoked || spent.has(came) || !came?.startsWith(name + '-') ? json({ error: 'spent' }, 401) : (spent.add(came), json(pair(came.split('-')[1])));
+      if (path === '/api/auth/logout') return json({});
+      return revoked || !came?.startsWith(name + '-') || spent.has(came) ? json({ error: 'Sign in' }, 401) : json({ from: name, as: came.split('-')[1] });
+    };
+    const relay = createRelay({ core, origin, fetch, vault, newId: () => `${name}-id-${++ids}`, ended: how => ended[name].push(how) });
+    return [name, { origin, asked, relay, spend: () => { for (const one of asked) if (one.came) spent.add(one.came); }, revoke: () => { revoked = true; } }];
+  }));
+  const hold = (origin, path) => { let go; held.set(origin + path, { wait: new Promise(resolve => { go = resolve; }) }); return () => { held.delete(origin + path); go(); }; };
+  const ask = (relay, path, body) => relay.answer(new Request('app://page' + path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));
+  return { ...servers, kept, ended, hold, ask };
+}
+
+test('two servers with the same user share no sign-in: each is asked with its own, renews its own and ends alone', async () => {
+  const { a, b, kept, ended, ask } = twoServers();
+  await ask(a.relay, '/api/auth/login', { login: 'ada', password: 'a-ada', remember: true });
+  await ask(b.relay, '/api/auth/login', { login: 'ada', password: 'b-ada', remember: true });
+  assert.deepEqual([...kept.keys()].sort(), [core.credentialsKey(a.origin), core.credentialsKey(b.origin)]);
+  assert.deepEqual([await (await ask(a.relay, '/api/state')).json(), await (await ask(b.relay, '/api/state')).json()], [{ from: 'a', as: 'ada' }, { from: 'b', as: 'ada' }]);
+  // Both sign-ins are spent at the same moment, with requests of each under way.
+  a.spend(); b.spend();
+  const answers = await Promise.all([ask(a.relay, '/api/one'), ask(b.relay, '/api/one'), ask(a.relay, '/api/two'), ask(b.relay, '/api/two')]);
+  assert.deepEqual(await Promise.all(answers.map(one => one.json())), [{ from: 'a', as: 'ada' }, { from: 'b', as: 'ada' }, { from: 'a', as: 'ada' }, { from: 'b', as: 'ada' }]);
+  for (const one of [a, b]) assert.equal(one.asked.filter(({ path }) => path === '/api/auth/refresh').length, 1, 'each renews once');
+  // One of them refuses the sign-in from now on: that one ends and is forgotten, and the other goes on.
+  b.revoke();
+  assert.equal((await ask(b.relay, '/api/state')).status, 401);
+  assert.deepEqual([[...kept.keys()], ended.b, ended.a], [[core.credentialsKey(a.origin)], [{ byPerson: false }], []]);
+  assert.deepEqual(await (await ask(a.relay, '/api/state')).json(), { from: 'a', as: 'ada' });
+  // Signing out of the other leaves nothing of it either, and no server was ever shown a credential of the other.
+  await ask(a.relay, '/api/auth/logout', {});
+  assert.deepEqual([kept.size, ended.a, ended.b.length], [0, [{ byPerson: true }], 1]);
+  for (const one of [a, b]) assert.ok(one.asked.every(({ own }) => own !== false));
+});
+
+test('a renewal and a change that are answered after a sign-out and another sign-in touch neither', async () => {
+  const { a, b, kept, hold, ask } = twoServers();
+  await ask(a.relay, '/api/auth/login', { login: 'ada', password: 'a-ada', remember: true });
+  await ask(b.relay, '/api/auth/login', { login: 'ada', password: 'b-ada', remember: true });
+  const before = b.asked.length, ofB = kept.get(core.credentialsKey(b.origin));
+  // A change is under way, and a renewal for a second one, when the person signs out and someone else signs in.
+  const letChange = hold(a.origin, '/api/change'), change = ask(a.relay, '/api/change', { text: 'from ada' });
+  await new Promise(resolve => setImmediate(resolve));
+  a.spend();
+  const letRenew = hold(a.origin, '/api/auth/refresh'), second = ask(a.relay, '/api/second', { text: 'from ada too' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(a.asked.at(-1).path, '/api/auth/refresh');
+  const out = ask(a.relay, '/api/auth/logout', {});
+  await new Promise(resolve => setImmediate(resolve));
+  letRenew(); letChange();
+  await out;
+  const [first, other] = await Promise.all([change, second]);
+  assert.deepEqual([first.status, other.status], [401, 401], 'neither was carried out');
+  assert.equal(kept.has(core.credentialsKey(a.origin)), false, 'the renewal that came late restored nothing');
+  await ask(a.relay, '/api/auth/login', { login: 'bo', password: 'a-bo', remember: true });
+  assert.deepEqual(await (await ask(a.relay, '/api/state')).json(), { from: 'a', as: 'bo' });
+  assert.match(kept.get(core.credentialsKey(a.origin)), /a-bo-refresh/);
+  assert.doesNotMatch(kept.get(core.credentialsKey(a.origin)), /ada/);
+  assert.ok(a.asked.filter(({ path }) => path === '/api/change' || path === '/api/second').every(({ came }) => came.includes('-ada-')), 'what ada asked went with nothing of bo');
+  // The other server saw none of it, and its sign-in is as it was.
+  assert.deepEqual([b.asked.length, kept.get(core.credentialsKey(b.origin))], [before, ofB]);
+  assert.deepEqual(await (await ask(b.relay, '/api/state')).json(), { from: 'b', as: 'ada' });
+});
+
 test('an address is taken only where a password may be sent to it', () => {
   assert.equal(serverOrigin(' https://serve.example/some/page '), 'https://serve.example');
   assert.equal(serverOrigin('http://127.0.0.1:4780/'), 'http://127.0.0.1:4780');

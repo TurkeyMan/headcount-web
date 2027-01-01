@@ -7,6 +7,8 @@ import { createHash } from 'node:crypto';
 export const SCHEME = 'app';
 /** The host of the page that asks which server to use. It stands for no server. */
 export const CHOOSER = 'headcount';
+/** The host of the page that asks for a server to use beside those in use. It stands for no server either. */
+export const BESIDE = 'another';
 
 /** Whether `origin` is this computer by any of the names it has for itself, so that a server there has its paths here. */
 export const isHere = origin => /^((.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(7f[\da-f]{2}:[\da-f]+|0:0)\])$/.test(new URL(origin).hostname);
@@ -38,6 +40,7 @@ export const OWN = 'http://own-server.invalid';
 
 export const hostOf = origin => 's-' + createHash('sha256').update(origin).digest('hex').slice(0, 24);
 export const pageOf = origin => `${SCHEME}://${origin ? hostOf(origin) : CHOOSER}/app/`;
+export const pageAt = host => `${SCHEME}://${host}/app/`;
 /** The host whose page `url` is, or null where it is no page of the app. What a server answered is never one, though it has the same host. */
 export function pageHost(url) {
   try { const { protocol, hostname, pathname } = new URL(url); return protocol === SCHEME + ':' && pathname === '/app/' ? hostname : null; } catch { return null; }
