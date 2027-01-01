@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createKnowledgeSearch } from '../src/web/knowledge-base.mjs';
+import { createKnowledgeSearch } from '../../src/web/core/knowledge-search.js';
 
 const batch = (n, complete = true) => ({ articles: [], conversations: [], tickets: Array.from({ length: n }, (_, i) => ({ ref: `T-${i}` })),
   counts: { articles: 0, conversations: 0, tickets: n }, tags: [{ tag: 'shared', uses: n }], complete, continuation: complete ? null : 'next' });

@@ -1,7 +1,7 @@
-// The named server API: the request each name sends, that it covers what the current page asks of Serve,
-// and a pass through a real Serve with a signed-in client hosted at another origin.
+// The named server API: the request each name sends, and a pass through a real Serve with a signed-in client
+// hosted at another origin.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompanyContext } from '#headcount/company.ts';
@@ -9,9 +9,8 @@ import { registerCompany } from '#headcount/company-registration.ts';
 import { DB } from '#headcount/db.ts';
 import { Harness } from '#headcount/harness.ts';
 import { openWebCompanies } from '#headcount/web-companies.ts';
-import { startWeb } from '../fixtures/start-serve.ts';
+import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
-import { webDir } from '../../tools/server-checkout.ts';
 import { createApi } from '../../src/web/core/api.js';
 import { createCompanyClient } from '../../src/web/core/client.js';
 import { SignInRequired } from '../../src/web/core/identity.js';
@@ -113,29 +112,7 @@ assert.equal(api.files.attachment('A-3'), 'attachment/A-3');
 assert.equal(api.files.commandScreenshot(9), 'command-result/9/screenshot');
 pass('each name sends the request the server expects');
 
-// 2. Nothing the current page asks of Serve is missing from the names.
-{
-  const apiSource = readFileSync(join(webDir, 'core', 'api.js'), 'utf8');
-  const named = new Set([...apiSource.matchAll(/\b(?:run|query)\('([a-z_]+)'/g)].map(m => m[1]));
-  const routes = new Set([...apiSource.matchAll(/\b(?:read|ask|change)\((?:withQuery\()?[`']([a-z-]+)/g)].map(m => m[1]));
-  for (const head of ['project', 'session', 'staff', 'positions']) routes.add(head);   // folderPath builds these
-  const sources = readdirSync(webDir).filter(name => /\.(js|mjs|html)$/.test(name)).map(name => [name, readFileSync(join(webDir, name), 'utf8')] as const);
-  // The alternate page modes reach Serve through their own bindings and are not part of the ordinary page.
-  const alternate = new Set(['tickets.js', 'role-access.js', 'role-create.js', 'company-binding.js', 'company-message-transport.js',
-    'management-application.js', 'management-recovery.js', 'attention.js', 'attention-binding.js', 'login.html', 'serve-users.html']);
-  const missingTools = new Set<string>(), missingRoutes = new Set<string>();
-  for (const [name, source] of sources) {
-    if (alternate.has(name)) continue;
-    for (const match of source.matchAll(/\b(?:tool|kbTool|write)\(\s*'([a-z]+_[a-z_]+)'/g)) if (!named.has(match[1])) missingTools.add(`${match[1]} (${name})`);
-    for (const match of source.matchAll(/\b(?:api|read|readPost)\(\s*[`']([a-z-]+)[/?`']/g)) if (!routes.has(match[1])) missingRoutes.add(`${match[1]} (${name})`);
-  }
-  assert.deepEqual([...missingTools], [], 'tools the page uses that the API does not name');
-  assert.deepEqual([...missingRoutes], [], 'routes the page reads that the API does not name');
-  assert.ok(named.size > 40 && routes.size > 20, 'the scan found the API');
-  pass(`covers the current page: ${named.size} tools and ${routes.size} route families`);
-}
-
-// 3. A real Serve, reached by a client hosted at another origin.
+// 2. A real Serve, reached by a client hosted at another origin.
 const root = mkdtempSync(join(tmpdir(), 'headcount-core-api-'));
 const authDb = join(root, 'auth.db');
 const h = new Harness(new DB(new CompanyContext(join(root, 'company'), 'fixture')));

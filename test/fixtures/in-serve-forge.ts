@@ -19,7 +19,7 @@ export async function inServeForgeFixture(configured = true, { peer: withPeer = 
   const [{ Harness }, { DB }, { CompanyContext }, { registerCompany }, { openWebCompanies }, { GithubForge, openGithubForge },
     { startWeb }, { GithubTokenStore }] = await Promise.all([
     import('#headcount/harness.ts'), import('#headcount/db.ts'), import('#headcount/company.ts'), import('#headcount/company-registration.ts'),
-    import('#headcount/web-companies.ts'), import('#headcount/github-forge.ts'), import('./start-serve.ts'), import('#headcount/github-token-store.ts'),
+    import('#headcount/web-companies.ts'), import('#headcount/github-forge.ts'), import('#headcount/web.ts'), import('#headcount/github-token-store.ts'),
   ]);
   const company = (home: string, id: string, name: string) => {
     const ch = new Harness(new DB(new CompanyContext(home, id)));

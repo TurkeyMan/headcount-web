@@ -4,7 +4,7 @@ Headcount Web Client is the browser interface for [Headcount Serve](https://gith
 
 ## Hosting
 
-**Serve hosts the client.** Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL with `/app/` after it in your browser. The Serve URL alone still opens the older interface.
+**Serve hosts the client.** Point Serve's `--web-dir` flag or `HARNESS_WEB_DIR` at the absolute path to this checkout's `src/web` directory, then open the Serve URL with `/app/` after it in your browser. Serve has to be version 0.1.4 or later: an earlier one asks for the older interface and does not start on this folder.
 
 **Any file server hosts the client.** Serve `src/web` with any static file server and open `/app/`, for example:
 
@@ -18,9 +18,8 @@ Then open `http://127.0.0.1:8080/app/` and enter the Serve's address. The Serve 
 
 The client has two halves under `src/web`.
 
-- `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, drafts, local memory, formatting, routes, the words for member states, and the models behind views such as ticket filters, knowledge search, references and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
+- `core/` is everything non-visual: the server connection, sign-in identity, company addressing, the write journal, local memory, formatting, the words for member states, the layout of the workspace, and the models behind knowledge search and cost figures. Its modules import only each other and never touch the page. Browser services such as storage and `fetch` are passed in; `core/browser.js` is the one file that names browser globals. `test/core/boundary.ts` enforces this, and the core's own tests under `test/core` run in Node without a browser.
 - `app/` is the user interface, the same whether Serve or another file server hosts it. It loads the core by relative path; the core never imports it.
-- Everything else under `src/web` is the older interface, which only works when Serve hosts it. It is kept until the new one has taken its place.
 
 ## Using the core from a user interface
 
@@ -51,7 +50,7 @@ const stop = client.watch.state().subscribe(state => draw(state.value, state.err
 - `core/live.js` keeps shown values current. Views of the same thing share one value and one read; nothing is read while nobody watches or after `client.live.pause()`; a change made through the client refreshes what is watched at once.
 - Binary content such as attachments is fetched with `client.fetchFile(client.api.files.attachment(id))` and shown from the response, because a credential must not appear in a URL.
 
-## The new interface
+## The interface
 
 The interface under `src/web/app` has two entries, and any file server can host the folder, for example `python -m http.server` in `src/web`:
 
@@ -71,7 +70,7 @@ Both draw from a company of one shape: `app/sample/company.js` describes it, and
 
 ## The desktop app
 
-`desktop/` packs the new interface into an app for Windows and Linux. It opens on a page that asks which server to use; signing out and changing server are in the company menu.
+`desktop/` packs the interface into an app for Windows and Linux. It opens on a page that asks which server to use; signing out and changing server are in the company menu.
 
 - The page runs from the app's own files and asks `/api/...` where it stands. The main process answers by asking the chosen server (`desktop/src/relay.js`) and holds the sign-in, so the page never has a credential. A server needs no entry in `HARNESS_ALLOWED_ORIGINS` for it.
 - Each server has page addresses of its own, so what is kept for one is never read for another.
@@ -111,4 +110,4 @@ The runner looks for a sibling `headcount` checkout by default. Set `HEADCOUNT_S
 
 In PowerShell, set the browser install location with `$env:PLAYWRIGHT_BROWSERS_PATH = "0"` before running the install command. The test runner uses this location by default.
 
-To run specific tests, pass their paths after `npm test --`. The Chromium regression suite runs the TypeScript browser tests and companion UI checks. Historical evidence scripts run separately and may require Microsoft Edge, a specific upstream checkout, or explicit arguments. For direct invocation, set `HEADCOUNT_SERVER_DIR` and run `node --import ./tools/resolve-server.ts <script> [arguments]`. When a script launches another Node process, set `NODE_OPTIONS=--import=./tools/resolve-server.ts` so the child can also resolve Serve imports.
+To run specific tests, pass their paths after `npm test --`. To run one without the runner, set `HEADCOUNT_SERVER_DIR` and run `node --import ./tools/resolve-server.ts <script> [arguments]`. When a script launches another Node process, set `NODE_OPTIONS=--import=./tools/resolve-server.ts` so the child can also resolve Serve imports.

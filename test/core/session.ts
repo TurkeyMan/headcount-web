@@ -9,7 +9,7 @@ import { registerCompany } from '#headcount/company-registration.ts';
 import { DB } from '#headcount/db.ts';
 import { Harness } from '#headcount/harness.ts';
 import { openWebCompanies } from '#headcount/web-companies.ts';
-import { startWeb } from '../fixtures/start-serve.ts';
+import { startWeb } from '#headcount/web.ts';
 import { ServeAuth } from '#headcount/serve-auth.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { loadServeUser, SignInRequired } from '../../src/web/core/identity.js';
