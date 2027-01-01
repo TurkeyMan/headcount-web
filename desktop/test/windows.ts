@@ -112,6 +112,9 @@ try {
     await main.getByLabel('Theme').selectOption(theme);
     await main.keyboard.press('Escape');
   };
+  // The main window is the one the person has before them, whatever the desktop of the machine makes of it.
+  await driven.app.browserWindow(main).then(window => window.evaluate(one => { (globalThis as any).front = one; }));
+  await driven.app.evaluate(({ BrowserWindow }) => { const real = BrowserWindow.getFocusedWindow; (globalThis as any).realFront = () => { BrowserWindow.getFocusedWindow = real; }; BrowserWindow.getFocusedWindow = () => (globalThis as any).front; });
   await choose('amber');
   assert.equal(await tone(), 'dark');
   await torn.evaluate(() => (globalThis as any).headcountDesktop.tone('light'));
@@ -133,6 +136,7 @@ try {
   assert.equal(await tone(), 'dark', 'the window that went took no colours along');
   await choose('system');
   assert.equal(await tone(), 'system');
+  await driven.app.evaluate(() => (globalThis as any).realFront());
   pass('the menu of a tab does both, and the bars of the windows stay with the main one\'s colours');
 
   // A tab whose message is still being sent goes once that is settled, so a message that fails goes along with the reason.

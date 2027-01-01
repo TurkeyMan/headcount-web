@@ -30,17 +30,17 @@ import { badgeOf, waitingOn } from './waiting.js';
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }. `memory.ofWindow` is
  * the same for this window only.
  * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
- * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone } besides. A window torn off from
+ * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone, onInFront } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * `say`, when given, is one line the person is told as it opens. It covers nothing they need and goes by itself.
  * `show`, when given, is what to open at the start: { address, post } for a thing, or one post of a chat, and { mode } for a list.
  * `front(address)`, when given, is told what is in use, at the start and whenever that changes: an address, or null for nothing.
  * `linkOf` is what createWorkspace takes.
- * `server`, when given, is what the server is called: the person uses several, so the company is named with it.
+ * `server()`, when given, is what the server is called while the person uses several, so that the company is named with it, else null.
  * Gives { stop(), open({ address, post }) }: stop ends the app's hold on the page.
  */
 export function startShell(root, { company, memory, account = null, settings = [], windows = null, say = null, show = null, front = null, linkOf = null, server = null }) {
-  const called = () => company.company.name + (server ? ' · ' + server : '');
+  const called = () => { const of = server?.(); return company.company.name + (of ? ' · ' + of : ''); };
   // What is open, and which list shows, is each window's own through a reload. A new window starts with the last there was.
   const mine = key => memory.ofWindow?.read(key) ?? memory.read(key), keepMine = (key, value) => memory.ofWindow?.write(key, value);
   const state = createStore({ theme: 'system', ...memory.read('choices'), mode: MODES.find(one => one.id === show?.mode)?.id ?? mine('choices')?.mode ?? 'attention' });
@@ -184,7 +184,7 @@ export function startShell(root, { company, memory, account = null, settings = [
       const items = company.ready ? waitingOn(company) : null, count = company.attention.length, now = JSON.stringify([items, count]);
       if (now !== told) { told = now; windows.waiting({ items, count, badge: badgeOf(count), company: company.company.name }); }
     };
-    toldApp.push(company.revision.subscribe(tell), windows.onOpenView(workspace.open), () => windows.waiting({ items: null, count: 0 }));
+    toldApp.push(company.revision.subscribe(tell), windows.onOpenView(workspace.open), windows.onInFront(() => dress()), () => windows.waiting({ items: null, count: 0 }));
     tell();
   }
 
@@ -203,5 +203,5 @@ export function startShell(root, { company, memory, account = null, settings = [
   const inFront = now => { const view = L.focusedView(now); return view ? L.addressOf(view) : null; };
   const stopFront = front ? layout.subscribe((now, before) => { if (inFront(now) !== inFront(before)) front(inFront(now)); }) : () => {};
   front?.(inFront(layout.get()));
-  return { open, stop() { stopFront(); for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); removeEventListener('storage', followTheme); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
+  return { open, renamed() { drawRail(); if (!windows?.secondary) document.title = called() + ' – Headcount'; }, stop() { stopFront(); for (const stopLooking of lookings) stopLooking(); stopFollowing(); stopKeys(); removeEventListener('storage', followTheme); for (const stopOne of [...stopNaming, ...toldApp]) stopOne(); workspace.stop(); tone('system'); fill(root); } };
 }

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { driveApp, written } from './driver.ts';
+import { driveApp, serve, signIn, team, written } from './driver.ts';
 
 const program = process.env.HEADCOUNT_OWN_SERVER, shots = process.env.SCAFFOLD_SHOTS;
 assert.ok(program && existsSync(program), 'HEADCOUNT_OWN_SERVER must lead to the program of the server');
@@ -19,6 +19,11 @@ const folder = join(root, 'my companies', 'Headcount'), log = () => readFileSync
 const address = () => /^Headcount is answering at (\S+)/m.exec(log())![1];
 const answers = (url: string) => fetch(url + '/api/auth/status').then(() => true, () => false);
 const until = async (wanted: () => unknown, what: string) => { for (let tries = 0; !await wanted(); tries++) { assert.ok(tries < 200, what); await new Promise(done => setTimeout(done, 50)); } };
+const opened = async (act: () => Promise<unknown>): Promise<Page> => { const [page] = await Promise.all([driven.app.waitForEvent('window'), act()]); page.setDefaultTimeout(9000); return page; };
+const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+/** How often the server said that it answers: once for each time it was started. */
+const starts = () => log().match(/^Headcount is answering at /gm)?.length ?? 0;
+const remote = await serve(join(root, 'remote'), 'south', 'Bo');
 const pickFolder = (path: string | null) => driven.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: !path, filePaths: path ? [path] : [] }); }, path);
 
 try {
@@ -95,6 +100,26 @@ try {
   await page.locator('.company-mark[title="North Works"]').waitFor();
   pass('a server that does not start says why, and starts once it can');
 
+  // Another server is used beside it, in a window of its own. Its page can neither start nor stop the app's own, and
+  // leaving it leaves the app's own running. Asked for again there, the app's own is gone to as it runs.
+  const running = address(), started = starts();
+  let asks = await opened(() => account(page, 'Another server…'));
+  await asks.getByRole('heading', { name: 'On this computer' }).waitFor();
+  await asks.getByLabel('Serve address').fill(remote.url);
+  const beside = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  await signIn(beside, remote.account, false);
+  await team(beside, 'Bo');
+  assert.match(await beside.evaluate(() => (globalThis as any).headcountDesktop.useOwnServer().then(() => 'started', String)), /Not asked by a page that may/);
+  asks = await opened(() => account(beside, 'Sign out and change server…'));
+  await asks.getByRole('heading', { name: 'On this computer' }).waitFor();
+  await until(() => beside.isClosed(), 'the window of the server that was left is still there');
+  assert.deepEqual([await answers(running), starts()], [true, started], 'leaving another server left the app\'s own as it was');
+  await asks.getByRole('button', { name: 'Open', exact: true }).click();
+  await until(() => asks.isClosed(), 'the page that asked is still there');
+  assert.deepEqual([await answers(running), starts()], [true, started], 'it was gone to, and not started again');
+  await page.locator('.company-mark[title="North Works"]').waitFor();
+  pass('a server used beside the app\'s own neither starts nor stops it');
+
   await page.getByRole('button', { name: 'Company', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Sign out and change server…' }).click();
   await page.getByRole('heading', { name: 'On this computer' }).waitFor();
@@ -108,5 +133,6 @@ try {
   assert.deepEqual(driven.problems, []);
 } catch (error) { console.error(error); if (existsSync(join(folder, 'server.log'))) console.error(log()); process.exitCode = 1; } finally {
   await driven.close();
+  await remote.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 }

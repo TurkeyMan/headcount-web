@@ -52,7 +52,7 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['carry', 'carryBack', 'chooseFolder', 'closeWindow', 'companyWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onLanded', 'onOpenView', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'tone', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['anotherServer', 'carry', 'carryBack', 'chooseFolder', 'closeWindow', 'companyWindow', 'drop', 'goToServer', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onInFront', 'onLanded', 'onOpenView', 'onServers', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'tone', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');
@@ -66,6 +66,8 @@ try {
   };
   assert.equal(await page.title(), 'north company – Headcount');
   assert.equal(await tone(), 'system');
+  // The window is the one the person has before them, whatever the desktop of the machine makes of it.
+  await driven.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getFocusedWindow = () => BrowserWindow.getAllWindows()[0] ?? null; });
   await choose('Amber (dark, warm)');
   assert.equal(await tone(), 'dark');
   await shot(page, 'd2-amber');

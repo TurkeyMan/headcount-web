@@ -1,4 +1,4 @@
-// The windows of the app: one for each company the person has open, and those a tab was torn off into. Where each stood,
+// The windows of the app: one for each company the person has open, on each server in use, and those a tab was torn off into. Where each stood,
 // and what a torn-off one holds, is kept, so they come back. Carrying a tab from one window to another is followed here, since a page sees the
 // pointer only by its own edges.
 import { readJson, writeWhole } from './vault.js';
@@ -10,13 +10,15 @@ const inside = (point, box) => point.x >= box.x && point.x < box.x + box.width &
 const escaped = words => words.replace(/[&<>"]/g, sign => `&#${sign.charCodeAt(0)};`);
 
 /**
- * file: where to keep them. make(options, { secondary }): a new window on a page of the app. pageFor(host): the address of its page.
+ * file: where to keep them. make(options, { secondary, host }): a new window for the pages of a host. It can show those of
+ * another only where mayGo(contents, host) says so of its web contents. pageFor(host): the address of its page.
+ * lasting(host): whether the windows of a host come back when the app is started again; of others nothing is written down.
  * Every call from a page is by its web contents. `carried` is what a page says of a view: its address and title, and
  * whatever else the page that takes it needs; only its address and title are looked at here.
  * A company's window shows it whole, and its page may go from company to company. The torn-off windows of a company close
  * when its window closes or goes to another company, and come back with it. The app ends when the last window of a company is closed.
  */
-export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
+export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayGo = () => true, lasting = () => true }) {
   const kept = readJson(file) ?? {};
   // Web contents id -> { window, secondary, host, company }, and of a torn-off one { id, layout, carried, landing }. The company
   // of a window is null until its page shows one; `wanted` is the one it showed last, or is to show.
@@ -32,8 +34,8 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
   const stillThere = bounds => bounds && screen.getAllDisplays().some(({ workArea: area }) => bounds.x < area.x + area.width - 40 && bounds.x + bounds.width > area.x + 40 && bounds.y >= area.y - 10 && bounds.y < area.y + area.height - 40) ? bounds : null;
   function save() {
     clearTimeout(saving); saving = null;
-    const others = [...open.values()].filter(one => one.secondary && one.layout).map(asTorn);
-    writeWhole(file, JSON.stringify({ main: mainAt, companies: [...mains().filter(one => one.wanted).map(asCompany), ...companies], others: [...others, ...waiting] }));
+    const others = [...open.values()].filter(one => one.secondary && one.layout).map(asTorn), stays = one => lasting(one.host);
+    writeWhole(file, JSON.stringify({ main: mainAt, companies: [...mains().filter(one => one.wanted).map(asCompany), ...companies].filter(stays), others: [...others, ...waiting].filter(stays) }));
   }
   const asTorn = ({ id, host, company, layout, window }) => ({ id, host, company, layout, bounds: window.getNormalBounds() });
   const asCompany = ({ host, wanted, window }) => ({ host, company: wanted, bounds: window.getNormalBounds(), maximized: window.isMaximized() });
@@ -92,7 +94,19 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
     const one = add(stillThere(bounds) ?? {}, { secondary: false, host, company: null, wanted: company });
     if (maximized) one.window.maximize();
     one.window.loadURL(url);
-    one.window.webContents.on('did-navigate', (event, to) => { const { hostname } = new URL(to); if (hostname !== one.host) one.wanted = null; one.host = hostname; one.company = null; });
+    one.window.webContents.on('did-navigate', () => { one.company = null; });
+    return one;
+  }
+  /** Brings a window to the page of another host, which is the app's alone to do. Where it cannot show that page, a new one takes its place. */
+  function bring(one, host, url = pageFor(host)) {
+    if (!mayGo(one.window.webContents, host)) {
+      const to = openCompany(host, { bounds: one.window.getNormalBounds(), maximized: one.window.isMaximized() }, url);
+      one.window.destroy();
+      return to;
+    }
+    if (one.host !== host) one.wanted = null;
+    one.host = host; one.company = null;
+    one.window.loadURL(url);
     return one;
   }
   const toFront = ({ window }) => { if (window.isMinimized()) window.restore(); window.focus(); };
@@ -171,6 +185,10 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
       companies = companies.filter(one => one !== last);
       openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : mainAt, url);
     },
+    /** Tells the page of every window what `of(host)` gives for its host. */
+    tell(name, of) { for (const one of open.values()) send(one, name, of(one.host)); },
+    /** The host whose pages a window is for, as the app set it: what a page there says of itself does not change it. */
+    hostOf: contents => open.get(contents.id)?.host ?? null,
     /** Whether a page is that of a company's window, and not of a torn-off one. */
     isMain: contents => open.get(contents.id)?.secondary === false,
     /** Whether the person has the company of a page before them, in any of its windows. */
@@ -178,15 +196,45 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor }) {
       const one = open.get(contents.id), front = open.get(BrowserWindow.getFocusedWindow()?.webContents.id);
       return Boolean(one && front && (front === one || front.host === one.host && front.company === one.company));
     },
+    /** Tells the page of the company's window the person has before them. */
+    tellFront(name) {
+      const front = open.get(BrowserWindow.getFocusedWindow()?.webContents.id);
+      for (const one of mains()) if (front && (one === front || one.host === front.host && one.company === front.company)) send(one, name);
+    },
     /** Whether windows of more than one company are open. */
     several: () => mains().length > 1,
     /** Brings a window to the front with a view opened in it. */
     openIn(contents, address) { const one = open.get(contents.id); if (one) { toFront(one); send(one, 'open-view', address); } },
-    /** Brings the app to another page, in the one window of a company that then stays. */
-    show(url) {
-      const [stays, ...others] = mains();
-      for (const one of others) one.window.destroy();
-      stays?.window.loadURL(url);
+    /** Brings the window that asks to the page of another host. */
+    go(contents, host) { const one = open.get(contents.id); if (one && !one.secondary) bring(one, host); },
+    /**
+     * Brings a window of another host to the front, or opens one beside the window that asks. `leaving`: the window that
+     * asks has nothing more to show, and goes.
+     */
+    toHost(contents, host, leaving = false) {
+      const from = open.get(contents.id);
+      if (!from || from.secondary || from.host === host) return;
+      const there = mains().find(one => one.host === host);
+      if (there) toFront(there);
+      else {
+        const last = companies.find(one => one.host === host), at = from.window.getNormalBounds();
+        companies = companies.filter(one => one !== last);
+        toFront(openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : { bounds: leaving ? at : { ...at, x: at.x + 40, y: at.y + 40 } }));
+      }
+      if (leaving) from.window.destroy();
+      saveSoon();
+    },
+    /**
+     * A server is no longer in use. Its windows close, and nothing of them comes back. The window that asked for it, or else
+     * one of them, stays and shows the page of `host` instead.
+     */
+    left(contents, was, host) {
+      const asked = open.get(contents.id), stays = asked && !asked.secondary && asked.host === was ? asked : mains().find(one => one.host === was);
+      putAway(one => one.host === was);
+      waiting = waiting.filter(one => one.host !== was); companies = companies.filter(one => one.host !== was);
+      if (stays) bring(stays, host);
+      for (const one of mains()) if (one.host === was && !one.window.isDestroyed()) one.window.destroy();
+      saveSoon();
     },
     /**
      * Brings the window of a company to the front. Without one, opens it where `make` says so; else the window that asks is to

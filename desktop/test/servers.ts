@@ -1,0 +1,344 @@
+// Two servers side by side: each window is of one server, and nothing of one reaches the other.
+// Both have a company with the same id and a user with the same number and name, so that nothing but the server tells them apart.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
+import { driveApp, serve, signIn, team } from './driver.ts';
+
+const pass = (name: string) => console.log('PASS ' + name);
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-servers-')));
+
+type Asked = { method: string; path: string; origin: boolean; cookie: boolean; bearer: 'none' | 'own' | 'other' };
+/**
+ * Stands before a server and writes down what is asked of it: the path, whether an Origin or a cookie came, and whether
+ * the credential that came was one this server gave out. No credential is written down. It also answers a few paths of
+ * its own, to one who is signed in here, with what only this server has: its letter.
+ * `says` is what it tells of itself and of who is signed in: an ID of its own, or none as a server from before they had
+ * one; and the person's number moved by `person`, as for somebody else.
+ */
+async function before(behind: Awaited<ReturnType<typeof serve>>, letter: string) {
+  const asked: Asked[] = [], issued = new Set<string>(), json = { 'content-type': 'application/json' };
+  const says: { id: string | null; person: number } = { id: null, person: 0 };
+  const proxy = createServer((incoming, outgoing) => {
+    const parts: Buffer[] = [];
+    incoming.on('data', part => parts.push(part)).on('end', () => {
+      const body = Buffer.concat(parts), path = incoming.url!, given = incoming.headers.authorization?.replace(/^Bearer /, '') ?? null;
+      let renewing: string | null = null;
+      if (path === '/api/auth/refresh') try { renewing = JSON.parse(body.toString()).refresh_token ?? null; } catch { /* not ours to read */ }
+      const came = given ?? renewing;
+      asked.push({ method: incoming.method!, path, origin: 'origin' in incoming.headers, cookie: 'cookie' in incoming.headers, bearer: came === null ? 'none' : issued.has(came) ? 'own' : 'other' });
+      if (path.startsWith('/api/probe/')) {
+        if (!given || !issued.has(given)) return void outgoing.writeHead(401, json).end('{"error":"Sign in"}');
+        if (path === '/api/probe/download') return void outgoing.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.alloc(64 * 1024, letter));
+        return void outgoing.writeHead(200, json).end(JSON.stringify({ from: letter, took: path === '/api/probe/upload' ? body.length : body.toString() }));
+      }
+      const onward = request(behind.origin + path, { method: incoming.method, headers: { ...incoming.headers, host: new URL(behind.origin).host } }, answer => {
+        const who = path === '/api/auth/me' && answer.statusCode === 200;
+        if (!who && !/^\/api\/auth\/(login|refresh|setup)$/.test(path)) { outgoing.writeHead(answer.statusCode!, answer.headers); return void answer.pipe(outgoing); }
+        const whole: Buffer[] = [];
+        answer.on('data', part => whole.push(part)).on('end', () => {
+          let body = Buffer.concat(whole);
+          try {
+            const said = JSON.parse(body.toString());
+            if (who) body = Buffer.from(JSON.stringify({ ...said, id: said.id + says.person, ...(says.id ? { server: { id: says.id, name: '' } } : {}) }));
+            else for (const key of ['token', 'refresh_token']) if (typeof said[key] === 'string') issued.add(said[key]);
+          } catch { /* a refusal */ }
+          const headers = { ...answer.headers, 'content-length': String(body.length) };
+          delete headers['transfer-encoding'];
+          outgoing.writeHead(answer.statusCode!, headers).end(body);
+        });
+      });
+      onward.on('error', () => outgoing.destroy());
+      onward.end(body);
+    });
+  });
+  await new Promise<void>(listening => { proxy.listen(0, '127.0.0.1', listening); });
+  const origin = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port;
+  return { origin, host: new URL(origin).host, asked, says, account: behind.account, probes: () => asked.filter(one => one.path.startsWith('/api/probe/')).length,
+    close: () => new Promise<void>(closed => { proxy.closeAllConnections(); proxy.close(() => closed()); }) };
+}
+
+const [north, south] = [await serve(join(root, 'a'), 'north', 'Ada'), await serve(join(root, 'b'), 'north', 'Bo')];
+const [a, b] = [await before(north, 'a'), await before(south, 'b')];
+b.says.id = 'b-one';   // the first is a server from before they had IDs, the added one has its own
+const driven = driveApp(join(root, 'profile')), { problems } = driven;
+
+const until = async (what: string, holds: () => Promise<boolean> | boolean) => { for (let tries = 0; !await holds(); tries++) { assert.ok(tries < 160, what); await new Promise(done => setTimeout(done, 50)); } };
+const pages = () => driven.app.windows().filter(page => page.url().startsWith('app://'));
+const titles = async () => (await Promise.all(pages().map(page => page.title().catch(() => '')))).sort();
+const stand = async (...wanted: string[]) => { let now: string[] = []; await until(`the windows are not ${wanted}`, async () => String(now = await titles()) === String([...wanted].sort())).catch(error => { throw new Error(`${error.message} but ${now}`); }); };
+const opened = async (act: () => Promise<unknown>): Promise<Page> => { const [page] = await Promise.all([driven.app.waitForEvent('window'), act()]); page.setDefaultTimeout(9000); return page; };
+const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+const items = async (page: Page) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); const all = await page.getByRole('menuitem').allInnerTexts(); await page.keyboard.press('Escape'); return all.map(one => one.trim()); };
+const shut = (page: Page) => driven.app.browserWindow(page).then(window => window.evaluate(one => one.close()));
+// Which window the person has before them is what the test says, whatever the desktop of the machine makes of it. The app is told as it is by a real one.
+const lookAt = (page: Page | null) => page ? driven.app.browserWindow(page).then(window => window.evaluate(one => one.focus())) : driven.app.evaluate(() => { (globalThis as any).front = null; });
+const watchFront = () => driven.app.evaluate(({ app, BrowserWindow }) => {
+  BrowserWindow.getFocusedWindow = () => { const { front } = globalThis as any; return front && !front.isDestroyed() ? front : null; };
+  BrowserWindow.prototype.focus = function () { (globalThis as any).front = this; app.emit('browser-window-focus', {}, this); };
+});
+const front = () => driven.app.evaluate(() => (globalThis as any).front?.getTitle() ?? null);
+const bridge = (page: Page, call: string, ...given: unknown[]) => page.evaluate(([call, given]) => (globalThis as any).headcountDesktop[call as string](...given as unknown[]).then((said: unknown) => said ?? null, (refused: Error) => 'refused: ' + refused.message), [call, given] as const);
+const probe = (page: Page, what: string, body?: string) => page.evaluate(([what, body]) => fetch('/api/probe/' + what, body === undefined ? {} : { method: 'POST', body }).then(async answer => answer.ok ? what === 'download' ? new TextDecoder().decode((await answer.arrayBuffer()).slice(0, 1)) : (await answer.json()).from : answer.status), [what, body] as const);
+/** Asks `url` from where the pages of one server are kept, as a page there could: what comes of it. */
+const askFrom = (part: string | null, url: string, method = 'GET') => driven.app.evaluate(({ session }, [part, url, method]) =>
+  (part ? session.fromPartition(part) : session.defaultSession).fetch(url, { method, ...(method === 'POST' ? { body: 'x' } : {}) }).then(answer => answer.status, () => 0), [part, url, method] as const);
+/** Has the app load an address in a window, as no page can: what a window shows of an address that is not its own is seen so. */
+const forced = async (page: Page, url: string) => { await driven.app.browserWindow(page).then(window => window.evaluate((one, url) => one.loadURL(url).catch(() => {}), url)); await page.waitForURL(url); };
+const named = (company: string, server: string) => `${company} · ${server} – Headcount`;
+const choices = () => JSON.parse(readFileSync(join(root, 'profile', 'servers.json'), 'utf8'));
+const tone = () => driven.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+const typed = (page: Page) => page.locator('.stack.focused').getByLabel('Message');
+const chatWith = async (page: Page, name: string) => { await team(page, name); await page.locator('.navigator .row', { hasText: name }).first().click(); await typed(page).waitFor(); };
+const cookies = (part: string | null) => driven.app.evaluate(({ session }, part) => (part ? session.fromPartition(part) : session.defaultSession).cookies.get({}).then(all => all.length), part);
+const dress = async (page: Page, theme: string) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Theme').selectOption(theme);
+  await page.keyboard.press('Escape');
+};
+const remembered = () => Object.keys(JSON.parse(readFileSync(join(root, 'profile', 'sign-ins.json'), 'utf8')));
+
+try {
+  let first = await driven.open();
+  first.setDefaultTimeout(9000);
+  await watchFront();
+  await first.getByLabel('Serve address').fill(a.origin);
+  await first.getByRole('button', { name: 'Connect' }).click();
+  await signIn(first, a.account, true);
+  await team(first, 'Ada');
+  assert.equal(await first.title(), 'north company – Headcount');
+  assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
+
+  // 1. Another server is added from the company menu, in a window of its own. The first stays as it is.
+  let asks = await opened(() => account(first, 'Another server…'));
+  await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  assert.match(String(await bridge(asks, 'leaveServer')), /Not asked by a page that may/);
+  assert.match(String(await bridge(asks, 'goToServer', 'anything')), /Not asked by a page that may/);
+  assert.match(String(await bridge(asks, 'workFolders', { company: 'north', person: 'ada', session: 'S-1' })), /Not asked by a page that may/);
+  await asks.getByLabel('Serve address').fill(b.origin);
+  let second = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  await second.getByText(b.origin).waitFor();
+  await until('the page that asked is still there', () => asks.isClosed());
+  // A sign-in to a server that was added is not kept on this computer.
+  assert.equal(await second.getByLabel('Remember me on this device').count(), 0);
+  await signIn(second, b.account, false);
+  await team(second, 'Bo');
+  assert.equal(await second.locator('.navigator .row', { hasText: 'Ada' }).count(), 0);
+  assert.equal(await first.locator('.navigator .row', { hasText: 'Bo' }).count(), 0);
+  await stand(named('north company', a.host), named('north company', b.host));
+  assert.deepEqual([(await items(first)).filter(item => item.startsWith('Go to')), (await items(second)).filter(item => item.startsWith('Go to'))], [['Go to ' + b.host], ['Go to ' + a.host]]);
+  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null }, 'only the first server is written down');
+  assert.equal(remembered().length, 1);
+  pass('a second server is added in a window of its own; each window names its server, and only the first sign-in is kept');
+
+  // 2. Each page is kept apart from the other's, and is answered by its own server alone.
+  const [hostA, hostB] = [new URL(first.url()).hostname, new URL(second.url()).hostname], apart = 'persist:' + hostB;
+  assert.notEqual(hostA, hostB);
+  await first.evaluate(() => localStorage.setItem('probe', 'of a'));
+  assert.deepEqual(await second.evaluate(() => [localStorage.getItem('probe'), Object.keys(localStorage).filter(key => key.includes('serve-user')).length > 0]), [null, true]);
+  assert.deepEqual([await probe(first, 'read'), await probe(second, 'read')], ['a', 'b']);
+  // Asked where the pages of one server are kept, the other server's address leads nowhere, and that server hears nothing.
+  // The pages ask their servers all the while, so what is counted is what only this test asks.
+  const heard = () => [a.probes(), b.probes()];
+  let was = heard();
+  for (const method of ['GET', 'POST']) for (const path of ['/api/probe/read', '/api/probe/crossed', '/app/']) {
+    assert.equal(await askFrom(null, `app://${hostB}${path}`, method), 404, `the first server's pages reach the other at ${path}`);
+    assert.equal(await askFrom(apart, `app://${hostA}${path}`, method), 404, `the added server's pages reach the first at ${path}`);
+    for (const host of [hostA, hostB]) assert.equal(await askFrom('another', `app://${host}${path}`, method), 404, 'the page that asks for a server reaches one');
+  }
+  assert.deepEqual(heard(), was, 'none of it reached a server');
+  // The same asked of its own server arrives there, so the way asked is one that works.
+  assert.deepEqual([await askFrom(null, `app://${hostA}/api/probe/read`), await askFrom(apart, `app://${hostB}/api/probe/read`)], [200, 200]);
+  assert.deepEqual(heard(), [was[0] + 1, was[1] + 1]);
+  // A window made to load the other server's page shows none of it. What is there instead is told nothing by the app, and
+  // reaches neither server, though it has the address of a page.
+  was = heard();
+  await forced(second, `app://${hostA}/app/`);
+  assert.equal(await second.locator('.shell, form').count(), 0);
+  assert.match(String(await bridge(second, 'server')), /Not asked by a page that may/);
+  assert.match(String(await bridge(second, 'workFolders', { company: 'north', person: 'ada', session: 'S-1' })), /Not asked by a page that may/);
+  assert.match(String(await bridge(second, 'leaveServer')), /Not asked by a page that may/);
+  assert.equal(await second.evaluate(() => fetch('/api/probe/read').then(answer => answer.status, () => 0)), 404);
+  assert.deepEqual(heard(), was);
+  await forced(second, `app://${hostB}/app/`);
+  await team(second, 'Bo');
+  assert.equal(await probe(second, 'read'), 'b');
+  // What a page may ask of the app is answered for its own server: it cannot move the app, and learns of the other only where it is.
+  assert.match(String(await bridge(first, 'useServer', b.origin)), /Not asked by a page that may/);
+  assert.match(String(await bridge(second, 'useOwnServer')), /Not asked by a page that may/);
+  const told = await bridge(first, 'server') as { address: string; others: { host: string; address: string }[] };
+  assert.deepEqual([told.address, told.others], [a.origin, [{ host: hostB, address: b.origin }]]);
+  assert.equal(await bridge(first, 'goToServer', 'no-such-server'), null);
+  assert.equal(await bridge(first, 'goToServer', hostA), null);
+  assert.equal(pages().length, 2);
+  pass('the pages of each server are kept apart, reach no server but their own, and the app answers each for its own');
+
+  // 3. Going to the other server brings its window to the front, and makes no other.
+  await lookAt(first);
+  await account(first, 'Go to ' + b.host);
+  await until('the window of the other server did not come to the front', async () => await front() === named('north company', b.host));
+  await account(second, 'Go to ' + a.host);
+  await until('the window of the first server did not come to the front', async () => await front() === named('north company', a.host));
+  assert.equal(pages().length, 2);
+  pass('the company menu leads from each server to the window of the other');
+
+  // The bars of the windows go with the page the person has before them: light, dark, or as the device is. What any other
+  // page says of it changes nothing, then or later, and neither does a word that is none of the three.
+  await lookAt(first);
+  await dress(first, 'amber');
+  await until('the bars did not go dark with the page in front', async () => await tone() === 'dark');
+  assert.equal(await bridge(second, 'tone', 'light'), null);
+  assert.equal(await tone(), 'dark', 'a page that is not in front changed the bars');
+  await lookAt(second);
+  await until('the bars did not go with the page that came to the front', async () => await tone() === 'system');
+  for (const word of ['blue', 'Dark', '', null, ['dark'], { tone: 'dark' }]) assert.equal(await bridge(second, 'tone', word), null);
+  assert.equal(await tone(), 'system', 'a word that is no tone changed the bars');
+  await dress(second, 'midnight');
+  await until('the bars did not go dark', async () => await tone() === 'dark');
+  await dress(second, 'system');
+  await until('the bars did not go back to the device\'s', async () => await tone() === 'system');
+  await lookAt(null);
+  assert.equal(await bridge(first, 'tone', 'light'), null);
+  assert.equal(await bridge(second, 'tone', 'dark'), null);
+  assert.equal(await tone(), 'system', 'with no window in front a page changed the bars');
+  await lookAt(first);
+  await until('what was said with no window in front was kept, or the page in front was not asked', async () => await tone() === 'dark');
+  await dress(first, 'system');
+  await until('the bars did not go back to the device\'s', async () => await tone() === 'system');
+  pass('the bars of the windows go with the page in front, and no other page or word changes them');
+
+  // 4. Both are read, changed, sent to and fetched from at once, while windows come to the front, a tab is torn off and a
+  // window closes. Each answer is its own server's, and each server saw only its own sign-in.
+  const busy = (page: Page, rounds: number) => page.evaluate(async rounds => {
+    const got: unknown[] = [], ask = (what: string, body?: BodyInit) => fetch('/api/probe/' + what, body === undefined ? {} : { method: 'POST', body })
+      .then(async answer => answer.ok ? what === 'download' ? new TextDecoder().decode((await answer.arrayBuffer()).slice(0, 1)) : (await answer.json()).from : answer.status);
+    for (let round = 0; round < rounds; round++) got.push(...await Promise.all([ask('read'), ask('write', 'round ' + round), ask('upload', new Uint8Array(100_000)), ask('download')]));
+    return got;
+  }, rounds);
+  was = [a.probes(), b.probes()];
+  const both = Promise.all([busy(first, 25), busy(second, 25)]);
+  await lookAt(second);
+  await team(first, 'Ada');
+  await first.locator('.navigator .row', { hasText: 'Ada' }).first().click({ button: 'right' });
+  const torn = await opened(() => first.getByRole('menuitem', { name: 'Open in a new window' }).click());
+  await torn.locator('.tab .title', { hasText: 'Ada' }).waitFor();   // it holds the tab, so the window it came from is told so
+  await lookAt(torn);
+  assert.equal(new URL(torn.url()).hostname, hostA);
+  assert.equal(await probe(torn, 'read'), 'a');
+  await lookAt(first);
+  await shut(torn);
+  await until('the torn-off window is still there', () => torn.isClosed());
+  const [ofA, ofB] = await both;
+  assert.equal(await first.getByRole('dialog').count(), 0);
+  assert.deepEqual([[...new Set(ofA)], [...new Set(ofB)], ofA.length, ofB.length], [['a'], ['b'], 100, 100]);
+  assert.deepEqual([a.probes() - was[0], b.probes() - was[1]], [101, 100]);
+  // The window of the added server closes, and comes back from the menu of the first: it is signed in still, as the app holds its sign-in.
+  await shut(second);
+  await until('the window of the added server is still there', () => second.isClosed());
+  assert.equal(await probe(first, 'read'), 'a');
+  second = await opened(() => account(first, 'Go to ' + b.host));
+  await team(second, 'Bo');
+  assert.equal(await probe(second, 'read'), 'b');
+  for (const one of [a, b]) {
+    assert.deepEqual(one.asked.filter(asked => asked.origin || asked.cookie).map(asked => asked.path), [], 'no Origin and no cookie is ever sent');
+    assert.deepEqual(one.asked.filter(asked => asked.bearer === 'other').map(asked => asked.path), [], 'no server is shown a credential it did not give');
+    assert.ok(one.asked.filter(asked => asked.path.startsWith('/api/probe/')).every(asked => asked.bearer === 'own'));
+  }
+  // Something is typed for someone on the added server, and left unsent.
+  await chatWith(second, 'Bo');
+  await typed(second).fill('Left for Bo');
+  await until('what was typed is not kept', () => second.evaluate(() => Object.values(localStorage).some(value => value.includes('Left for Bo'))));
+  pass('asked of both at once through windows coming, going and torn off, each answers its own, and sees only its own sign-in');
+
+  // 5. Started again, the app has its first server alone, signed in as it was. The one that was added is not in use: nothing
+  // names it, there is no way to it, and it is asked nothing.
+  await first.waitForTimeout(600);   // where the windows stand is written down a moment after they move
+  await driven.close();
+  for (const name of ['servers.json', 'windows.json']) {
+    const kept = readFileSync(join(root, 'profile', name), 'utf8');
+    assert.ok(!kept.includes(b.origin) && !kept.includes(b.host) && !kept.includes(hostB), name + ' tells of the server that was added');
+  }
+  const heardOfB = b.asked.length;
+  first = await driven.open();
+  first.setDefaultTimeout(9000);
+  await watchFront();
+  await team(first, 'Ada');
+  await stand('north company – Headcount');
+  assert.equal(remembered().length, 1);
+  assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
+  assert.deepEqual((await bridge(first, 'server') as { others: unknown[] }).others, []);
+  assert.equal(await bridge(first, 'goToServer', hostB), null);
+  for (const part of [null, apart, 'another']) assert.notEqual(await askFrom(part, `app://${hostB}/api/probe/read`), 200, 'there is a way to the server that was added');
+  await first.waitForTimeout(1000);
+  assert.equal(pages().length, 1);
+  assert.equal(b.asked.length, heardOfB, 'the server that was added was asked something');
+  assert.deepEqual([await cookies(null), await cookies(apart)], [0, 0], 'a cookie is kept that could sign someone in');
+  // Added again, it is asked for as one never used: by its address, and then for a sign-in. What its pages kept on this computer is theirs again.
+  asks = await opened(() => account(first, 'Another server…'));
+  await asks.getByLabel('Serve address').fill(b.origin);
+  second = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  assert.equal(b.asked.slice(heardOfB).filter(asked => asked.bearer !== 'none').length, 0, 'something kept was sent to it');
+  assert.equal(await second.getByLabel('Remember me on this device').count(), 0);
+  await signIn(second, b.account, false);
+  await team(second, 'Bo');
+  assert.equal(await second.evaluate(() => Object.keys(localStorage).filter(key => key.includes('serve-user')).length > 0), true, 'what its pages kept is there again');
+  assert.equal(new URL(second.url()).hostname, hostB);
+  pass('started again, only the first server is in use and signed in; the added one is asked nothing until it is added again');
+
+  // What was typed there is its person's on that server again. At the same address and with the same sign-in, it is shown
+  // to nobody else: not where the server says it is another server, or no longer says which it is, or says somebody else is signed in.
+  await chatWith(second, 'Bo');
+  await until('what was typed for its person is not there again', async () => await typed(second).inputValue() === 'Left for Bo');
+  const signedInTo = async (says: Partial<typeof b.says>) => {
+    Object.assign(b.says, says);
+    await account(second, 'Sign out');
+    await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+    await signIn(second, b.account, false);
+    await chatWith(second, 'Bo');
+    await second.waitForTimeout(700);   // what is kept for a chat is in its box by now
+    return typed(second).inputValue();
+  };
+  assert.equal(await signedInTo({ id: 'b-two' }), '', 'a server that took the address is shown what was typed for the one before');
+  assert.equal(await signedInTo({ id: null }), '', 'a server that no longer says which it is is shown it');
+  assert.equal(await signedInTo({ id: 'b-one', person: 1000 }), '', 'somebody else on the server is shown it');
+  assert.equal(await signedInTo({ id: 'b-one', person: 0 }), 'Left for Bo', 'it is lost to the one who typed it');
+  pass('what was typed on the added server is there again for its person on that server, and for nobody else at its address');
+
+  // 6. Leaving the added server ends that sign-in alone. The first server goes on, and is the only one again.
+  was = [a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length];
+  asks = await opened(() => account(second, 'Sign out and change server…'));
+  await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  await until('the window of the server that was left is still there', () => second.isClosed());
+  assert.deepEqual([a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length], [was[0], was[1] + 1]);
+  assert.deepEqual([choices(), remembered().length], [{ current: a.origin, last: a.origin, folder: null }, 1]);
+  assert.equal(await askFrom(apart, `app://${hostB}/api/probe/read`), 404, 'there is no way left to that server');
+  // The address of its page, loaded once more, is no page, and is told nothing.
+  await forced(asks, `app://${hostB}/app/`);
+  assert.match(String(await bridge(asks, 'server')), /Not asked by a page that may/);
+  await forced(asks, 'app://another/app/');
+  await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  assert.equal(await probe(first, 'read'), 'a');
+  await until('the first server is still named with its address', async () => await first.title() === 'north company – Headcount');
+  assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
+  // The page that asks for another goes to the first when that is the one asked for, and is gone.
+  await asks.getByLabel('Serve address').fill(a.origin);
+  await asks.getByRole('button', { name: 'Connect' }).click();
+  await until('the page that asked is still there', () => asks.isClosed());
+  await until('the window of the first server did not come to the front', async () => await front() === 'north company – Headcount');
+  assert.equal(pages().length, 1);
+  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null });
+  pass('leaving the added server ends its sign-in alone, and asking for one in use only goes there');
+
+  assert.deepEqual(problems, []);
+} catch (error) { console.error(error); process.exitCode = 1; } finally {
+  await driven.close().catch(() => {});
+  await Promise.all([a.close(), b.close()]);
+  await Promise.all([north.close(), south.close()]);
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+}
