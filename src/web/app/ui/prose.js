@@ -6,27 +6,31 @@ import { linked } from './parts.js';
 
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+?\*\*|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*])|(?<![\w_])_[^_\s][^_\n]*?_(?![\w_])|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)\]]+)/;
 
-/** One line's words: code, strong and soft emphasis, links, and references. */
-export function inline(text, addressOf, labelOf) {
+/**
+ * One line's words: code, strong and soft emphasis, links, and references. `leads(url)`, when given, says whether an
+ * address in the text may become a link: one that may not stays as it was written.
+ */
+export function inline(text, addressOf, labelOf, leads = null) {
   return String(text).split(INLINE).flatMap((part, index) => {
     if (index % 2 === 0) return part ? linked(part, addressOf, labelOf) : [];
     if (part.startsWith('`')) return [el('code', {}, part.slice(1, -1))];
-    if (part.startsWith('**')) return [el('strong', {}, inline(part.slice(2, -2), addressOf, labelOf))];
-    if (part.startsWith('*') || part.startsWith('_')) return [el('em', {}, inline(part.slice(1, -1), addressOf, labelOf))];
+    if (part.startsWith('**')) return [el('strong', {}, inline(part.slice(2, -2), addressOf, labelOf, leads))];
+    if (part.startsWith('*') || part.startsWith('_')) return [el('em', {}, inline(part.slice(1, -1), addressOf, labelOf, leads))];
     const named = /^\[([^\]]+)\]\((.+)\)$/.exec(part), url = named ? named[2] : part.replace(/[.,;:!?]+$/, '');
+    if (leads && !leads(url)) return [part];
     return [el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, named ? named[1] : url), named ? '' : part.slice(url.length)];
   });
 }
 
 const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
 
-/** The elements of `text`. addressOf and labelOf are those of `linked` (see parts.js). */
-export function prose(text, addressOf, labelOf) {
-  const out = [], words = line => inline(line, addressOf, labelOf);
+/** The elements of `text`. addressOf and labelOf are those of `linked` (see parts.js), and `leads` that of `inline`. */
+export function prose(text, addressOf, labelOf, leads = null) {
+  const out = [], words = line => inline(line, addressOf, labelOf, leads);
   let paragraph = [], list = null, code = null, quote = [], table = null;
   const endParagraph = () => { if (paragraph.length) out.push(el('p', {}, paragraph.flatMap((line, index) => index ? [el('br'), ...words(line)] : words(line)))); paragraph = []; };
   const endList = () => { if (list) out.push(el(list.ordered ? 'ol' : 'ul', {}, list.items.map(item => el('li', {}, words(item))))); list = null; };
-  const endQuote = () => { if (quote.length) out.push(el('blockquote', {}, prose(quote.join('\n'), addressOf, labelOf))); quote = []; };
+  const endQuote = () => { if (quote.length) out.push(el('blockquote', {}, prose(quote.join('\n'), addressOf, labelOf, leads))); quote = []; };
   const endTable = () => {
     if (table) out.push(el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, table.head.map(cell => el('th', {}, words(cell))))),
       el('tbody', {}, table.rows.map(row => el('tr', {}, row.map(cell => el('td', {}, words(cell)))))))));

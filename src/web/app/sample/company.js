@@ -2,6 +2,7 @@
 // Addresses name things the workspace can open: chat/@handle, chat/C-n, ticket/T-n, pr/n, kb/slug, decision/D-n.
 
 import { resetsAt } from '../../core/format.js';
+import { pullShape } from '../live/pull.js';
 import { still } from '../ui/follow.js';
 import { createStore } from '../ui/store.js';
 import { ticketDetail } from './ticket-detail.js';
@@ -55,11 +56,11 @@ function crowd() {
 }
 
 export const pulls = [
-  ...Array.from({ length: 18 }, (unused, i) => ({ id: String(190 + i), title: 'Sample change ' + (i + 1), ticket: 'T-' + (441 + i), state: 'in review', author: 'ada' })).filter((unused, i) => i % 4 === 1),
-  { id: '186', title: 'Sign in from a separately hosted client', ticket: 'T-431', state: 'in review', author: 'ada' },
-  { id: '7', title: 'Complete the client core', ticket: 'T-428', state: 'merged', author: 'steve' },
-  { id: '9', title: 'Frame of the new interface', ticket: 'T-428', state: 'draft', author: 'steve' },
-];
+  ...Array.from({ length: 18 }, (unused, i) => ({ id: String(190 + i), title: 'Sample change ' + (i + 1), ticket: 'T-' + (441 + i), state: 'open' })).filter((unused, i) => i % 4 === 1),
+  { id: '186', title: 'Sign in from a separately hosted client', ticket: 'T-431', state: 'open' },
+  { id: '7', title: 'Complete the client core', ticket: 'T-428', state: 'merged' },
+  { id: '9', title: 'Frame of the new interface', ticket: 'T-428', state: 'draft' },
+].map(pull => ({ ...pull, label: '#' + pull.id, repo: 'example/client', number: pull.id, url: 'https://github.com/example/client/pull/' + pull.id, read: null }));
 
 /**
  * The models there are, by maker. key names the model's sign; its colour is its maker's. old marks one no longer current.
@@ -337,6 +338,20 @@ export const imports = {
 export const notice = 'Sample company. Nothing here is real or saved.';
 export const ticketOf = id => tickets.find(one => one.id === id);
 export const pullOf = id => pulls.find(one => one.id === id);
+/** What a server tells of a pull request when its tab opens, made up in the server's own form. */
+export const readPull = async id => {
+  const pull = pullOf(id), merged = pull.state === 'merged', hour = hours => new Date(Date.now() - hours * 3_600_000).toISOString();
+  return { at: new Date().toISOString(), ...pullShape({
+    about: { value: { pull_request: { title: pull.title, author: 'ada-example', state: merged ? 'closed' : 'open', draft: pull.state === 'draft', head_branch: 'ada/sample-change', base: 'main', mergeable: merged ? null : true,
+      commits: 2, changed_files: 14, additions: 320, deletions: 1180, labels: ['client'], requested_reviewers: merged ? [] : ['quinn-example'], created_at: hour(30), ...(merged ? { merged_at: hour(3), merged_by: 'riley-example' } : {}),
+      body: 'Makes the sample change.\n\n- The first part of it\n- The second part, with `code` in it\n\nNothing here is real.' } } },
+    checks: { value: { runs: [{ workflow: 'CI', status: 'completed', conclusion: 'success', url: 'https://github.com/example/client/actions/runs/1' },
+      { workflow: 'Installers', status: merged ? 'completed' : 'in_progress', conclusion: merged ? 'success' : null, url: 'https://github.com/example/client/actions/runs/2' }] } },
+    talk: { value: { observed_at: hour(0.1), threads: [{ is_resolved: true, comment_ids: [2] }],
+      reviews: [{ state: merged ? 'APPROVED' : 'CHANGES_REQUESTED', author: 'quinn-example', body: merged ? 'Good to go.' : 'One thing before this goes in, on the line I marked.', created_at: hour(5), url: pull.url }],
+      conversation: [{ comment_id: 1, author: 'ada-example', body: 'Rebased over main.', created_at: hour(4), url: pull.url, posted_by_headcount: true }],
+      inline: [{ comment_id: 2, author: 'quinn-example', body: 'This name says what it was, not what it is.', path: 'src/app/main.js', line: 42, created_at: hour(5), url: pull.url }] } } }) };
+};
 
 const inHours = hours => resetsAt(Date.now() + hours * 3_600_000);
 /**
@@ -421,7 +436,7 @@ export function describe(address) {
     if (p) return { kind: 'chat', icon: 'chats', title: p.name, subtitle: p.role, unread: p.unread ?? 0, person: p };
   }
   if (kind === 'chat') { const c = chats.find(one => one.id === id); if (c) return { kind: 'chat', icon: 'chats', title: c.title, subtitle: `${c.members.length} people`, unread: c.unread, chat: c }; }
-  if (kind === 'pr') { const pr = pulls.find(one => one.id === id); if (pr) return { kind: 'pull', icon: 'pull', title: `#${pr.id} ${pr.title}`, short: '#' + pr.id, pull: pr }; }
+  if (kind === 'pr') { const pr = pulls.find(one => one.id === id); if (pr) return { kind: 'pull', icon: 'pull', title: `${pr.label} ${pr.title}`, short: pr.label, pull: pr }; }
   if (kind === 'ticket') { const t = tickets.find(one => one.id === id); if (t) return { kind: 'ticket', icon: 'tickets', title: `${t.id} ${t.title}`, short: t.id, ticket: t }; }
   if (kind === 'kb') { const a = articles.find(one => one.slug === id); if (a) return { kind: 'article', icon: 'knowledge', title: a.title, article: a }; }
   if (kind === 'decision') { const d = decisions.find(one => one.id === id) ?? answered.find(one => one.id === id); if (d) return { kind: 'decision', icon: 'decision', title: `${d.id} Decision`, short: d.id, decision: d }; }

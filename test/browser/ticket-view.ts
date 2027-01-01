@@ -29,7 +29,7 @@ try {
   await openTicket('Sign in from a separately hosted client');
   assert.match(await ticket.locator('.now-line').innerText(), /Round 2 with the reviewer/);
   assert.match(await ticket.locator('.held-line').innerText(), /Ada asked for a test account/);
-  assert.deepEqual(await tiles(), ['SCOPE 5/6', 'RISKS 1/2', 'CHECKS 2/4', 'REVIEW Round 2 Changes requested', 'PULL REQUEST #186 in review', 'HELD BY T-425 not done yet']);
+  assert.deepEqual(await tiles(), ['SCOPE 5/6', 'RISKS 1/2', 'CHECKS 2/4', 'REVIEW Round 2 Changes requested', 'PULL REQUEST #186 open', 'HELD BY T-425 not done yet']);
   pass('a ticket says where it is, what holds it up, and sums up the rest in tiles');
 
   // Sections that still have something to do are open, with the settled items behind a line; the rest are closed and say what they hold.

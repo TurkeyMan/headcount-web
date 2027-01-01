@@ -6,6 +6,7 @@ import { ago, resetsAt, when } from '../../core/format.js';
 import { handleFromName, restLine, startLine, STATE_LABEL, WAIT_WHY } from '../../core/staff.js';
 import { createStore } from '../ui/store.js';
 import { fullnessOf } from './fullness.js';
+import { answered, followed, lacks, pullId, pullLabel, pullName, pullShape } from './pull.js';
 import { stoppedOf } from './stopped.js';
 import { burnScope, costOf, spendOf } from './spend.js';
 
@@ -137,9 +138,15 @@ export function createLiveCompany({ client, name, files = null }) {
   const ticketFrom = t => ({ id: t.ref, title: t.title, status: statusWord(t.status), assignee: bare(t.assignee), project: t.project ? t.project.replace(/^P:/, '') : '', now: t.now ?? '',
     priority: t.priority, kind: t.kind });
   const seen = summary => { if (summary) seenTickets.set(summary.ref, ticketFrom(summary)); return summary?.ref ?? null; };
-  const pullFrom = (number, url, title, pullState) => {
-    const id = String(number), known = pulls.get(id);
-    pulls.set(id, { id, url, title: title || known?.title || '', state: pullState ?? known?.state ?? 'unknown', ticket: known?.ticket ?? null, author: known?.author ?? null });
+  /**
+   * Notes a pull request the server named, and gives what it is known by here (see pullId). `known` holds what that place
+   * told of it: { label, title, state, ticket, age }; what it did not tell stays as it was known before, and a title
+   * GitHub itself gave (`titled`) stays over one a ticket noted.
+   */
+  const pullFrom = (url, known = {}) => {
+    const id = pullId(url), before = pulls.get(id), { repo, number } = pullName(id);
+    pulls.set(id, { id, url, repo, number, label: known.label || before?.label || pullLabel(id), title: before?.titled ? before.title : known.title || before?.title || '', titled: before?.titled ?? false, state: known.state ?? before?.state ?? 'unknown',
+      ticket: known.ticket ?? before?.ticket ?? null, read: known.age == null ? before?.read ?? null : new Date(Date.now() - known.age * 1000).toISOString() });
     return id;
   };
 
@@ -199,7 +206,7 @@ export function createLiveCompany({ client, name, files = null }) {
       // any other time it is shown as it will wake, and `until` holds what it has until then. Older servers tell none.
       const next = p.kind === 'agent' && !IN_A_TURN.includes(p.state) ? pendingOf(p.model?.pending) : null;
       const model = next ? next.name ?? DEFAULT_MODEL : p.model?.name ?? null;
-      for (const link of p.pr_links ?? []) pullFrom(link.number, link.url, link.label, link.stale ? 'unknown' : link.state);
+      const prs = (p.pr_links ?? []).map(link => pullFrom(link.url, { label: link.label, state: link.stale ? 'unknown' : link.state, ticket: p.ticket, age: link.age_seconds }));
       return { handle: p.handle, name: p.display || p.name || p.handle, role: p.positions.map(position => position.title).join(', '), kind: p.kind,
         rank: Math.max(0, s.org.findIndex(role => role.slug === p.positions[0]?.slug)), pool: p.positions.find(position => position.kind === 'worker')?.slug ?? null,
         state: p.kind === 'human' ? 'human' : p.state === 'queued' && full ? 'crowded' : p.state, reportsTo: managerOf(p), unread: 0,
@@ -210,7 +217,7 @@ export function createLiveCompany({ client, name, files = null }) {
         // Serve reckons warmth from the end of the last turn, so it goes cold during a long one; a turn in progress keeps the cache warm.
         warmth: p.kind !== 'agent' ? null : p.state === 'working' ? 'warm' : WARMTH[p.warmth?.state] ?? 'none',
         moved: p.kind === 'agent' ? movedOf(p.model_moved) : null, stop: p.kind === 'agent' && p.state === 'flagged' ? stopNow(p) : null,
-        live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs: (p.pr_links ?? []).map(link => String(link.number)) };
+        live: Boolean(p.live), doing: doing(p), bound: p.ticket && p.live !== false ? [p.ticket] : [], tickets: [], prs };
     };
     people = active.map(shapeOf);
     // Those who have retired stand apart from the team, the latest first.
@@ -328,7 +335,39 @@ export function createLiveCompany({ client, name, files = null }) {
 
   const titles = new Map();   // of tickets known by no more than that
   const ticketOf = id => tickets.find(one => one.id === id) ?? seenTickets.get(id) ?? null;
-  const pullOf = id => pulls.get(id) ?? null;
+  /** A pull request by the name it has here. A bare number, as a tab kept from before they had such names, is the one pull request of that number, if there is one. */
+  const pullOf = id => pulls.get(id) ?? (/^\d+$/.test(id) ? (same => same.length === 1 ? same[0] : null)([...pulls.values()].filter(one => one.number === id)) : null);
+  /** One that no list has told of, as in a tab kept through a reload: its name says its repository and number, and so where it is. Null for a name that says neither. */
+  const pullNamed = id => { const { repo, number } = pullName(id); return repo ? { id, url: `https://github.com/${repo}/pull/${number}`, repo, number, label: pullLabel(id), title: '', titled: false, state: 'unknown', ticket: null, read: null } : null; };
+  /**
+   * What the server tells of a pull request beyond its state (see pullShape), with `at`, when it was asked. GitHub is
+   * asked each time, which takes a moment and can be refused: so only when its tab opens or the reader asks `again`,
+   * never on a timer. A tab opened twice within two minutes is told what the first was, and one opened while another
+   * still waits for GitHub waits with it. What it says of the title and state is kept, so the lists show it too.
+   */
+  const pullsRead = new Map(), pullsAsked = new Map();
+  async function readPull(id, { again = false } = {}) {
+    const last = pullsRead.get(id);
+    if (!pulls.has(id)) { const named = pullNamed(id); if (!named) throw new Error('This pull request is not known here.'); pulls.set(id, named); }
+    if (last && !again && Date.now() - Date.parse(last.at) < 120_000) return last;
+    if (!pullsAsked.has(id)) pullsAsked.set(id, askPull(id).finally(() => pullsAsked.delete(id)));
+    return pullsAsked.get(id);
+  }
+  async function askPull(id) {
+    const known = pulls.get(id);
+    // A server from before it could be asked such a thing has no answer to give: that is nothing told, not a refusal.
+    const part = asked => asked.then(answered, error => lacks(error) ? null : { refused: error.message });
+    const github = first => part(followed(first, operation => client.api.pulls.read(operation, ending.signal), { signal: ending.signal }));   // no longer than the company is open
+    const [about, checks, talk] = await Promise.all([github(client.api.pulls.get(known.url)), github(client.api.pulls.checks(known.url)), part(client.api.pulls.comments(known.url))]);
+    const told = { ...pullShape({ about, checks, talk }), at: new Date().toISOString() };
+    // Where GitHub's own title was not told, the ticket it belongs to may have noted one.
+    const noted = told.about?.title || known.title || !known.ticket ? null
+      : await client.api.tickets.get(known.ticket).then(t => t.code_refs?.find(reference => reference.pr_url && pullId(reference.pr_url) === id)?.title ?? null, () => null);
+    if (told.state || told.about?.title || noted) pulls.set(id, { ...pulls.get(id), title: told.about?.title || known.title || noted, titled: Boolean(told.about?.title) || known.titled,
+      ...(told.state ? { state: told.state, read: told.at } : {}) });
+    pullsRead.set(id, told);
+    return told;
+  }
   /** The outcome of a change to a ticket. Either way the ticket is read again: a change whose answer was lost may have been made. */
   const thenRead = (id, change) => change.finally(() => { if (id) client.watch.ticket(id).refresh?.(); ticketPage.refresh?.(); });
 
@@ -345,8 +384,8 @@ export function createLiveCompany({ client, name, files = null }) {
       rounds: review ? [{ round: review.round, reviewer: bare(review.reviewer), verdict: review.result ? VERDICT[review.result.verdict] ?? 'pending' : 'pending',
         when: review.submitted_at ? ago(review.submitted_at) : '', note: review.result?.summary ?? 'With the reviewer.',
         findings: (review.result?.findings ?? []).map(finding => ({ text: `${finding.priority} · ${finding.location}: ${finding.change}`, fixed: false })) }] : [],
-      prs: t.code_refs.filter(reference => reference.pr_url).map(reference => pullFrom(reference.pr_url.split('/').pop(), reference.pr_url, reference.title)),
-      code: t.code_refs, may: { code: !!t.can_edit_code_refs },
+      prs: t.code_refs.filter(reference => reference.pr_url).map(reference => pullFrom(reference.pr_url, { label: reference.pr_label, title: reference.title, ticket: t.ref })),
+      code: t.code_refs.map(reference => reference.pr_url ? { ...reference, pull: pullId(reference.pr_url) } : reference), may: { code: !!t.can_edit_code_refs },
       kind: t.kind === 'task' ? null : t.kind, due: t.due_at?.slice(0, 10), milestone: t.milestone, from: seen(t.origin), folders: t.workdirs ?? [], spend: spendOf(t.spend),
       issue: t.forge_issue ? { url: t.forge_issue.issue_url, name: t.forge_issue.issue_url.replace('https://github.com/', '').replace('/issues/', '#') } : null,
       // What a run left in the vault is linked as well, and stands with the run already.
@@ -428,7 +467,7 @@ export function createLiveCompany({ client, name, files = null }) {
     get ready() { return got.has('company') && got.has('chats'); },
     /** How many agents work, in words, while the server can run no more of them and the next has to wait; else null. */
     get full() { return full; },
-    revision, addressOfRef, ticketOf, pullOf,
+    revision, addressOfRef, ticketOf, pullOf, readPull,
     /** Said in the navigator while something cannot be read. */
     get notice() { return [...trouble.values()].join(' · ') || null; },
 
@@ -834,7 +873,7 @@ export function createLiveCompany({ client, name, files = null }) {
         if (other) return { kind: 'chat', icon: 'chats', title: [`@${bare(me)} ↔ @${other.handle}`, `@${other.handle} ↔ @${bare(me)}`].includes(chat.title) ? other.name : chat.title, subtitle: other.role, unread: chat.unread, chat, person: other };
         return { kind: 'chat', icon: 'chats', title: chat.title, subtitle: chat.peer ? `With @${chat.members.find(one => one.includes(':')) ?? 'someone'}, of another company` : `${chat.members.length} people`, unread: 0, chat }; }
       if (kind === 'ticket') { const ticket = ticketOf(id) ?? { id, title: titles.get(id) ?? id, status: '', assignee: null, project: '', now: '' }; return { kind: 'ticket', icon: 'tickets', title: `${ticket.id} ${ticket.title}`, short: ticket.id, ticket }; }
-      if (kind === 'pr') { const pull = pullOf(id); if (pull) return { kind: 'pull', icon: 'pull', title: `#${pull.id} ${pull.title}`, short: '#' + pull.id, pull }; }
+      if (kind === 'pr') { const pull = pullOf(id) ?? pullNamed(id); if (pull) return { kind: 'pull', icon: 'pull', title: [pull.label, pull.title].filter(Boolean).join(' '), short: pull.label, pull }; }
       if (kind === 'kb') { const article = articles.find(one => one.slug === id) ?? { slug: id, title: id, tags: [] }; return { kind: 'article', icon: 'knowledge', title: article.title, article }; }
       if (kind === 'cost') { const name = id === 'all' ? null : id[0] === '@' ? personOf(id.slice(1))?.name ?? id : id.replace(/^P:/, ''); return { kind: 'cost', icon: 'cost', title: name ? 'Cost of ' + name : 'Cost', of: id }; }
       if (kind === 'limits') return { kind: 'limits', icon: 'gauge', title: 'Limits over time' };

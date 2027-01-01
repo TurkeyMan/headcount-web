@@ -57,7 +57,7 @@ export function createNavigator(root, { sample, isOpen, onOpen, onJump, onAttent
    * are doing or why they are not. What is in hand opens on its own; the rest of the row opens the chat.
    */
   function personRow(p, depth, reports) {
-    const hand = inHand(p).flat(), folded = view.folded.has(p.handle);
+    const hand = inHand(p, sample.pullOf).flat(), folded = view.folded.has(p.handle);
     return el('div', { class: 'row tall person' + (isOpen('chat/@' + p.handle) ? ' open' : ''), role: 'link', tabindex: '0', dataset: { address: 'chat/@' + p.handle } },
       Array.from({ length: depth }, () => el('span', { class: 'tree-indent' })),
       reports ? el('button', { class: 'fold-toggle', 'aria-expanded': String(!folded), 'aria-label': (folded ? 'Show' : 'Hide') + ` the ${reports} under ${p.name}`,

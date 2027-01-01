@@ -20,10 +20,10 @@ export const statePill = (state, stop = null) => el('span', { class: 'pill ' + (
 /** A reference that opens `address`. It behaves as every other thing that names an address does. */
 export const ref = (address, text, post) => el('span', { class: 'ref', role: 'link', tabindex: '0', dataset: post ? { address, post } : { address } }, text);
 
-/** What to write to name the thing at `address`, or one post of a chat: "T-425", "@riley", "C-88", "C-88:412", "kb:deploy-process", "D-14", "#23". Null for a view of the whole company, such as "notices/all". */
+/** What to write to name the thing at `address`, or one post of a chat: "T-425", "@riley", "C-88", "C-88:412", "kb:deploy-process", "D-14", "acme/app#23". Null for a view of the whole company, such as "notices/all". */
 export const idOf = (address, post) => {
   const [kind, ...rest] = address.split('/'), id = rest.join('/');
-  return kind === 'kb' ? 'kb:' + id : id === 'all' ? null : kind === 'pr' ? '#' + id : post ? `${id}:${post}` : id;
+  return kind === 'kb' ? 'kb:' + id : id === 'all' ? null : kind === 'pr' ? (id.includes('#') ? id : '#' + id) : post ? `${id}:${post}` : id;
 };
 
 /**
@@ -47,8 +47,13 @@ export const standsFor = ({ kind, title, subtitle, ticket, decision, pull, artic
   : decision ? decision.question === decision.id ? null : decision.question : pull ? pull.title || null : article ? article.title === article.slug ? null : article.title
   : kind === 'chat' ? /^C-\d+$/.test(title) ? null : [title, subtitle].filter(Boolean).join(' · ') : null;
 
-/** The tickets and pull requests a person has in hand, as references. */
-export const inHand = person => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, '#' + id))];
+const PULL = { draft: ['Draft', ''], open: ['Open', 'waiting'], failed: ['Checks failed', 'failed'], merged: ['Merged', 'working'], closed: ['Closed', ''], unknown: ['Not read', ''] };
+/** The state of a pull request in a word, and the tone of that word. "Not read": GitHub has not been read of late. */
+export const pullWord = state => PULL[state]?.[0] ?? state;
+export const pullTone = state => PULL[state]?.[1] ?? '';
+
+/** The tickets and pull requests a person has in hand, as references. pullOf(id) gives what a pull request is known by. */
+export const inHand = (person, pullOf) => [(person.tickets ?? []).map(id => ref('ticket/' + id, id)), (person.prs ?? []).map(id => ref('pr/' + id, pullOf(id)?.label ?? id))];
 
 /** The tone of a state: working, waiting or failed, or nothing for a state that needs no colour. */
 export const stateTone = state => STATE_TONE[state] ?? '';
