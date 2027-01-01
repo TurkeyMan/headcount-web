@@ -1,6 +1,6 @@
 // The companies of one Serve: which this person may open, and adding another, for an administrator of a server that can take one in.
 import { loadCompanyRegistry } from '../../core/company.js';
-import { loadServeUser, userHeaders } from '../../core/identity.js';
+import { loadServeUser, SignInRequired, userHeaders } from '../../core/identity.js';
 import { within } from '../../core/session.js';
 import { asks } from './ask.js';
 
@@ -12,13 +12,18 @@ const unheard = error => !error.status || [502, 503, 504].includes(error.status)
 /** fetch: that of the session. */
 export function serverCompanies(fetch) {
   const ask = asks(fetch);
-  /** Those this person may open, each { id, name }. */
+  /** Those this person may open, each { id, name }. None is an answer: they have no company here. It throws where the server did not say. */
   const list = () => within(READ_MS, async signal => {
     const get = (path, init) => fetch(path, { ...init, signal });
-    return (await loadCompanyRegistry({ fetch: get, headers: userHeaders(await loadServeUser(get)) })).companies;
+    const said = await loadCompanyRegistry({ fetch: get, headers: userHeaders(await loadServeUser(get)) });
+    if (said.unauthorized) throw new SignInRequired();
+    if (said.failed || !Array.isArray(said.companies)) throw new Error('The server did not say which companies you may open.');
+    return said.companies;
   });
   return {
     list,
+    /** What this person signs in with, or '' where the server does not say. */
+    username: () => within(READ_MS, signal => fetch('/api/auth/me', { signal })).then(answer => answer.ok ? answer.json() : {}).then(me => typeof me.username === 'string' ? me.username : '', () => ''),
     /** Whether this person may add a company to this server. An older one does not say, and cannot. */
     mayAdd: () => within(READ_MS, signal => ask('/api/serve/admin', {}, signal)).then(said => said.adds_companies === true, () => false),
     /**
@@ -28,9 +33,9 @@ export function serverCompanies(fetch) {
      * before. One may be of this request or of another, as from a second tab, so it is for the person to say.
      */
     async add({ name, handle }) {
-      // One who works in a company has at least that. None is a list that could not be read, and nothing could be told by it later.
-      const before = await list().catch(() => []);
-      if (!before.length) throw new Error('The server does not answer. Nothing was added.');
+      // A list that could not be read would tell nothing later of what was made.
+      const before = await list().catch(() => null);
+      if (!before) throw new Error('The server does not answer. Nothing was added.');
       let id = null;
       try { ({ id } = await within(MAKE_MS, signal => ask('/api/serve/admin/companies', { name, handle }, signal))); }
       catch (error) { if (!unheard(error)) throw error; }

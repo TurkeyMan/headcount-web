@@ -14,8 +14,8 @@ export const companyApiBase = company => company ? `/api/company/${encodeURIComp
 export const companyPageHref = (company, route = '') => (company ? `/c/${encodeURIComponent(company)}/` : '/') + route;
 
 /**
- * The companies this user may open. A failed or refused read gives an empty list, which callers treat as
- * "no registered company"; `unauthorized` reports a missing session separately.
+ * The companies this user may open. A failed or refused read gives an empty list and `failed`; `unauthorized`
+ * reports a missing session separately.
  */
 export async function loadCompanyRegistry({ fetch, headers }) {
   try {
@@ -23,7 +23,7 @@ export async function loadCompanyRegistry({ fetch, headers }) {
     if (response.status === 401) return { unauthorized: true, companies: [] };
     if (response.ok) return { unauthorized: false, companies: (await response.json()).companies };
   } catch {}
-  return { unauthorized: false, companies: [] };
+  return { unauthorized: false, failed: true, companies: [] };
 }
 
 /**
