@@ -17,12 +17,12 @@ type Asked = { method: string; path: string; origin: boolean; cookie: boolean; b
  * Stands before a server and writes down what is asked of it: the path, whether an Origin or a cookie came, and whether
  * the credential that came was one this server gave out. No credential is written down. It also answers a few paths of
  * its own, to one who is signed in here, with what only this server has: its letter.
- * `says` is what it tells of itself and of who is signed in: an ID of its own, or none as a server from before they had
- * one; and the person's number moved by `person`, as for somebody else.
+ * `says` is what it tells of itself and of who is signed in: an ID of its own with what it is called, or none as a server
+ * from before they had one; and the person's number moved by `person`, as for somebody else.
  */
 async function before(behind: Awaited<ReturnType<typeof serve>>, letter: string) {
   const asked: Asked[] = [], issued = new Set<string>(), json = { 'content-type': 'application/json' };
-  const says: { id: string | null; person: number } = { id: null, person: 0 };
+  const says: { id: string | null; name: string; person: number } = { id: null, name: '', person: 0 };
   const proxy = createServer((incoming, outgoing) => {
     const parts: Buffer[] = [];
     incoming.on('data', part => parts.push(part)).on('end', () => {
@@ -44,7 +44,7 @@ async function before(behind: Awaited<ReturnType<typeof serve>>, letter: string)
           let body = Buffer.concat(whole);
           try {
             const said = JSON.parse(body.toString());
-            if (who) body = Buffer.from(JSON.stringify({ ...said, id: said.id + says.person, ...(says.id ? { server: { id: says.id, name: '' } } : {}) }));
+            if (who) body = Buffer.from(JSON.stringify({ ...said, id: said.id + says.person, ...(says.id ? { server: { id: says.id, name: says.name } } : {}) }));
             else for (const key of ['token', 'refresh_token']) if (typeof said[key] === 'string') issued.add(said[key]);
           } catch { /* a refusal */ }
           const headers = { ...answer.headers, 'content-length': String(body.length) };
@@ -64,7 +64,7 @@ async function before(behind: Awaited<ReturnType<typeof serve>>, letter: string)
 
 const [north, south] = [await serve(join(root, 'a'), 'north', 'Ada'), await serve(join(root, 'b'), 'north', 'Bo')];
 const [a, b] = [await before(north, 'a'), await before(south, 'b')];
-b.says.id = 'b-one';   // the first is a server from before they had IDs, the added one has its own
+Object.assign(b.says, { id: 'b-one', name: 'South' });   // the first is a server from before they had IDs, the added one has its own, and a name
 const driven = driveApp(join(root, 'profile')), { problems } = driven;
 
 const until = async (what: string, holds: () => Promise<boolean> | boolean) => { for (let tries = 0; !await holds(); tries++) { assert.ok(tries < 160, what); await new Promise(done => setTimeout(done, 50)); } };
@@ -130,7 +130,7 @@ try {
   await team(second, 'Bo');
   assert.equal(await second.locator('.navigator .row', { hasText: 'Ada' }).count(), 0);
   assert.equal(await first.locator('.navigator .row', { hasText: 'Bo' }).count(), 0);
-  await stand(named('north company', a.host), named('north company', b.host));
+  await stand(named('north company', a.host), named('north company', b.says.name));
   assert.deepEqual([(await items(first)).filter(item => item.startsWith('Go to')), (await items(second)).filter(item => item.startsWith('Go to'))], [['Go to ' + b.host], ['Go to ' + a.host]]);
   assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null }, 'only the first server is written down');
   assert.equal(remembered().length, 1);
@@ -181,11 +181,39 @@ try {
   // 3. Going to the other server brings its window to the front, and makes no other.
   await lookAt(first);
   await account(first, 'Go to ' + b.host);
-  await until('the window of the other server did not come to the front', async () => await front() === named('north company', b.host));
+  await until('the window of the other server did not come to the front', async () => await front() === named('north company', b.says.name));
   await account(second, 'Go to ' + a.host);
   await until('the window of the first server did not come to the front', async () => await front() === named('north company', a.host));
   assert.equal(pages().length, 2);
   pass('the company menu leads from each server to the window of the other');
+
+  // What comes to wait on one server while the person looks at the other is told with its server, as the titles say it:
+  // the two companies have one name. Which server is said by the app, as that server told it or by its address, and by
+  // no page. It leads to the window of its own server.
+  await driven.app.evaluate(({ Notification }) => {
+    const news = (globalThis as any).news = [] as any[];
+    Notification.isSupported = () => true;   // a machine for tests may have nothing that shows them
+    Notification.prototype.show = function () { news.push(this); };
+  });
+  const news = () => driven.app.evaluate(() => (globalThis as any).news.map((one: any) => one.title) as string[]);
+  const wants = (of: typeof north, by: string) => { of.h.askDecision({ by: of.h.staff(by).id, to: 'operator', working_on: 'Painting the front door of the house.', why_yours: 'It is your house and your door.', situation: 'The door has its first coat and waits for a colour.', question: 'Which colour?', options: ['Red', 'Blue'] }); };
+  await lookAt(first);
+  wants(south, 'bo');
+  await until('nothing was told of the other server', async () => (await news()).length === 1);
+  assert.match((await news())[0], /^Bo /);
+  assert.ok((await news())[0].endsWith(` (north company · ${b.says.name})`), (await news())[0]);
+  await driven.app.evaluate(() => (globalThis as any).news[0].emit('click'));
+  await until('the window of its server did not come to the front', async () => await front() === named('north company', b.says.name));
+  await second.locator('.tab', { hasText: 'D-1' }).waitFor();
+  assert.equal(await first.locator('.tab', { hasText: 'D-1' }).count(), 0);
+  // A page that says its news is of the other server has it told as its own server's all the same.
+  assert.equal(await bridge(first, 'waiting', { items: [{ address: '#/made-up', title: 'Made up', body: '' }], count: 0, company: 'north company · ' + b.says.name, server: b.says.name }), null);
+  await until('what a page made up was not told', async () => (await news()).length === 2);
+  assert.equal((await news())[1], `Made up (north company · ${b.says.name} · ${a.host})`);
+  const ofFirst = async () => (await news()).filter(title => /^Ada /.test(title) && title.endsWith(` (north company · ${a.host})`)).length;
+  wants(north, 'ada');
+  await until('nothing was told of the first server', async () => await ofFirst() === 1);
+  pass('news is told with the server it is of, which no page can say for another, and leads to that server\'s window');
 
   // The bars of the windows go with the page the person has before them: light, dark, or as the device is. What any other
   // page says of it changes nothing, then or later, and neither does a word that is none of the three.
@@ -241,6 +269,11 @@ try {
   await shut(second);
   await until('the window of the added server is still there', () => second.isClosed());
   assert.equal(await probe(first, 'read'), 'a');
+  // It is in use still, so what comes to wait on the first is told with its server, though one window is left and the app is not before the person.
+  await lookAt(null);
+  wants(north, 'ada');
+  await until('news of the only window left was not told with its server', async () => await ofFirst() === 2);
+  await lookAt(first);
   second = await opened(() => account(first, 'Go to ' + b.host));
   await team(second, 'Bo');
   assert.equal(await probe(second, 'read'), 'b');
