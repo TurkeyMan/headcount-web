@@ -5,6 +5,12 @@ export class SignInRequired extends Error {
 }
 
 /**
+ * The server that answers is not the one the sign-in was made with: it gives another ID, or none. The sign-in has been
+ * forgotten. Whether to sign in there again is for the person to find out some other way than by asking that server.
+ */
+export class ServerChanged extends SignInRequired {}
+
+/**
  * Who is signed in, and to which server: { user, server }. `user` is the Serve account id as a string. `server` is
  * { id, name }, where the name is one its administrator gave it and may be empty; null for a server from before servers
  * had IDs. Throws SignInRequired when there is no session.

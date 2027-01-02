@@ -13,6 +13,7 @@ import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
+import { givesId } from '../fixtures/server-id.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
@@ -38,6 +39,8 @@ try {
   const account = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
 
   const context = await browser.newContext();
+  // The server these tests run is from before servers had IDs. One that has an ID is what a sign-in is remembered for.
+  await givesId(context, serve, () => ({ id: 'S1', name: '' }));
   const requests: string[] = [], problems: string[] = [];
   const watch = (page: import('playwright').Page) => {
     page.on('request', request => requests.push(request.url()));

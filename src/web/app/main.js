@@ -136,6 +136,8 @@ const START_MS = 15_000;
 const heldUntil = new Map();
 /** The server that has just ended the sign-in in use, until that is said where a new one is asked for, or another server is chosen. */
 let endedAt = null;
+/** The server whose sign-in was forgotten because another server answered in its place, until that is said where a new one is asked for. */
+let changedAt = null;
 /** What the workspace says once when it opens, or null. */
 let toSay = null;
 /** The name under which this window keeps one line to say once the page has started again, with whose it is. */
@@ -245,7 +247,7 @@ async function connect(origin, { chosen = false } = {}) {
   const late = begin(goingTo(origin));
   if (endedAt !== origin) endedAt = null;
   const session = createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
-    stores: { session: browser.windowStorage, remembered: browser.storage } });
+    stores: { session: browser.windowStorage, remembered: browser.storage }, sameServer: true, onServerChanged: () => { changedAt = origin; } });
   let status;
   try { status = await session.status(); }
   catch {
@@ -303,8 +305,10 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
   const login = el('input', { type: 'text', name: 'login', required: true, autofocus: true, autocomplete: 'username' });
   const password = el('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' });
   const remember = el('input', { type: 'checkbox', name: 'remember' });
+  // Another server in the place of the one signed in to is not to be given a password for the asking.
+  if (changedAt === session.origin) message = 'The server at this address is not the one you were signed in to, so that sign-in was forgotten. Before you sign in again, find out from whoever runs it that it is the server you mean.';
   if (endedAt === session.origin) message ||= 'You have been signed out. Sign in again to go on.';
-  endedAt = null;
+  endedAt = changedAt = null;
   const error = el('p', { class: 'error', role: 'alert' }, message);
   const button = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
   // A server that has had too many wrong passwords says so once and then nothing, so no more are sent until it listens again.
@@ -386,7 +390,9 @@ function setUp(session, rememberAllowed) {
 
 /** Signed in: choose a company and open it. */
 async function enter(session, remember, late) {
-  const [companies, account] = await Promise.all([serverCompanies(session.fetch).list(), within(START_MS, signal => loadServeAccount(path => session.fetch(path, { signal })))]);
+  // Who is signed in comes first: the server says there which one it is, and nothing of a company is asked of another than the sign-in was made with.
+  const account = await within(START_MS, signal => loadServeAccount(path => session.fetch(path, { signal })));
+  const companies = await serverCompanies(session.fetch).list();
   if (late()) return;
   wasAt = null;
   const { company: named } = addressed();

@@ -16,6 +16,7 @@ import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
+import { givesId } from '../fixtures/server-id.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
@@ -74,10 +75,7 @@ try {
   const contextOf = async ({ many = false } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     for (const server of [a, b, { url: hosted.origin }]) {
-      await context.route(server.url + '/api/auth/me', async route => {
-        const response = await route.fetch(), said = says.get(server.url);
-        return response.ok() && said ? route.fulfill({ response, json: { ...await response.json(), server: said } }) : route.fulfill({ response });
-      });
+      await givesId(context, server.url, () => says.get(server.url) ?? null);
       if (many) await context.route(server.url + '/api/company-registry', async route => {
         const response = await route.fetch();
         if (!response.ok()) return route.fulfill({ response });
@@ -93,19 +91,37 @@ try {
   const tabOf = async (context: BrowserContext) => {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(String(error)));
-    const message = page.locator('.stack.focused').getByLabel('Message', { exact: true }), ready = () => page.locator('.company-mark[title^="Fixture Company"]').waitFor({ timeout: 15_000 });
+    const message = page.locator('.stack.focused').getByLabel('Message', { exact: true }), mark = page.locator('.company-mark[title^="Fixture Company"]'), password = page.getByLabel('Password');
+    /** The server the page is at, by what its address names. */
+    const serverAt = () => [a, b].find(one => one.url === new URLSearchParams(new URL(page.url()).hash.split('?')[1] ?? '').get('serve')) ?? a;
+    // A sign-in is remembered only for a server that has an ID, so that is what is asked for; one with none lasts for the window.
+    const signIn = async (server: Server) => {
+      await page.getByLabel('Name').fill(server.login.login);
+      await password.fill(server.login.password);
+      if (says.get(server.url) && await page.getByLabel('Remember me on this device').count()) await page.getByLabel('Remember me on this device').check();
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    };
+    /**
+     * Waits for the company to show. Where the page asks for a sign-in first, as a window new to a server with no ID does,
+     * it is given: a form whose button can be pressed asks, and one that is signing in does not.
+     */
+    const asks = page.locator('button[type="submit"]:not([disabled])', { hasText: 'Sign in' });
+    const ready = async () => {
+      await mark.or(asks).first().waitFor({ timeout: 15_000 });
+      if (!await mark.count() && await asks.count()) { await signIn(serverAt()); await mark.waitFor({ timeout: 15_000 }); }
+    };
     const button = (name: string) => page.getByRole('button', { name, exact: true }), settled = () => page.waitForTimeout(700);
     const tabs = () => page.locator('.tab').evaluateAll(tabs => tabs.map(tab => (tab as HTMLElement).title));
     const settings = page.locator('.settings'), plans = page.locator('.navigator .row', { hasText: 'Plans' }).first();
-    return { page, message, ready, tabs, settled,
-      signIn: async (server: Server) => {
-        await page.getByLabel('Name').fill(server.login.login);
-        await page.getByLabel('Password').fill(server.login.password);
-        if (await page.getByLabel('Remember me on this device').count()) await page.getByLabel('Remember me on this device').check();
-        await button('Sign in').click();
+    return { page, message, ready, tabs, settled, signIn,
+      /** Is asked which company, and takes the one there is. Where the page asks for a sign-in first, as for a server that gives another ID than the sign-in was made with, it is given. */
+      choose: async () => {
+        const which = page.getByRole('heading', { name: 'Choose a company' });
+        await which.or(asks).first().waitFor();
+        if (!await which.count()) { await signIn(serverAt()); await which.waitFor(); }
+        await button('Fixture Company').click();
+        await ready();
       },
-      /** Is asked which company, and takes the one there is. */
-      choose: async () => { await page.getByRole('heading', { name: 'Choose a company' }).waitFor(); await button('Fixture Company').click(); await ready(); },
       /** Loads the page anew at an address. */
       go: async (address: string) => { await page.goto('about:blank'); await page.goto(address); },
       /** Loads the page anew at the address of the company on a server the person is signed in to. */
@@ -252,7 +268,21 @@ try {
   assert.match(ofAddress, /For A/);
   for (const [id, typed, theme] of [['A1', 'For the updated', 'midnight'], ['A2', 'For the one in its place', 'ice']]) {
     says.set(a.url, { id, name: '' });
-    await one.load(a);
+    // The sign-in was made with a server that gave no ID, or another: it is forgotten, and the person is told before they give a password.
+    // The server is slow to say who is signed in. Nothing of a company is asked of it meanwhile, nor once it has said.
+    let companies = 0;
+    const counted = (request: { url(): string }) => { if (request.url().startsWith(a.url + '/api/compan')) companies++; };
+    await one.page.goto('about:blank');   // what the page before still asked is not counted
+    one.page.on('request', counted);
+    await one.page.route(a.url + '/api/auth/me', async route => { await new Promise(done => setTimeout(done, 500)); await route.fallback(); });
+    await one.page.goto(at(a));
+    await one.page.getByText('The server at this address is not the one you were signed in to, so that sign-in was forgotten.', { exact: false }).waitFor();
+    await one.settled();
+    assert.equal(companies, 0, id + ': no company was asked for');
+    one.page.off('request', counted);
+    await one.page.unroute(a.url + '/api/auth/me');
+    await one.signIn(a);
+    await one.ready();
     await one.settled();
     assert.deepEqual(await one.tabs(), [], id + ': nothing is open');
     assert.deepEqual([await one.theme(), await one.mode()], ['slate', 'Attention'], id + ': nothing is chosen');
