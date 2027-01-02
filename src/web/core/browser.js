@@ -19,6 +19,8 @@ export const browser = {
   // Runs one holder of a name at a time across every window of this client. Absent where the browser cannot arrange it.
   lock: globalThis.navigator?.locks ? (name, run) => globalThis.navigator.locks.request(name, run) : undefined,
   newId: () => globalThis.crypto.randomUUID(),
+  // What sealing something under a code takes. A browser gives it only to a page it got safely; elsewhere there is none.
+  sealing: globalThis.crypto?.subtle ? { crypto: globalThis.crypto, btoa: text => globalThis.btoa(text), atob: text => globalThis.atob(text), toText: bytes => new globalThis.TextDecoder().decode(bytes) } : undefined,
   sha256: bytes => globalThis.crypto.subtle.digest('SHA-256', bytes),
   releaseUrl: url => globalThis.URL?.revokeObjectURL(url),
 };
