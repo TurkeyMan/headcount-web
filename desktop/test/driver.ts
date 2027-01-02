@@ -59,6 +59,11 @@ export function driveApp(folder: string, given: Record<string, string> = {}) {
     async close() { await app?.close(); app = undefined; },
   };
 }
+/**
+ * Waits for a click that closes the window it is in. Playwright may find the window gone before it is done with the click,
+ * and says so as a failure; here that is what the click was for. A click that fails in any other way still does.
+ */
+export const closing = (click: Promise<unknown>) => click.catch(error => { if (!/has been closed/.test(String(error))) throw error; });
 export async function signIn(page: Page, account: Account, remember: boolean) {
   await page.getByLabel('Name').fill(account.login);
   await page.getByLabel('Password').fill(account.password);
