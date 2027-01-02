@@ -61,7 +61,7 @@ jobs:
     container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     timeout-minutes: 45
     env:
-      SERVER: 43b7992dd5471593fd64ecc23feeb7f5f95b7552
+      SERVER: 8428f47aa66b3d429b91284226722b271c7c5fb5
     steps:
       - name: Install what builds the libraries
         run: apt-get update -q && apt-get install -qy --no-install-recommends build-essential ca-certificates curl git gnupg perl pkg-config unzip xz-utils
