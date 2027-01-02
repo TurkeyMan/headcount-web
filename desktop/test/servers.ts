@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { driveApp, serve, signIn, team } from './driver.ts';
+import { closing, driveApp, serve, signIn, team } from './driver.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-servers-')));
@@ -120,7 +120,7 @@ try {
   assert.match(String(await bridge(asks, 'goToServer', 'anything')), /Not asked by a page that may/);
   assert.match(String(await bridge(asks, 'workFolders', { company: 'north', person: 'ada', session: 'S-1' })), /Not asked by a page that may/);
   await asks.getByLabel('Serve address').fill(b.origin);
-  let second = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  let second = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
   await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   await second.getByText(b.origin).waitFor();
   await until('the page that asked is still there', () => asks.isClosed());
@@ -314,7 +314,7 @@ try {
   // Added again, it is asked for as one never used: by its address, and then for a sign-in. What its pages kept on this computer is theirs again.
   asks = await opened(() => account(first, 'Another server…'));
   await asks.getByLabel('Serve address').fill(b.origin);
-  second = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  second = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
   await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   assert.equal(b.asked.slice(heardOfB).filter(asked => asked.bearer !== 'none').length, 0, 'something kept was sent to it');
   assert.equal(await second.getByLabel('Remember me on this device').count(), 0);
@@ -345,7 +345,7 @@ try {
 
   // 6. Leaving the added server ends that sign-in alone. The first server goes on, and is the only one again.
   was = [a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length];
-  asks = await opened(() => account(second, 'Sign out and change server…'));
+  asks = await opened(() => closing(account(second, 'Sign out and change server…')));
   await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   await until('the window of the server that was left is still there', () => second.isClosed());
   assert.deepEqual([a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length], [was[0], was[1] + 1]);
@@ -361,7 +361,7 @@ try {
   assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
   // The page that asks for another goes to the first when that is the one asked for, and is gone.
   await asks.getByLabel('Serve address').fill(a.origin);
-  await asks.getByRole('button', { name: 'Connect' }).click();
+  await closing(asks.getByRole('button', { name: 'Connect' }).click());
   await until('the page that asked is still there', () => asks.isClosed());
   await until('the window of the first server did not come to the front', async () => await front() === 'north company – Headcount');
   assert.equal(pages().length, 1);

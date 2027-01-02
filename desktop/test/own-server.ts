@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { driveApp, serve, signIn, team, written } from './driver.ts';
+import { closing, driveApp, serve, signIn, team, written } from './driver.ts';
 
 const program = process.env.HEADCOUNT_OWN_SERVER, shots = process.env.SCAFFOLD_SHOTS;
 assert.ok(program && existsSync(program), 'HEADCOUNT_OWN_SERVER must lead to the program of the server');
@@ -106,15 +106,15 @@ try {
   let asks = await opened(() => account(page, 'Another server…'));
   await asks.getByRole('heading', { name: 'On this computer' }).waitFor();
   await asks.getByLabel('Serve address').fill(remote.url);
-  const beside = await opened(() => asks.getByRole('button', { name: 'Connect' }).click());
+  const beside = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
   await signIn(beside, remote.account, false);
   await team(beside, 'Bo');
   assert.match(await beside.evaluate(() => (globalThis as any).headcountDesktop.useOwnServer().then(() => 'started', String)), /Not asked by a page that may/);
-  asks = await opened(() => account(beside, 'Sign out and change server…'));
+  asks = await opened(() => closing(account(beside, 'Sign out and change server…')));
   await asks.getByRole('heading', { name: 'On this computer' }).waitFor();
   await until(() => beside.isClosed(), 'the window of the server that was left is still there');
   assert.deepEqual([await answers(running), starts()], [true, started], 'leaving another server left the app\'s own as it was');
-  await asks.getByRole('button', { name: 'Open', exact: true }).click();
+  await closing(asks.getByRole('button', { name: 'Open', exact: true }).click());
   await until(() => asks.isClosed(), 'the page that asked is still there');
   assert.deepEqual([await answers(running), starts()], [true, started], 'it was gone to, and not started again');
   await page.locator('.company-mark[title="North Works"]').waitFor();
