@@ -15,7 +15,7 @@ const plain = words => words.replace(/&/g, '&&');
  * `server` is the ID it gives itself or null, and `companies` are { id, name }. It throws where the server did not say.
  * called(of): { name, address }: what a server calls itself, '' for nothing, and the host and port the person approved.
  *
- * Gives { look(of), forget(host), list(from), still(chosen) }.
+ * Gives { look(of), has(of), forget(host), list(from), still(chosen) }.
  * look asks a server, and keeps what it said for the sign-in it was asked with. What it fails to say, it has no longer.
  * forget drops what is kept of a host, and what is on its way.
  * list gives what the menu shows, the server of `from` first: [{ of, label, own, seen, companies }], with `companies` null
@@ -37,7 +37,8 @@ export function createCompanies({ serving, read, called, now = () => Date.now() 
     if (asked.get(of.host) !== mine) return;
     if (!said || !inUse(of, turn)) return void known.delete(of.host);
     known.set(of.host, { of, turn, at: now(), person: said.person, server: said.server,
-      companies: said.companies.filter(one => text(one?.id, 200) && text(one.name, 200)).map(({ id, name }) => ({ id, name })) });
+      // The ID a company has for good is kept where the server gives one: the app needs it to ask that company for access.
+      companies: said.companies.filter(one => text(one?.id, 200) && text(one.name, 200)).map(({ id, name, uid }) => ({ id, name, ...(text(uid, 200) ? { uid } : {}) })) });
   }
 
   /** What each server is called in the list: as it calls itself where no other here is called the same, else with the host and port the person approved. */
@@ -51,6 +52,8 @@ export function createCompanies({ serving, read, called, now = () => Date.now() 
 
   return {
     look,
+    /** What is kept of a server for the sign-in it holds now: { turn, person, server, companies }, or null. For the app alone. */
+    has: shown,
     forget(host) { known.delete(host); again(host); },
     list(from) {
       const all = [...serving.values()], label = labels(all);

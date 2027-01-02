@@ -20,8 +20,11 @@ const messages = count => `${count} ${count === 1 ? 'message' : 'messages'}`;
  * api: the company's named API. ownId: the ID the open company has on its server. here: what the server of the page
  * goes by, for a person. others: the other companies of this server that the person can open, each { id, name, uid }.
  * reach: the other servers the person is signed in to (see connections.js); without it nothing is carried from here.
+ * app: the desktop app, where a page reaches no other server and the app carries for it: { several(), ask(), check(request) }.
+ * several() says whether other servers are in use. ask() has the person choose a company of one of them and asks it;
+ * check(request) checks the other side of a request. Each tells only whether something was done.
  */
-export function accessPage(api, { ownId = null, here = 'this server', others = [], reach = null, clock = () => Date.now() } = {}) {
+export function accessPage(api, { ownId = null, here = 'this server', others = [], reach = null, app = null, clock = () => Date.now() } = {}) {
   // said: what Serve last told. known: the companies of other servers, and when they were asked. step: what the person is in the middle of.
   // note: what stopped the last thing, until the next is begun. looking: the request that is shown whatever its state.
   let said = null, offered = null, known = { at: -Infinity, companies: [], twice: [] }, step = null, note = null, looking = null;
@@ -194,7 +197,9 @@ export function accessPage(api, { ownId = null, here = 'this server', others = [
         { key: 'check:' + id, label: 'Check', help: checking.address ? 'Only if that address is theirs.' : null, kind: 'action', button: checking.address ? 'Approve and check' : 'Check', primary: true, run: () => approve(checking) },
         { key: 'check-not:' + id, label: 'Leave it', help: 'Nothing is checked. The request stays as it is.', kind: 'action', button: 'Not now', run: () => { step = null; } }]
         : unchecked && to ? [{ key: 'check:' + id, label: 'Check who it is', help: one.direction === 'asked' ? 'The request is laid before them there first, which changes nothing where it lies already.' : 'What their server keeps of this request is read there.',
-          kind: 'action', button: `Check at ${to.host}…`, primary: !toGrant, run: () => toCheck(one, to) }] : []),
+          kind: 'action', button: `Check at ${to.host}…`, primary: !toGrant, run: () => toCheck(one, to) }]
+        : unchecked && app?.several() ? [{ key: 'check:' + id, label: 'Check who it is', help: 'Over your sign-in to their server in this app, where you have one. The app asks you to confirm.',
+          kind: 'action', button: 'Check over my sign-in…', primary: !toGrant, run: async () => { note = null; looking = id; if (!await app.check(id)) note = 'Nothing was checked. Where you are not signed in to their server in this app, ask their manager for the code.'; } }] : []),
       ...(one.code ? [{ key: 'code:' + id, label: 'Your code', help: `Tell it to their manager yourself, by a way you trust. They enter it on their page${one.code_until ? ' by ' + hour(one.code_until) : ''}.`, kind: 'info', copy: true, value: one.code }] : []),
       ...(byCode ? [{ key: 'their-code:' + id, label: 'Their code', help: 'Their page shows their manager a code. Ask them for it yourself, by a way you trust such as a call you make. Do not use one that reaches you unasked.', kind: 'form',
         add: { label: 'Check', fields: [{ key: 'code', label: 'Code', kind: 'text', placeholder: 'ABCD-EFGH-JKLM-NPQR' }], run: ({ code }) => check(id, one.terms, { code: (code ?? '').trim() }) } }] : []),
@@ -234,6 +239,8 @@ export function accessPage(api, { ownId = null, here = 'this server', others = [
               { key: 'name', label: 'Call it', kind: 'text', placeholder: 'As in @name:handle' }], run: askFor },
             { label: 'Open a request given as text', fields: [{ key: 'text', label: 'The text you were given', kind: 'text' }],
               async run({ text }) { note = null; const got = await sure(api.access.open((text ?? '').trim())); if (got) looking = got.access.request; } }] },
+        ...(app?.several() ? [{ key: 'ask-elsewhere', label: 'On another server', help: 'The app shows the companies you can open on the other servers you are signed in to, and asks you to confirm.',
+          kind: 'action', button: 'Ask a company of another server…', run: async () => { note = null; await app.ask(); } }] : []),
         ...(known.twice.length ? [{ key: 'twice', label: 'Left out', kind: 'info', value: `${known.twice.join(' and ')} go by one server ID, so it cannot be told which is meant. Nothing is carried to either.` }] : [])] },
       { title: 'To be asked by its IDs', about: 'A manager of another company who cannot choose this one from a list needs these two to ask it. They are no secret.', fields: [
         { key: 'own-company', label: 'Company ID', kind: 'info', copy: true, value: said.company },

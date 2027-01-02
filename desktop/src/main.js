@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { BESIDE, CHOOSER, hostOf, isHere, OWN, pageAt, pageHost, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
+import { createAccess } from './access.js';
 import { createCompanies, menuOf } from './companies.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
@@ -273,6 +274,46 @@ async function run() {
         .popup({ window: BrowserWindow.fromWebContents(contents), ...at, callback: () => setTimeout(() => { if (!chosen) tell(null); }, 200) });
     });
   });
+  /**
+   * Asking a company of another server for access, and checking who asks: done by the app, as a page is told nothing of
+   * another server. The window of a company that the person has before them starts it and names nothing, but for a
+   * check the request of its own that is meant. The app shows the choice and each step to confirm in menus and boxes of
+   * its own, and the page is told only whether something was done.
+   */
+  const askServer = async ({ origin, relay }, person, path, body) => {
+    const headers = identity.userHeaders(person), signal = AbortSignal.timeout(15_000);
+    const answer = await relay.answer(new Request(origin + path, body === undefined ? { headers, signal } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal }));
+    const said = await answer.json().catch(() => null);
+    if (!answer.ok) throw Object.assign(new Error(typeof said?.error === 'string' ? said.error : 'The server refused.'), typeof said?.code === 'string' ? { code: said.code } : {});
+    return said;
+  };
+  const access = createAccess({ serving, seen: companies.has, still: companies.still, ask: askServer, called: of => of.origin === OWN ? nameOf(of) : new URL(of.origin).host });
+  const asksAccess = new Set();   // the windows with such a thing under way: one at a time
+  const accessFlow = async (event, of, act) => {
+    const contents = event.sender, mine = of.relay.signedIn(), company = windows.about(contents).company;
+    const bound = () => !contents.isDestroyed() && serving.size > 1 && serving.get(of.host) === of && of.relay.signedIn() === mine && windows.hostOf(contents) === of.host && windows.isMain(contents) && windows.about(contents).company === company;
+    if (mine === null || typeof company !== 'string' || asksAccess.has(contents) || !bound() || !windows.inFront(contents)) return false;
+    const box = (given, buttons) => bound() ? dialog.showMessageBox(BrowserWindow.fromWebContents(contents), { type: buttons.length > 1 ? 'question' : 'info', noLink: true, buttons, defaultId: buttons.length - 1, cancelId: buttons.length - 1, ...given }) : { response: -1 };
+    const flow = { from: of, company, bound,
+      confirm: async ({ message, detail, button }) => (await box({ message, detail }, [button, 'Cancel'])).response === 0 && bound(),
+      say: async ({ message, detail }) => { await box({ message, detail }, ['Close']); },
+      // The companies to choose from, each server's under the address the person approved for it. Closed without a choice, none is made.
+      pick: choices => new Promise(chose => {
+        let chosen = false;
+        const servers = [...new Set(choices.map(one => one.under))];
+        Menu.buildFromTemplate(servers.flatMap(under => [{ label: under.replace(/&/g, '&&'), enabled: false },
+          ...choices.filter(one => one.under === under).map(one => ({ label: one.label.replace(/&/g, '&&'), click: () => { chosen = true; chose(bound() ? one : null); } }))]))
+          .popup({ window: BrowserWindow.fromWebContents(contents), callback: () => setTimeout(() => { if (!chosen) chose(null); }, 200) });
+      }) };
+    asksAccess.add(contents);
+    try {
+      // As for the list of companies: its own server is asked for the page that asks, where that was not done of late; no other is.
+      if (!companies.has(of)) await Promise.race([companies.look(of), new Promise(done => setTimeout(done, 2000))]);
+      return bound() && await act(flow) === true;
+    } catch { return false; } finally { asksAccess.delete(contents); }
+  };
+  handle('access-ask', { server: true }, (event, of) => accessFlow(event, of, flow => access.ask(flow)));
+  handle('access-check', { server: true }, (event, of, request) => accessFlow(event, of, flow => access.check(flow, request)));
   /** The folders an agent's session works in, asked of the server itself, so that a page cannot name others. */
   const workFolders = ({ origin, relay }, of) => foldersOf(path => relay.answer(new Request(origin + path)).then(answer => answer.ok ? answer.json() : null).catch(() => null), of);
   handle('work-folders', { server: true }, async (event, of, which) => onThisComputer(of) ? onlyHere(await workFolders(of, which)) : []);

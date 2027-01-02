@@ -99,6 +99,31 @@ export function companyList(app: () => ElectronApplication) {
     close: () => app().evaluate(() => { for (const one of (globalThis as any).lists ?? []) one.close(); }),
   };
 }
+/**
+ * The boxes the app asks a person in. One that is shown waits for a person, so none is: each is held as the app made
+ * it, and answered as a click on one of its buttons does.
+ */
+export function boxes(app: () => ElectronApplication) {
+  const count = () => app().evaluate(() => ((globalThis as any).boxes ?? []).length as number);
+  return {
+    /** Once the app runs. */
+    watch: () => app().evaluate(({ dialog }) => {
+      const held = (globalThis as any).boxes = [] as unknown[];
+      (dialog as any).showMessageBox = (_window: unknown, options: unknown) => new Promise(answer => { held.push({ options, answer }); });
+    }),
+    count,
+    /** Waits until the app has shown `wanted` boxes. */
+    async held(wanted: number) { for (let tries = 0; await count() < wanted; tries++) { if (tries > 200) throw new Error(`The app showed ${await count()} boxes, not ${wanted}`); await new Promise(done => setTimeout(done, 50)); } },
+    /** What the box held as `at` says, the last one where none is named. */
+    shown: (at = -1) => app().evaluate((electron, at) => { const { message, detail, buttons } = (globalThis as any).boxes.at(at).options; return { message, detail: detail ?? '', buttons } as { message: string; detail: string; buttons: string[] }; }, at),
+    /** Presses the button of this name in the box held as `at`. */
+    press: (button: string, at = -1) => app().evaluate((electron, [button, at]) => {
+      const one = (globalThis as any).boxes.at(at), response = one.options.buttons.indexOf(button);
+      if (response < 0) throw new Error(`No button ${button} among ${one.options.buttons}`);
+      one.answer({ response });
+    }, [button, at] as const),
+  };
+}
 export async function signIn(page: Page, account: Account, remember: boolean) {
   await page.getByLabel('Name').fill(account.login);
   await page.getByLabel('Password').fill(account.password);

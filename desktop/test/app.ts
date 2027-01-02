@@ -52,7 +52,7 @@ try {
   const held = await page.evaluate(async () => ({ kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]), refresh: (await fetch('/api/auth/refresh', { method: 'POST', body: '{}' })).status,
     node: ['require', 'process', 'module', 'electron'].filter(name => name in globalThis), bridge: Object.keys((globalThis as any).headcountDesktop).sort() }));
   assert.doesNotMatch(held.kept, /token|hc_|refresh/i);
-  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['anotherServer', 'carry', 'carryBack', 'chooseFolder', 'closeWindow', 'companyMenu', 'companyWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onInFront', 'onLanded', 'onOpenView', 'onServers', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'tone', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
+  assert.deepEqual([held.refresh, held.node, held.bridge], [404, [], ['accessAsk', 'accessCheck', 'anotherServer', 'carry', 'carryBack', 'chooseFolder', 'closeWindow', 'companyMenu', 'companyWindow', 'drop', 'keepLayout', 'leaveServer', 'onCarriedOver', 'onInFront', 'onLanded', 'onOpenView', 'onServers', 'openWindow', 'received', 'reveal', 'server', 'signedIn', 'taking', 'toMain', 'tone', 'useOwnServer', 'useServer', 'waiting', 'workFolders']]);
   assert.equal(await page.evaluate(address => fetch(address).then(() => 'reached', () => 'refused'), south.url + '/api/auth/status'), 'refused', 'a page reaches no server but its own');
   assert.ok(problems.splice(0).every(one => one.includes(south.origin)), 'only that was refused');
   pass('signed in, the workspace opens; the page holds no credential and reaches nothing else');
