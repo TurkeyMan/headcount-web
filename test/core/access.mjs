@@ -3,14 +3,23 @@
 // checks: whose record a record is, the terms a check and a grant have to name, and who the other side is.
 import assert from 'node:assert/strict';
 import { accessPage } from '../../src/web/app/live/access.js';
-import { connections } from '../../src/web/app/live/connections.js';
+import { connections, sidesHere } from '../../src/web/app/live/connections.js';
 
 const refused = (code, words) => Object.assign(new Error(words), { code });
 const until = new Date(Date.now() + 14 * 24 * 3600_000).toISOString();
 
-/** A server that keeps access between its companies and those of others. `address`: where others reach it, or "". */
+/**
+ * A server that keeps access between its companies and those of others. `address`: where others reach it, or "".
+ * managers: the users a browser may be signed in as who manage its companies; anybody else is a member. held: how much
+ * written in a company waits for another, by "company>server/company". when: what happens just before something is
+ * asked of it, by the name of what is asked, for what goes on meanwhile.
+ */
 function serverOf(id, address, companies) {
-  const rows = [], asked = [], tell = { record: null };   // tell.record: what a server that lies makes of its record
+  // tell: what a server that is wrong or lies makes of its record, of its list, of a request in it, of its chats and of what it granted; and whether it takes a request laid before it.
+  const rows = [], asked = [], tell = { record: null, list: null, entry: null, chats: null, granted: null, delivered: true }, managers = new Set(), held = new Map(), when = {};
+  const waitingOf = one => held.get(`${one.company}>${one.peer.server}/${one.peer.company}`) ?? (one.asks ? 0 : 3);
+  const chatsOf = uid => [...held].filter(([key]) => key.startsWith(uid + '>')).map(([key, waiting]) => { const [server, company] = key.slice(uid.length + 1).split('/');
+    return { name: company, server, company, certain: true, chats: 1, waiting, since: until, paired: rows.some(one => one.company === uid && one.peer.server === server && one.peer.company === company && one.state === 'active') }; });
   let keys = 0;
   const own = uid => ({ server: id, company: uid, id: companies[uid].id, title: companies[uid].title });
   const row = (uid, request) => rows.find(one => one.company === uid && one.request === request);
@@ -36,7 +45,7 @@ function serverOf(id, address, companies) {
       identity: local || one.checked ? 'checked' : 'claimed', permissions: { ours: ['chat'], theirs: ['chat'] }, made_at: until, deadline: until, active_at: null, ended_at: over ? new Date().toISOString() : null,
       asked_by: one.asks ? 'ada' : null, granted_by: one.grantedBy ?? null, ended_by: one.endedBy ?? null, missing,
       code: !over && !local && !knownThere && (one.setup || (!one.asks && one.state === 'granted')) ? codeOf(one, one.asks ? 'asks' : 'grants') : null,
-      code_until: one.setup ? until : null, terms: over ? null : termsOf(one), crossed: null, waiting: one.asks ? 0 : 3, trouble: null };
+      code_until: one.setup ? until : null, terms: over ? null : termsOf(one), crossed: null, waiting: waitingOf(one), trouble: null };
   };
   const fits = (one, rec) => {
     const them = one.asks ? rec.grants : rec.asks, us = one.asks ? rec.asks : rec.grants;
@@ -67,9 +76,9 @@ function serverOf(id, address, companies) {
   };
   /** What one company's managers ask of this server, as the page's named API does. Each call is noted. */
   const api = (uid, handle) => {
-    const does = (name, act) => async (...given) => { asked.push(`${companies[uid].id} ${name}`); return act(...given); };
+    const does = (name, act) => async (...given) => { asked.push(`${companies[uid].id} ${name}`); await when[name]?.(uid, ...given); return act(...given); };
     return { access: {
-      list: does('list', () => ({ server: id, company: uid, address: address || null, operations: ['chat'], access: rows.filter(one => one.company === uid).map(view), chats: [] })),
+      list: does('list', () => (tell.list ?? (told => told))({ server: id, company: uid, address: address || null, operations: ['chat'], access: rows.filter(one => one.company === uid).map(view).map(one => tell.entry ? tell.entry(one) : one), chats: tell.chats ? tell.chats(chatsOf(uid)) : chatsOf(uid) })),
       record: does('record', request => { const one = row(uid, request); if (one.peer.server === id) throw refused('same_server', 'Both companies are on this server: nothing has to be carried.'); const told = { record: recordOf(one), self: { server: id, company: uid, address: address || null }, other: { server: one.peer.server, company: one.peer.company, address: one.address || null } }; return tell.record ? tell.record(told) : told; }),
       ask: does('ask', ({ to, name }) => {
         const server = to.server || id, local = server === id, before = rows.find(one => one.company === uid && one.peer.server === server && one.peer.company === to.company && open(one));
@@ -79,7 +88,7 @@ function serverOf(id, address, companies) {
         if (local) rows.push({ request, company: to.company, asks: false, state: 'asked', peer: own(uid), address: '', key: '', peerKey: '', checked: false, setup: '', name: '' });
         return { access: view(made), again: false };
       }),
-      deliver: does('deliver', record => ({ delivered: deliver(uid, record) })),
+      deliver: does('deliver', record => ({ delivered: tell.delivered && deliver(uid, record) })),
       check: does('check', (request, terms, by) => check(uid, { request, terms, ...by })),
       grant: does('grant', (request, terms, name) => {
         const one = mine(uid, request);
@@ -87,7 +96,7 @@ function serverOf(id, address, companies) {
         if (terms !== termsOf(one)) throw refused('changed', 'The request is no longer what you were shown. Look at it again before you grant it.');
         Object.assign(one, { name: name || one.peer.id, grantedBy: handle });
         if (one.peer.server === id) { one.state = 'active'; row(one.peer.company, request).state = 'active'; } else if (one.checked) one.state = 'granted'; else Object.assign(one, { state: 'pending', setup: 'setup-1' });
-        return { access: view(one) };
+        return { access: tell.granted ? tell.granted(view(one)) : view(one) };
       }),
       end: does('end', request => {
         const one = row(uid, request), other = one.peer.server === id ? row(one.peer.company, request) : null, state = one.state === 'active' ? 'ended' : one.asks ? 'withdrawn' : 'refused';
@@ -105,7 +114,7 @@ function serverOf(id, address, companies) {
       drop: does('drop', () => ({ dropped: 0 })),
     } };
   };
-  return { id, address, companies, rows, asked, api, row, view, tell,
+  return { id, address, companies, rows, asked, api, row, view, tell, managers, held, when,
     /** What a browser asks of it, signed in as `user`: who that is, the companies, and a company's requests. */
     async answer(user, path, { method = 'GET', headers = {}, body } = {}) {
       asked.push(`${method} ${path}`);
@@ -113,9 +122,18 @@ function serverOf(id, address, companies) {
       if (path === '/api/auth/me') return json(200, { id: user, username: 'pat', server: { id, name: '' } });
       if (headers['X-Headcount-User'] !== String(user)) return json(401, { error: 'Another account is signed in' });
       if (path === '/api/company-registry') return json(200, { companies: Object.entries(companies).map(([uid, one]) => ({ id: one.id, name: one.title, uid })) });
-      const [, company, rest] = /^\/api\/company\/([^/]+)\/access\/(.+)$/.exec(path) ?? [], uid = Object.keys(companies).find(one => companies[one].id === company);
+      const [, company, rest = ''] = /^\/api\/company\/([^/]+)\/access(?:\/(.+))?$/.exec(path) ?? [], uid = Object.keys(companies).find(one => companies[one].id === company);
       try {
         if (!uid) return json(404, { error: 'Unknown company' });
+        // What only a manager of the company is answered.
+        if (rest === '' || rest === 'check' || rest === 'grant') {
+          if (!managers.has(user)) return json(403, { error: 'Only a manager of the company can do that.', code: 'not_manager' });
+          const given = body ? JSON.parse(body) : {}, { access } = api(uid, 'pat');
+          if (rest === '') return method === 'GET' ? json(200, await access.list()) : json(404, { error: 'Not found' });
+          if (method !== 'POST') return json(404, { error: 'Not found' });
+          const { request, terms, name, ...by } = given;
+          return json(200, rest === 'check' ? await access.check(request, terms, by) : await access.grant(request, terms, name));
+        }
         if (method === 'POST' && rest === 'deliver') return json(200, await api(uid, 'pat').access.deliver(JSON.parse(body).record));
         if (method === 'GET') return json(200, await api(uid, 'pat').access.record(rest));
       } catch (error) { return json(400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); }
@@ -202,16 +220,20 @@ const hostOf = origin => new URL(origin).host;
 const fromPc = connections({ servers: ['https://linux.example'], sessionOf, hostOf, own: 's-pc' }), fromLinux = connections({ servers: ['http://127.0.0.1:4780'], sessionOf, hostOf, own: 's-linux' });
 const main = accessPage(pc.api('u-main', 'ada'), { ownId: 'main', here: '127.0.0.1:4780', reach: fromPc });
 const kestrel = accessPage(linux.api('u-kestrel', 'ada'), { ownId: 'kestrel', here: 'linux.example', others: [{ id: 'other', name: 'Other', uid: 'u-other' }], reach: fromLinux });
-const sentTo = server => server.asked.filter(one => /access/.test(one));
+// As a company is chosen its server is asked once for what it answers to managers only. This person manages none of
+// the companies over there (see 8 for one who does), so it refuses, and the request is one to ask and be granted there.
+// That look is left out of what is counted as sent.
+const LOOK = /^GET \/api\/company\/[^/]+\/access$/;
+const sentTo = server => server.asked.filter(one => /access/.test(one) && !LOOK.test(one));
 {
   await main.load();
   assert.deepEqual(choicesOf(main).map(one => one.label), ['Kestrel · linux.example', 'Other · linux.example']);
   await add(main, 'Ask a company', { to: choicesOf(main)[0].value, name: 'birds' });
   assert.match(said(main, 'ask-where'), /linux\.example, which you are signed in to/);
   assert.match(said(main, 'ask-how'), /Under your sign-in to linux\.example/);
-  // Left before it is confirmed, nothing was asked of either server.
+  // Left before it is confirmed, nothing was sent to either server: the other was only looked at, once.
   await press(main, 'ask-not');
-  assert.deepEqual([pc.asked.filter(one => one !== 'main list'), sentTo(linux)], [[], []], 'something was sent before the person confirmed');
+  assert.deepEqual([pc.asked.filter(one => one !== 'main list'), sentTo(linux), linux.asked.filter(one => LOOK.test(one))], [[], [], ['GET /api/company/kestrel/access']], 'something was sent before the person confirmed');
 
   // Confirmed, the request is made here, laid before the other company there, and their server's own record of it is read.
   await add(main, 'Ask a company', { to: choicesOf(main)[0].value, name: 'birds' });
@@ -476,5 +498,239 @@ console.log('PASS a check that completes a grant says so first, and one made on 
   assert.match(said(ofA, 'note'), /^Nothing was checked\./);
   assert.deepEqual(a.asked.slice(sent).filter(one => !/ list$/.test(one)), [], 'the page itself sent something for a check the app makes');
   console.log('PASS in the desktop app the page has the app ask and check, names only its own request, and sends nothing itself');
+}
+// ── 8. Who manages both companies of one server says yes once for both ──
+{
+  const made = () => {
+    const pc = serverOf('s-pc', '', { 'u-main': { id: 'main', title: 'Main' }, 'u-lab': { id: 'lab', title: 'Lab' } }), signed = { signIn: 's-1', user: 5 };
+    const session = { origin: 'https://pc.example', hasCredentials: () => signed.signIn !== null, heldSignIn: () => signed.signIn, fetch: (path, init) => pc.answer(signed.user, path, init) };
+    pc.held.set('u-main>s-pc/u-lab', 0); pc.held.set('u-lab>s-pc/u-main', 0);
+    const main = accessPage(pc.api('u-main', 'ada'), { ownId: 'main', here: 'pc.example', others: [{ id: 'lab', name: 'Lab', uid: 'u-lab' }], beside: sidesHere({ session, user: '5', host: 'pc.example' }) });
+    const choose = async () => { await main.load(); await add(main, 'Ask a company', { to: choicesOf(main)[0].value, name: '' }); };
+    return { pc, signed, main, choose, posts: () => pc.asked.filter(one => /^POST /.test(one) || / (ask|grant|check|deliver)$/.test(one)) };
+  };
+  {
+    // A member of the other company who does not manage it is shown what to ask, as ever.
+    const { pc, main, choose, posts } = made();
+    await choose();
+    assert.ok(has(main, 'ask') && !has(main, 'give'), 'somebody who does not manage the other company is offered to give access for it');
+    await press(main, 'ask-not');
+    // Its manager is shown both companies, what each may do and what waits, and nothing is sent before the yes.
+    pc.managers.add(5);
+    pc.held.set('u-lab>s-pc/u-main', 2);
+    await choose();
+    assert.ok(has(main, 'give') && !has(main, 'ask'));
+    assert.deepEqual([said(main, 'give-company'), said(main, 'give-where'), said(main, 'give-yours')], ['Lab (lab)', 'pc.example, as yours', 'main, on pc.example']);
+    assert.match(said(main, 'give-for'), /Chat, both ways/);
+    assert.equal(said(main, 'give-waiting'), '2 messages written in Lab wait for yours. Giving access sends them at once.');
+    assert.match(said(main, 'give-until'), /expires within 14 days/);
+    assert.ok(!has(main, 'give-route'), 'a route is shown between two companies of one server');
+    await press(main, 'give-not');
+    assert.deepEqual([posts(), pc.rows, has(main, 'give')], [[], [], false], 'leaving it sent something');
+    // The yes asks as the one and grants as the other, and the server says it is in use.
+    await choose();
+    pc.asked.length = 0;
+    await press(main, 'give');
+    assert.deepEqual(posts(), ['main ask', 'POST /api/company/lab/access/grant', 'lab grant']);
+    assert.deepEqual([pc.rows.map(one => one.state), rowsOf(main).map(one => one.stands), has(main, 'note')], [['active', 'active'], ['In use'], false]);
+    console.log('PASS on one server a manager of both companies gives access with one yes, and nobody else is offered it');
+  }
+  {
+    // Somebody else asks for the same while the panel stands. Theirs is the request then, and it waits to be granted as any other.
+    const { pc, main, choose, posts } = made();
+    pc.managers.add(5);
+    await choose();
+    pc.when.ask = () => { delete pc.when.ask; return pc.api('u-main', 'eve').access.ask({ to: { company: 'u-lab' } }); };
+    pc.asked.length = 0;
+    await press(main, 'give');
+    assert.deepEqual([posts().filter(one => /grant/.test(one)), pc.rows.map(one => one.state)], [[], ['asked', 'asked']], 'a request made by somebody else was granted by the yes');
+    assert.match(said(main, 'note'), /There was a request between the two already.*It went no further/);
+    // So does one the other company made meanwhile: then nothing is asked at all.
+    const other = made();
+    other.pc.managers.add(5);
+    await other.choose();
+    await other.pc.api('u-lab', 'eve').access.ask({ to: { company: 'u-main' } });
+    other.pc.asked.length = 0;
+    await press(other.main, 'give');
+    assert.deepEqual([other.posts(), other.pc.rows.map(one => one.state), has(other.main, 'give')], [[], ['asked', 'asked'], false]);
+    assert.match(said(other.main, 'note'), /can no longer give access for both companies at once\. Nothing was sent/);
+    assert.ok(has(other.main, 'grant:' + other.pc.rows[0].request), 'the request of the other company is not there to be granted');
+    // What waits is more than was shown once the request is made: it is not granted.
+    const more = made();
+    more.pc.managers.add(5);
+    await more.choose();
+    more.pc.when.ask = () => { more.pc.held.set('u-lab>s-pc/u-main', 1); };
+    await press(more.main, 'give');
+    assert.deepEqual(more.pc.rows.map(one => one.state), ['asked', 'asked']);
+    assert.match(said(more.main, 'note'), /What waits to be sent is no longer what you were shown/);
+    // The sign-in is another by the time of the yes, or is no manager's any more: nothing is sent.
+    for (const change of [one => { one.signed.signIn = 's-2'; }, one => { one.pc.managers.delete(5); }]) {
+      const late = made();
+      late.pc.managers.add(5);
+      await late.choose();
+      change(late);
+      late.pc.asked.length = 0;
+      await press(late.main, 'give');
+      assert.deepEqual([late.posts(), late.pc.rows], [[], []], 'a yes was acted on under a sign-in or a role that had changed');
+      assert.match(said(late.main, 'note'), /Nothing was sent/);
+    }
+    console.log('PASS the yes grants only the request it made itself, and only as long as all is as was shown');
+  }
+}
+
+// ── 9. The same between two servers, each under the person's own sign-in to it ──
+{
+  // The person is signed in to B at one address. Other servers reach B at another, which only B itself says.
+  const HERE = 'u-a>s-b/u-b', THERE = 'u-b>s-a/u-a';
+  const made = ({ address = 'https://a.example', wrap = api => api } = {}) => {
+    const a = serverOf('s-a', address, { 'u-a': { id: 'a', title: 'A' } }), b = serverOf('s-b', 'https://peer.b.example', { 'u-b': { id: 'b', title: 'B' } });
+    signedIn['https://b.example'] = { server: b, signIn: 'b-1', user: 2 };
+    b.managers.add(2); a.held.set(HERE, 0); b.held.set(THERE, 0);
+    const page = accessPage(wrap(a.api('u-a', 'ada')), { ownId: 'a', here: 'a.example', reach: connections({ servers: ['https://b.example'], sessionOf, hostOf, own: 's-a' }) });
+    const choose = async () => { await page.load(); await add(page, 'Ask a company', { to: choicesOf(page)[0].value, name: 'bee' }); };
+    const sent = () => [a.asked.filter(one => !/ list$/.test(one)), b.asked.filter(one => /^POST /.test(one)).map(one => one.replace(/^.*\//, ''))];
+    return { a, b, page, choose, sent, clear: () => { a.asked.length = 0; b.asked.length = 0; }, states: () => [a.rows.map(one => one.state), b.rows.map(one => one.state)] };
+  };
+  const stopped = async (one, why, rest = /It went no further/) => { assert.match(said(one.page, 'note'), why); assert.match(said(one.page, 'note'), rest); assert.ok(!has(one.page, 'give'), 'the panel stands though it stopped'); };
+  {
+    const { a, b, page, choose, sent, clear, states } = made();
+    a.held.set(HERE, 2); b.held.set(THERE, 1);
+    await choose();
+    // One panel says it all: the companies, each server, the address each gives for itself, and what waits each way.
+    assert.deepEqual([said(page, 'give-company'), said(page, 'give-where'), field(page, 'give-where').source, field(page, 'give-company').source], ['B (b)', 'b.example, which you are signed in to', 'Server ID s-b', 'Company ID u-b']);
+    assert.equal(said(page, 'give-route'), 'Their server says that others reach it at https://peer.b.example: yours connects there. Yours says that others reach it at https://a.example: theirs connects there.');
+    assert.equal(said(page, 'give-waiting'), '2 messages written in your company wait for B, and 1 message written in B waits for yours. Giving access sends them at once.');
+    assert.equal(said(page, 'give-name'), 'bee');
+    // Left there, neither server was sent anything: both were only read.
+    await press(page, 'give-not');
+    assert.deepEqual([sent(), states()], [[[], []], [[], []]], 'leaving it sent something');
+    // The yes makes every call a manager of either company makes otherwise, in their order, and each once.
+    await choose();
+    clear();
+    const yes = field(page, 'give');
+    await Promise.all([yes.run(), yes.run()]);
+    await page.load();
+    const request = a.rows[0].request;
+    assert.deepEqual(sent(), [['a ask', 'a record', 'a check', 'a record'], ['deliver', 'check', 'grant']]);
+    assert.deepEqual(b.asked.filter(one => /^(GET|POST) /.test(one)), ['GET /api/company/b/access', 'POST /api/company/b/access/deliver', 'GET /api/company/b/access', `GET /api/company/b/access/${request}`, 'POST /api/company/b/access/check', 'POST /api/company/b/access/grant']);
+    assert.deepEqual([states(), a.rows[0].checked, b.rows[0].checked, a.rows[0].address, b.rows[0].address], [[['asked'], ['granted']], true, true, 'https://peer.b.example', 'https://a.example']);
+    // It is said to be in use when the servers say so, and not before.
+    assert.match(said(page, 'note'), /^Asked as your company and granted as theirs\. It is in use as soon as the two servers have met/);
+    assert.notEqual(rowsOf(page)[0].stands, 'In use');
+    meet(a, b);
+    await page.load();
+    assert.deepEqual([rowsOf(page)[0].stands, rowsOf(page)[0].name], ['In use', 'bee']);
+    console.log('PASS between two servers one yes asks, carries, checks both ways and grants, each under the sign-in to that server');
+
+    // Ended with a message held, it is given anew the same way, and the panel says what that sends.
+    await press(page, 'end:' + request);
+    b.rows[0].state = 'ended';
+    a.held.set(HERE, 1); b.held.set(THERE, 0);
+    await choose();
+    assert.equal(said(page, 'give-waiting'), '1 message written in your company waits for B. Giving access sends it at once.');
+    await press(page, 'give');
+    meet(a, b);
+    await page.load();
+    assert.deepEqual([states(), rowsOf(page).map(one => one.stands)], [[['ended', 'active'], ['ended', 'active']], ['In use']]);
+    console.log('PASS access that was ended with a message held is given anew with one yes, which says what it sends');
+  }
+  {
+    // What waits changed between the panel and the yes: nothing is sent, and the panel is shown anew with what is so now.
+    const one = made();
+    one.b.held.set(THERE, 1);
+    await one.choose();
+    one.b.held.set(THERE, 4);
+    one.clear();
+    await press(one.page, 'give');
+    assert.deepEqual([one.sent(), one.states()], [[[], []], [[], []]]);
+    assert.match(said(one.page, 'note'), /nothing was sent\. It is shown anew below/);
+    assert.equal(said(one.page, 'give-waiting'), '4 messages written in B wait for yours. Giving access sends them at once.');
+    await press(one.page, 'give');
+    assert.deepEqual(one.states(), [['asked'], ['granted']]);
+
+    // Once the request lies with both, what waits either way has to be exactly what was shown: not more, not less, and not
+    // the same in all but the other way round. Then neither is checked and nothing is granted.
+    for (const [here, there] of [[2, 2], [2, 0], [1, 2]]) {
+      const moved = made();
+      moved.a.held.set(HERE, 2); moved.b.held.set(THERE, 1);
+      await moved.choose();
+      moved.b.when.deliver = () => { moved.a.held.set(HERE, here); moved.b.held.set(THERE, there); };
+      moved.clear();
+      await press(moved.page, 'give');
+      assert.deepEqual([moved.sent(), moved.states()], [[['a ask', 'a record'], ['deliver']], [['asked'], ['asked']]], `what waited went from 2 and 1 to ${here} and ${there}, and it went on`);
+      await stopped(moved, /What waits to be sent is no longer what you were shown/);
+      // What is left is a request like any other: shown in full, to be withdrawn here or granted there.
+      assert.ok(has(moved.page, 'end:' + moved.a.rows[0].request));
+    }
+    // A count a server does not give for certain is never taken for nothing: then there is no yes for both.
+    for (const unknown of [chats => chats.map(chat => ({ ...chat, waiting: null })), () => undefined]) {
+      const dim = made();
+      dim.b.tell.chats = unknown;
+      await dim.choose();
+      assert.ok(has(dim.page, 'ask') && !has(dim.page, 'give'), 'a count that is not known was taken for none');
+    }
+    // Nor is there one where the other server answers as another company than the one chosen.
+    const else_ = made();
+    else_.b.tell.list = told => ({ ...told, company: 'u-else' });
+    await else_.choose();
+    assert.ok(has(else_.page, 'ask') && !has(else_.page, 'give'), 'a server that answers as another company was taken for the one chosen');
+    console.log('PASS what waits is shown each way and has to stay exactly so, and a count that is not known is never taken for none');
+  }
+  {
+    // Each of these ends it where it is. What was done by then is a request like any other, and nothing is tried again.
+    const cases = {
+      'a request somebody else made meanwhile': { set: one => { one.a.when.ask = () => { delete one.a.when.ask; return one.a.api('u-a', 'eve').access.ask({ to: { server: 's-b', company: 'u-b' } }); }; },
+        sent: [['a ask', 'a ask'], []], states: [['asked'], []], why: /There was a request between the two already/ },   // theirs, then the person's, which makes none
+      'the other company having asked for the same': { set: one => { one.b.tell.delivered = false; }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], []], why: /B has asked your company for the same/ },
+      'a sign-in to the other server that is replaced': { set: one => { one.b.when.deliver = () => { signedIn['https://b.example'].signIn = 'b-2'; }; }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /Your sign-in to b\.example is no longer the one this was begun with/, rest: /It went no further/ },
+      'no longer managing the other company': { set: one => { one.b.when.deliver = () => { one.b.managers.delete(2); }; }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /Only a manager of the company can do that/ },
+      'their company checked here by somebody else before this yes came to it': { set: one => { one.a.tell.entry = entry => ({ ...entry, identity: 'checked' }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /The request is not on both sides as it was made/ },
+      'this company checked there by somebody else before this yes came to it': { set: one => { one.b.tell.entry = entry => ({ ...entry, identity: 'checked' }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /The request is not on both sides as it was made/ },
+      'a setup by hand begun meanwhile': { set: one => { one.b.tell.entry = entry => ({ ...entry, code_until: until }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /The request is not on both sides as it was made/ },
+      'terms here that are no longer those the request was made with': { set: one => { one.a.tell.entry = entry => ({ ...entry, terms: entry.terms + ' since' }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /The request is not on both sides as it was made/ },
+      'another deadline there than here': { set: one => { one.b.tell.entry = entry => ({ ...entry, deadline: '2030-01-01T00:00:00.000Z' }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /The request is not on both sides as it was made/ },
+      'a record of this server that is of another company': { set: one => { one.a.tell.record = told => ({ ...told, other: { ...told.other, company: 'u-else' } }); }, sent: [['a ask', 'a record'], []], states: [['asked'], []], why: /This server's record of the request is not of the company you chose/ },
+      'a record of this server that names another address, before it is laid before them': { set: one => { one.a.tell.record = told => ({ ...told, self: { ...told.self, address: 'https://elsewhere.example' } }); }, sent: [['a ask', 'a record'], []], states: [['asked'], []], why: /names another address than you were shown/ },
+      'a record of theirs that is of another company': { set: one => { one.b.tell.record = told => ({ ...told, self: { ...told.self, company: 'u-else' } }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /What b\.example keeps of this request is not of these two companies/ },
+      'a record of theirs that names another address': { set: one => { one.b.tell.record = told => ({ ...told, self: { ...told.self, address: 'https://elsewhere.example' } }); }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /names another address than you were shown/ },
+      'a record of this server that names another address, once theirs is checked': { set: one => { let read = 0; one.a.tell.record = told => ++read < 2 ? told : { ...told, self: { ...told.self, address: 'https://elsewhere.example' } }; }, sent: [['a ask', 'a record', 'a check', 'a record'], ['deliver']], states: [['asked'], ['asked']], why: /This server's record of the request names another address/ },
+      'a check that leaves their company unchecked': { wrap: api => ({ access: { ...api.access, check: async (...given) => { const got = await api.access.check(...given); return { access: { ...got.access, identity: 'claimed' } }; } } }), sent: [['a ask', 'a record', 'a check'], ['deliver']], states: [['asked'], ['asked']], why: /Your server did not take their company for checked/ },
+      'a record their server does not know for this one\'s': { set: one => { let read = 0; one.a.tell.record = told => { if (++read < 2) return told; const record = JSON.parse(told.record); return { ...told, record: JSON.stringify({ ...record, asks: { ...record.asks, key: 'forged' } }) }; }; }, sent: [['a ask', 'a record', 'a check', 'a record'], ['deliver', 'check']], states: [['asked'], ['asked']], why: /not the other company's record of this request/ },
+      'a grant another manager gave before anything was checked, which a check would complete': { set: one => { one.b.when.list = () => { if (!one.b.rows[0]) return; delete one.b.when.list; return one.b.api('u-b', 'carol').access.grant(one.b.rows[0].request, one.b.view(one.b.rows[0]).terms, ''); }; }, sent: [['a ask', 'a record'], ['deliver']], states: [['asked'], ['pending']], why: /The request is not on both sides as it was made/ },
+      'a grant another manager gave meanwhile, which a check would complete': { set: one => { one.b.when.check = () => { delete one.b.when.check; return one.b.api('u-b', 'carol').access.grant(one.b.rows[0].request, one.b.view(one.b.rows[0]).terms, ''); }; }, sent: [['a ask', 'a record', 'a check', 'a record'], ['deliver', 'check']], states: [['asked'], ['pending']], why: /no longer what you were shown/ },
+      'terms that changed before the grant': { set: one => { one.b.when.grant = () => { one.b.rows[0].setup = 'moved'; }; }, sent: [['a ask', 'a record', 'a check', 'a record'], ['deliver', 'check', 'grant']], states: [['asked'], ['asked']], why: /no longer what you were shown/ },
+      'a grant their server does not say it took': { set: one => { one.b.tell.granted = entry => ({ ...entry, state: 'asked' }); }, sent: [['a ask', 'a record', 'a check', 'a record'], ['deliver', 'check', 'grant']], states: [['asked'], ['granted']], why: /Their server did not say that it is granted/ },
+      'no answer to a step': { wrap: api => ({ access: { ...api.access, ask: async (...given) => { await api.access.ask(...given); throw Object.assign(new Error('No answer'), { code: 'OUTCOME_UNKNOWN' }); } } }), sent: [['a ask'], []], states: [['asked'], []], why: /No answer came to one step, so it is not known whether it was done/ },
+    };
+    for (const [name, { set = () => {}, wrap, sent, states, why, rest }] of Object.entries(cases)) {
+      const one = made({ wrap });
+      await one.choose();
+      set(one);
+      one.clear();
+      await press(one.page, 'give');
+      assert.deepEqual([one.sent(), one.states()], [sent, states], `${name} did not end it where it should`);
+      await stopped(one, why, rest);
+      // Nothing is tried again by itself: the page reads what stands, and sends no more.
+      one.clear();
+      await one.page.load(); await one.page.load();
+      assert.deepEqual(one.sent(), [[], []], `${name}: something was sent again`);
+    }
+    // A sign-in that is gone or another by the time of the yes: nothing is sent at all.
+    const late = made();
+    await late.choose();
+    signedIn['https://b.example'].signIn = null;
+    late.clear();
+    await press(late.page, 'give');
+    assert.deepEqual([late.sent(), late.states()], [[[], []], [[], []]]);
+    assert.match(said(late.page, 'note'), /can no longer give access for both companies at once\. Nothing was sent/);
+    // Two servers of which neither says where it is reached have no yes for both.
+    const apart = made({ address: '' });
+    apart.b.address = '';
+    const lone = serverOf('s-b', '', { 'u-b': { id: 'b', title: 'B' } });
+    lone.managers.add(2); signedIn['https://b.example'].server = lone;
+    await apart.choose();
+    assert.ok(has(apart.page, 'ask') && !has(apart.page, 'give'));
+    console.log('PASS anything that is not as shown ends it where it is: what was done stays a request like any other, and nothing is tried again');
+  }
 }
 console.log('access: ok');

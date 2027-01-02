@@ -10,7 +10,7 @@ import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
 import { asks } from './live/ask.js';
 import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
-import { connections } from './live/connections.js';
+import { connections, sidesHere } from './live/connections.js';
 import { otherCompanies } from './live/elsewhere.js';
 import { accessPages, liveSettings } from './live/settings.js';
 import { showNewCompany } from './shell/company-forms.js';
@@ -630,7 +630,9 @@ async function open(session, remember, companies, company, late) {
       kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null,
       // For asking another company for access: those the person can open here, and on the other servers they are signed in to.
       // In the desktop app a page reaches no other server: there the app itself carries, and the page is told only that it did.
+      // Another company of this server is asked as its own managers are, for a person who manages both and gives access for both at once.
       between: { here: hostOf(nameOf(session)), others: companies.filter(one => one.id !== company?.id),
+        beside: company && !secondary ? sidesHere({ session, user: client.user, host: hostOf(nameOf(session)) }) : null,
         reach: desktop || !company || secondary ? null : connections({ servers, sessionOf: sessionWith, hostOf: origin => hostOf(spelled(origin)), own: client.server?.id ?? null }),
         app: desktop && company && !secondary ? { several: () => several, ask: () => desktop.accessAsk(), check: request => desktop.accessCheck(request) } : null } }), account: at => byApp(at, whenAsked(seen => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },

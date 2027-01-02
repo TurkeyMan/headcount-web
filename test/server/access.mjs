@@ -1,6 +1,7 @@
 // Access between companies as the page of the settings does it, against Serve itself and not a stand-in: two servers
 // started here from the program named on the command line, each with a company and a person who manages it. What the
 // page says and does is what test/core/access.mjs holds it to; here it is seen that Serve answers as that test supposes.
+// That goes for asking and granting as two, and for the one yes of a person who manages both companies.
 //
 // The other server has an address that servers reach it at, https://far.test:4783, which the computer this runs on has
 // to lead back to itself: FAR_KEY and FAR_CERT name the key and the certificate for it. That is set up for a computer
@@ -14,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { accessPage } from '../../src/web/app/live/access.js';
 import { serverCompanies } from '../../src/web/app/live/companies.js';
-import { connections } from '../../src/web/app/live/connections.js';
+import { connections, sidesHere } from '../../src/web/app/live/connections.js';
 import { createCompanyClient } from '../../src/web/core/client.js';
 import { loadServeAccount } from '../../src/web/core/identity.js';
 import { createSession } from '../../src/web/core/session.js';
@@ -119,6 +120,11 @@ try {
   const here = await inNear.list(), labIs = here.find(one => one.id !== mainIs.id);
   assert.ok(labIs?.uid, `The company added has a lasting ID: ${JSON.stringify(here)}`);
   const sessionOf = origin => ({ [NEAR]: near, [FAR]: far })[origin];
+  const clientOf = (session, origin, company) => createCompanyClient({ session, company: company.id, where: origin, storage: storageOf(), newId });
+  const mainClient = await clientOf(near, NEAR, mainIs), labClient = await clientOf(near, NEAR, labIs), bellClient = await clientOf(far, FAR, bellIs);
+  // This person manages every company here. Somebody signed in to the other server who does not manage the company
+  // there is refused what only its managers are answered: `plain` is what they can reach of it.
+  const plain = reach => ({ list: reach.list, at: to => ({ ...reach.at(to), list: async () => { throw Object.assign(new Error('Only a manager of the company can do that.'), { code: 'not_manager' }); } }) });
   console.log(`near ${NEAR} is ${nearIs.id} with ${JSON.stringify(here)}; far ${FAR} is ${farIs.id} with ${JSON.stringify(bellIs)}; the person is @${handle}`);
 
   await part('on one server a company asks and the other grants, refuses or lets it be withdrawn', async () => {
@@ -151,7 +157,7 @@ try {
   });
 
   await part('between two servers the request is carried and checked under the person\'s sign-ins, granted there, and in use once the servers have met', async () => {
-    const main = await pageOf(near, NEAR, mainIs, { reach: connections({ servers: [FAR], sessionOf, hostOf, own: nearIs.id }) });
+    const main = await pageOf(near, NEAR, mainIs, { reach: plain(connections({ servers: [FAR], sessionOf, hostOf, own: nearIs.id })) });
     const bell = await pageOf(far, FAR, bellIs, { reach: connections({ servers: [NEAR], sessionOf, hostOf, own: farIs.id }) });
     await main.load();
     assert.deepEqual(choicesOf(main).map(one => one.label), [`${bellIs.name} · ${hostOf(FAR)}`]);
@@ -217,6 +223,136 @@ try {
     await bell.load();
     await press(bell, 'their-code:' + request, { code: ours });
     await until('checked by both codes, it is not in use on both sides', [lab, bell], () => rowsOf(lab)[0]?.stands === 'In use' && rowsOf(bell).find(one => one.id === request)?.stands === 'In use');
+  });
+
+  // ── One yes for both companies, by the person who manages both ──
+
+  /** How much written in a company waits for another, as its server says it to managers: in its chats with it, and on what is open between the two. */
+  const waitsFor = async (client, peer) => { const told = await client.api.access.list(), of = one => one.server === peer.server && one.company === peer.company;
+    return JSON.stringify([told.chats.filter(of).map(one => one.waiting), told.access.filter(one => of(one.peer) && !one.ended_at).map(one => one.waiting)]); };
+  /** A side whose last step, the grant, first does `first`: for what is so while the request is open on both sides. */
+  const lastly = (side, first) => ({ ...side, grant: async (...given) => { await first(); return side.grant(...given); } });
+  /** The rows of a page that are with one company, by its lasting ID, and doing something about one of them. */
+  const rowsWith = (page, uid) => rowsOf(page).filter(one => one.company.includes('Company ID ' + uid));
+  const actOn = async (page, row, label) => { const one = field(page, 'access').actions(row).find(each => each.label === label) ?? assert.fail(`No ${label} among ${field(page, 'access').actions(row).map(each => each.label)}`); await one.run(); await page.load(); };
+  /** How many notices that another company asks for access a company's manager has yet to read. One counts as read once its request needs no answer. */
+  const asksUnread = async client => (await client.api.attention.inbox()).filter(one => !one.read && /asks for access to your company/.test(one.body ?? '')).length;
+  const written = (client, chat, text) => client.api.conversations.get(chat).then(told => told.messages.filter(one => one.body === text).length);
+
+  await part('on one server a manager of both companies gives access with one yes; left there, or asked by somebody else meanwhile, nothing is granted', async () => {
+    const beside = sidesHere({ session: near, user: mainClient.user, host: hostOf(NEAR) }), others = here.filter(one => one.id !== mainIs.id);
+    const main = await pageOf(near, NEAR, mainIs, { others, beside }), lab = await pageOf(near, NEAR, labIs, {});
+    const choose = async page => { await page.load(); await add(page, 'Ask a company', { to: choicesOf(page)[0].value, name: '' }); };
+    await choose(main);
+    assert.ok(has(main, 'give') && !has(main, 'ask'), 'a manager of both is not asked once for both');
+    assert.deepEqual([said(main, 'give-company'), said(main, 'give-where'), said(main, 'give-waiting')], [`${labIs.name} (${labIs.id})`, `${hostOf(NEAR)}, as yours`, 'Nothing written in either company waits for it.']);
+    // Left there, there is no request on either side.
+    await lab.load();
+    const ofLab = page => rowsWith(page, labIs.uid), ofMain = () => rowsWith(lab, mainIs.uid), before = [overOf(main).length, overOf(lab).length];
+    await press(main, 'give-not');
+    await lab.load();
+    assert.deepEqual([ofLab(main), ofMain(), [overOf(main).length, overOf(lab).length]], [[], [], before], 'leaving it made a request');
+    // Somebody asks for the same between the look and the yes. The yes grants nothing then: that request waits to be granted as any other.
+    const racing = await pageOf(near, NEAR, mainIs, { others, beside: company => ({ ...beside(company), list: async () => { const told = await beside(company).list(); if (!raced) { raced = true; await mainClient.api.access.ask({ to: { server: nearIs.id, company: labIs.uid }, permissions: { ours: ['chat'], theirs: ['chat'] } }); } return told; } }) });
+    let raced = true;
+    await choose(racing);
+    raced = false;
+    await press(racing, 'give');
+    await lab.load();
+    assert.match(said(racing, 'note'), /There was a request between the two already.*It went no further/);
+    assert.deepEqual([ofLab(racing).map(one => one.stands), ofMain().map(one => one.stands)], [['Asked. Waiting for a manager of theirs to grant it.'], ['Asks for access. Not answered yet.']]);
+    assert.ok(has(lab, 'grant:' + ofMain()[0].id), 'a request made by somebody else is not there to be granted');
+    assert.equal(await asksUnread(labClient), 1, 'a request that waits for an answer is not among what its managers have yet to read');
+    await actOn(lab, ofMain()[0], 'Refuse');
+    assert.equal(await asksUnread(labClient), 0);
+    // The yes asks as the one and grants as the other, and the server says that it is in use.
+    await choose(main);
+    await press(main, 'give');
+    assert.ok(!has(main, 'note'), has(main, 'note') ? said(main, 'note') : '');
+    await lab.load();
+    assert.deepEqual([ofLab(main).map(one => one.stands), ofMain().map(one => one.stands)], [['In use'], ['In use']]);
+    // Nothing is left for the other company's managers to answer, or to read about a request that needs no answer.
+    assert.ok(!fieldsOf(lab).some(one => one.key.startsWith('grant:')), 'a request given with one yes still waits to be granted');
+    assert.equal(await asksUnread(labClient), 0, 'the one yes left the other company a notice to read about a request it has answered');
+    // A chat with the other company from while there is access. Once access is ended, nothing more is written in it.
+    const chat = /C-\d+/.exec(await mainClient.api.conversations.open({ members: [`@${ofLab(main)[0].name}:${handle}`], message: 'with access' }))?.[0] ?? assert.fail('No chat was opened.');
+    await actOn(main, ofLab(main)[0], 'End');
+    await assert.rejects(mainClient.api.conversations.post({ conversation: chat, message: 'without access' }), /not paired/);
+    // Given anew with one yes. While the request is open, before it is granted, writing is refused as before and nothing comes to wait on either side.
+    let open = null;
+    const watched = await pageOf(near, NEAR, mainIs, { others, beside: company => lastly(beside(company), async () => {
+      const waits = async () => [await waitsFor(mainClient, { server: nearIs.id, company: labIs.uid }), await waitsFor(labClient, { server: nearIs.id, company: mainIs.uid })], had = await waits();
+      const refused = await mainClient.api.conversations.post({ conversation: chat, message: 'while it is open' }).then(() => 'written', error => String(error.message));
+      open = { refused, had, have: await waits() };
+    }) });
+    await choose(watched);
+    await press(watched, 'give');
+    assert.ok(open, 'the grant was not come to');
+    assert.match(open.refused, /not paired/);
+    assert.deepEqual(open.have, open.had, 'something came to wait while the request was open');
+    await lab.load();
+    assert.deepEqual([ofLab(watched).map(one => one.stands), ofMain().map(one => one.stands)], [['In use'], ['In use']]);
+    await mainClient.api.conversations.post({ conversation: chat, message: 'with access again' });
+    assert.deepEqual([await written(mainClient, chat, 'while it is open'), await written(mainClient, chat, 'with access again')], [0, 1]);
+  });
+
+  await part('between two servers one yes asks, carries, checks both ways and grants; a message held since access ended goes out once, and none is taken while the request is open', async () => {
+    const reach = connections({ servers: [FAR], sessionOf, hostOf, own: nearIs.id });
+    const main = await pageOf(near, NEAR, mainIs, { reach }), bell = await pageOf(far, FAR, bellIs, {});
+    const choose = async page => { await page.load(); await add(page, 'Ask a company', { to: choicesOf(page).find(one => one.label.startsWith(bellIs.name)).value, name: 'bell' }); };
+    await choose(main);
+    assert.ok(has(main, 'give') && !has(main, 'ask'), 'a manager of both is not asked once for both');
+    assert.deepEqual([said(main, 'give-company'), field(main, 'give-where').source, field(main, 'give-company').source], [`${bellIs.name} (${bellIs.id})`, 'Server ID ' + farIs.id, 'Company ID ' + bellIs.uid]);
+    // Each server's own address, which is not the one the person is signed in at.
+    assert.equal(said(main, 'give-route'), `Their server says that others reach it at ${PUBLIC}: yours connects there. Yours has no address that others can reach.`);
+    assert.equal(said(main, 'give-waiting'), 'Nothing written in either company waits for it.');
+    await bell.load();
+    const withBell = page => rowsWith(page, bellIs.uid)[0], withMain = () => rowsWith(bell, mainIs.uid)[0], before = [overOf(main).length, overOf(bell).length];
+    await press(main, 'give-not');
+    await bell.load();
+    assert.deepEqual([withBell(main), withMain(), [overOf(main).length, overOf(bell).length]], [undefined, undefined, before], 'leaving it made a request');
+    const inUse = what => until(what, [main, bell], () => withBell(main)?.stands === 'In use' && withMain()?.stands === 'In use');
+    await choose(main);
+    await press(main, 'give');
+    // Granted is not in use: that is said once the servers have met.
+    assert.match(said(main, 'note'), /^Asked as your company and granted as theirs\. It is in use as soon as the two servers have met/);
+    await inUse('given with one yes, it is not in use on both sides');
+    assert.equal(await asksUnread(bellClient), 0, 'the one yes left the other company a notice to read about a request it has answered');
+    // A chat from while there is access, whose first message gets there.
+    const text = 'held until access is given anew', name = withBell(main).name, bellHandle = (await bellClient.api.state()).me?.handle ?? 'ada';
+    const chat = /C-\d+/.exec(await mainClient.api.conversations.open({ members: [`@${name}:${bellHandle}`], message: 'with access' }))?.[0] ?? assert.fail('No chat was opened.');
+    const there = async () => { const rows = (await bellClient.api.conversations.page({ mode: 'mine', limit: 40 })).rows; let found = []; for (const row of rows) { const told = await bellClient.api.conversations.get(row.id); if (told.messages.some(one => one.body === 'with access')) found = told.messages.map(one => one.body); } return found; };
+    for (const end = Date.now() + 60_000; !(await there()).length; await sleep(1000)) assert.ok(Date.now() < end, 'the first message did not get to the other server');
+    // The other server is away. What is written now waits; access is ended while it does.
+    await servers.at(-1).stop();
+    await mainClient.api.conversations.post({ conversation: chat, message: text });
+    await actOn(main, withBell(main), 'End');
+    const bellAt = { server: farIs.id, company: bellIs.uid }, mainAt = { server: nearIs.id, company: mainIs.uid };
+    assert.equal(await waitsFor(mainClient, bellAt), '[[1],[]]', 'the message written while the other server was away does not wait');
+    const back = serve('far', { HARNESS_PUBLIC_ORIGIN: PUBLIC }, farPort);
+    servers.push(back);
+    assert.equal(await back.origin, FAR);
+    await until('ended here while the other server was away, it is still open there', [main, bell], () => !withBell(main) && !withMain());
+    // Given anew with one yes, which says what that sends.
+    let open = null;
+    const watched = await pageOf(near, NEAR, mainIs, { reach: { list: reach.list, at: to => lastly(reach.at(to), async () => {
+      const waits = async () => [await waitsFor(mainClient, bellAt), await waitsFor(bellClient, mainAt)], had = await waits();
+      const refused = await mainClient.api.conversations.post({ conversation: chat, message: 'while it is open' }).then(() => 'written', error => String(error.message));
+      open = { refused, had, have: await waits() };
+    }) } });
+    await choose(watched);
+    assert.equal(said(watched, 'give-waiting'), `1 message written in your company waits for ${bellIs.name}. Giving access sends it at once.`);
+    await press(watched, 'give');
+    assert.ok(open, `the grant was not come to: ${has(watched, 'note') ? said(watched, 'note') : ''}`);
+    assert.match(open.refused, /not paired/);
+    assert.deepEqual(open.have, open.had, 'something came to wait while the request was open');
+    await until('given anew, it is not in use on both sides', [watched, bell], () => withBell(watched)?.stands === 'In use' && withMain()?.stands === 'In use');
+    // What waited gets there, once; what was refused meanwhile never does.
+    for (const end = Date.now() + 60_000; !(await there()).includes(text); await sleep(1000)) assert.ok(Date.now() < end, 'the message that waited did not get to the other server');
+    await sleep(3000);
+    const got = await there();
+    assert.deepEqual([got.filter(one => one === text).length, got.includes('while it is open')], [1, false]);
+    assert.equal(await waitsFor(mainClient, bellAt), '[[0],[0]]');
   });
 
   if (failed.length) {
