@@ -3,6 +3,7 @@
 // After sign-in it starts the workspace on the chosen company.
 import { browser } from '../core/browser.js';
 import { createCompanyClient, keptKey } from '../core/client.js';
+import { keptName } from '../core/kept-workspace.js';
 import { loadServeAccount, SignInRequired } from '../core/identity.js';
 import { createSession, NoAnswer, SignInFailed, within } from '../core/session.js';
 import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
@@ -137,6 +138,18 @@ const heldUntil = new Map();
 let endedAt = null;
 /** What the workspace says once when it opens, or null. */
 let toSay = null;
+/** The name under which this window keeps one line to say once the page has started again, with whose it is. */
+const SAY_KEY = 'headcount:say';
+/** Starts the page again. `say` is said once it has, to `whose` workspace alone: the same person in the same company of the same server. */
+const startAgain = (whose, say) => { try { if (say) browser.windowStorage.setItem(SAY_KEY, JSON.stringify({ whose, say })); } catch { /* it goes unsaid */ } location.reload(); };
+/** What was left to say before the page started again. It is taken by the first workspace to open, and said only if it is `whose`: nobody else is told of it. */
+const leftToSay = whose => {
+  try {
+    const left = JSON.parse(browser.windowStorage.getItem(SAY_KEY));
+    browser.windowStorage.removeItem(SAY_KEY);
+    return left?.whose === whose && typeof left.say === 'string' ? left.say : null;
+  } catch { return null; }
+};
 /** Notes a sign-in that `asked` to be remembered and was not, as a server may only turn out to refuse that once it is signed in to. */
 const noteForgotten = (asked, { remembered }) => { toSay = asked && remembered === false ? 'Your sign-in could not be remembered here. You will be asked for it again next time.' : null; };
 
@@ -509,7 +522,9 @@ async function open(session, remember, companies, company, late) {
     askForServe(null, '');
   };
   // The person's choices go with them from company to company of a server; what is open, typed and read belongs to the company they are in.
-  const kept = key => 'workspace:' + key + (key !== 'choices' && company ? ':' + companyKey : '');
+  const kept = key => keptName(key, company ? companyKey : null);
+  // Whose workspace this is: the person, in this company, of this server as it is known now.
+  const whose = JSON.stringify([client.server?.id ?? null, nameOf(session), client.user, companyKey]);
   // What had been read was kept by the company's name alone. It is this company's where the page had used no other server, and this one is known by its address as then.
   if (company && !client.server && before() === session.origin && client.memory.get(kept('read')) === null) client.memory.set(kept('read'), remembered.get('headcount:readUpTo:' + company.name));
   const memory = {
@@ -532,7 +547,7 @@ async function open(session, remember, companies, company, late) {
   // The post of a chat that an address named stays in the address while that chat is in use, so that a reload marks it again.
   let marked = shown?.post != null ? shown : null, inUse = null;
   const front = address => { inUse = address; if (marked?.address !== address) marked = null; readdress(addressOf(session, company, address && pathOf(address, marked?.post))); };
-  const say = [toSay, thing?.unknown ? 'That address names nothing that can be opened here.' : null].filter(Boolean).join(' ') || null;
+  const say = [toSay, leftToSay(whose), thing?.unknown ? 'That address names nothing that can be opened here.' : null].filter(Boolean).join(' ') || null;
   toSay = null;
   /** The address that opens a thing of this company for someone else. The desktop app shows none: it gives the one of the server's own page. */
   const linkOf = !company ? null : (address, post) => {
@@ -549,7 +564,8 @@ async function open(session, remember, companies, company, late) {
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
   const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? beside : servers).length ? client.server?.name || hostOf(nameOf(session)) : null,
-    front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null }), account: () => [
+    front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null,
+      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: () => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
     ...(others.length || mayAdd ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 

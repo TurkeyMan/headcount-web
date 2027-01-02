@@ -9,6 +9,7 @@ import { asks } from './ask.js';
 import { byStrength } from './company.js';
 import { keepMemories, memoryAdder, memoryRow } from '../views/memories.js';
 import { showMemoryImport } from '../shell/memory-import.js';
+import { keptPage } from './kept.js';
 import { pairsPage } from './pairs.js';
 import { runningPage } from './running.js';
 import { updatesPage } from './updates.js';
@@ -56,8 +57,9 @@ const agentReach = person => person.kind !== 'agent' || person.codex_sandbox_edi
 
 /**
  * client: the company client from the core. company: the company as the frame draws it, for who is in it.
- * serve: { fetch, company }: requests to Serve itself as the person signed in, for what belongs to them and to the server
- * and not to one company, and the id of the company that is open.
+ * serve: { fetch, company, kept }: requests to Serve itself as the person signed in, for what belongs to them and to the server
+ * and not to one company, and the id of the company that is open. kept: what the page that keeps a workspace through
+ * a server's update needs besides (see kept.js), where there is a workspace to keep.
  */
 export function liveSettings(client, company, serve = null) {
   const api = client.api;
@@ -109,7 +111,8 @@ export function liveSettings(client, company, serve = null) {
               const { token } = await ask('/api/auth/tokens', { label: made.label, scope: made.scope, ...(made.where ? { company_ids: [made.where] } : {}),
                 ...(made.days ? { expires_at: new Date(Date.now() + Number(made.days) * 86400000).toISOString() } : {}) });
               madeToken = { label: made.label, token };
-            } } }] }] }];
+            } } }] }] },
+    ...(serve.kept ? [keptPage({ client, fetch: serve.fetch, ...serve.kept })] : [])];
   const running = serve && client.watch.state().value?.server_admin !== false ? runningPage(ask) : null;
   const server = !running ? [] : [running, ...accessPages(ask, { company: serve.company, handleOf: id => company.handleOf(id), readRetired: () => company.readRetired() }), updatesPage(ask)];
   let guidance = null, review = null, roles = [], projects = [], accounts = [], policy = null, options = null, forge = { accounts: [] };
