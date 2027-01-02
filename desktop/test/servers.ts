@@ -132,6 +132,7 @@ try {
   await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   assert.match(String(await bridge(asks, 'leaveServer')), /Not asked by a page that may/);
   assert.match(String(await bridge(asks, 'companyMenu', { x: 0, y: 0 })), /Not asked by a page that may/);
+  assert.match(String(await bridge(asks, 'accessAsk')), /Not asked by a page that may/);
   assert.match(String(await bridge(asks, 'workFolders', { company: 'north', person: 'ada', session: 'S-1' })), /Not asked by a page that may/);
   await asks.getByLabel('Serve address').fill(b.origin);
   let second = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
@@ -221,6 +222,13 @@ try {
   await list.close();
   assert.deepEqual(await asking, Array(12).fill(null), 'the page was told something of a list that was closed');
   assert.ok(toldOfB() - heardB <= 2, `the other server was asked ${toldOfB() - heardB} times while a page asked for the list`);
+  // Asking a company of the other server for access, and checking one that asks, is the app's to do as well, where it
+  // can tell the servers and their companies apart. A page starts it and is told only whether something was done,
+  // whatever it names. The first server here does not say which it is, so nothing is: no list, and no server is asked.
+  const ofAccess = () => [a, b].map(one => one.asked.filter(asked => asked.path.includes('/access')).length);
+  held = await list.count();
+  assert.deepEqual([await bridge(first, 'accessAsk'), await bridge(first, 'accessCheck', '11111111-2222-4333-8444-555555555555'), await bridge(first, 'accessCheck', { request: 'x', to: b.origin })], [false, false, false]);
+  assert.deepEqual([await list.count(), ofAccess()], [held, [0, 0]]);
   // A choice in it that leads to the other server is not told to the page that asked either.
   held = await list.count();
   asking = ask(first, 1);

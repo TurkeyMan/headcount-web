@@ -28,6 +28,14 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
    * own server, for it to see to: { company }, or { act }: 'new', 'sign-out' or 'leave'; and null for anything else.
    */
   companyMenu: ({ x, y, adds }) => ipcRenderer.invoke('company-menu', { x: Number(x), y: Number(y), adds: adds === true }),
+  /**
+   * Asks a company of another server for access, for the company this window shows. The app shows the companies to choose
+   * from and what to confirm, and does the rest. The page names nothing and is told only whether something was done, which
+   * it then reads from its own server.
+   */
+  accessAsk: () => ipcRenderer.invoke('access-ask').then(done => done === true),
+  /** Checks who is on the other side of a request of this company's own, over the person's sign-in to that server in this app. Told as above. */
+  accessCheck: request => ipcRenderer.invoke('access-check', String(request)).then(done => done === true),
   /** Opens the page that asks for one more server, beside this one. */
   anotherServer: () => ipcRenderer.invoke('another-server').then(() => {}),
   /** The folders of this computer that an agent's session works in; `of` is { company, person, session }. None where the server runs on another. */

@@ -25,7 +25,8 @@ test('a server is shown with the companies it named for the sign-in it holds, it
   await Promise.all([companies.look(a), companies.look(b)]);
   assert.deepEqual(shownOf(companies, a), [['a', true, 'North'], ['b', false, 'South']]);
   assert.deepEqual(shownOf(companies, b), [['b', true, 'South'], ['a', false, 'North']]);
-  assert.deepEqual(companies.list(a)[1].companies, [{ id: 'south', name: 'South' }], 'of a company its id and name are kept, and no more');
+  assert.deepEqual(companies.list(a)[1].companies, [{ id: 'south', name: 'South', uid: 'u-1' }], 'of a company its id, its name and the ID it has for good are kept, and no more');
+  assert.deepEqual([companies.has(b).companies, companies.has(b).server, companies.list(b)[1].companies], [[{ id: 'south', name: 'South', uid: 'u-1' }], 'b-id', [{ id: 'north', name: 'North' }]]);
 });
 
 test('a server nobody is signed in to is asked nothing', async () => {

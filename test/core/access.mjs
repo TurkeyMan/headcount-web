@@ -450,4 +450,31 @@ for (const readAgain of [false, true]) {
   assert.equal(b.rows[0].state, 'granted');
 }
 console.log('PASS a check that completes a grant says so first, and one made on what was shown before it does not');
+// ── 7. In the desktop app the page reaches no other server: the app carries, and the page is told only that it did ──
+{
+  const a = serverOf('s-a', 'https://a.example', { 'u-a': { id: 'a', title: 'A' } }), told = [];
+  let several = false, done = true;
+  const app = { several: () => several, ask: async (...given) => { told.push(['ask', ...given]); return done; }, check: async (...given) => { told.push(['check', ...given]); return done; } };
+  const ofA = accessPage(a.api('u-a', 'ada'), { ownId: 'a', here: 'a.example', app });
+  await ofA.load();
+  assert.ok(!has(ofA, 'ask-elsewhere'), 'with one server in use the app has nothing to offer');
+  several = true;
+  await ofA.load();
+  // The page names nothing: whom to ask is chosen in the app.
+  await press(ofA, 'ask-elsewhere');
+  assert.deepEqual(told, [['ask']]);
+  // A request between two servers that is not checked yet: the app is told which one of this company's is meant, and no more.
+  await add(ofA, 'Ask a company by its IDs', { company: 'u-b', server: 's-b', name: '' });
+  await press(ofA, 'ask');
+  const request = a.rows[0].request, sent = a.asked.length;
+  assert.equal(field(ofA, 'check:' + request).button, 'Check over my sign-in…');
+  await press(ofA, 'check:' + request);
+  assert.deepEqual(told.at(-1), ['check', request]);
+  assert.ok(!has(ofA, 'note'));
+  done = false;
+  await press(ofA, 'check:' + request);
+  assert.match(said(ofA, 'note'), /^Nothing was checked\./);
+  assert.deepEqual(a.asked.slice(sent).filter(one => !/ list$/.test(one)), [], 'the page itself sent something for a check the app makes');
+  console.log('PASS in the desktop app the page has the app ask and check, names only its own request, and sends nothing itself');
+}
 console.log('access: ok');

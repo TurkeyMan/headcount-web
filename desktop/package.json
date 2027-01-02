@@ -14,7 +14,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --disable-warning=ExperimentalWarning --test --test-timeout=30000 test/relay.test.js test/companies.test.js test/own-server.test.js test/manners.test.js test/notices.test.js test/reveal.test.js test/put-server.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-timeout=30000 test/relay.test.js test/access.test.js test/companies.test.js test/own-server.test.js test/manners.test.js test/notices.test.js test/reveal.test.js test/put-server.test.js",
     "test:app": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/app.ts",
     "test:own": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/own-server.ts",
     "test:manners": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/manners.ts",
@@ -24,7 +24,8 @@
     "test:installed": "node test/installed.js",
     "test:windows": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/windows.ts",
     "test:companies": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/companies.ts",
-    "test:servers": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/servers.ts"
+    "test:servers": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/servers.ts",
+    "test:access": "node --disable-warning=ExperimentalWarning --import ../tools/resolve-server.ts test/access.ts"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.1.2",
