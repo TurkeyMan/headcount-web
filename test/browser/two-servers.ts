@@ -1,6 +1,7 @@
 // One page, hosted apart, used with two servers that each have a user 1 and a company "fixture": what the device keeps for
 // one is never shown for the other. A server that comes to give an ID, and one that has taken its place, start with nothing.
-// With two servers each is named, and the company menu leads from one to the other.
+// With two servers each is named, and the company menu leads from one to the other. With no server in reach, what is sent
+// from a tab on each arrives nowhere, and later only where it was written.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -59,6 +60,8 @@ async function serverOf(which: string, posts: number) {
   await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies: openWebCompanies(h, operator.handle, undefined), authDb, port: 0, publicOrigin: '', onListening }); });
   const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   return { which, url: web!.url, login, ada: 'Ada of ' + which, talk, more: () => { h.post(talk, ada.id, 'One more of ' + which); },
+    /** How many messages of just these words this server has. */
+    heard: (words: string) => h.db.get<{ n: number }>('SELECT COUNT(*) n FROM messages WHERE body=?', words)!.n,
     async close() { await web!.close(); h.db.raw.close(); rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } };
 }
 type Server = Awaited<ReturnType<typeof serverOf>>;
@@ -534,6 +537,56 @@ try {
   await home.page.getByLabel('Password').waitFor();
   await own.close();
   pass('a server that was chosen can be left, and is then asked for like one never used');
+
+  // 8. A tab on each server, and then no server can be reached. What is sent meanwhile arrives nowhere: it comes back to
+  // the box it was written in, and the page says that it may not have been sent. It is kept for its own server. Once the
+  // servers answer again nothing sends it unasked, and sent again by the person it goes to the server of its tab alone.
+  // Each chat has a message already: the first one to a person asks the server who they are, and is not sent where that fails.
+  const cut = await contextOf(), onA = await tabOf(cut), onB = await tabOf(cut);
+  await onA.page.goto(app);
+  await onA.page.getByLabel('Serve address').fill(a.url);
+  await onA.page.getByRole('button', { name: 'Connect' }).click();
+  await onA.signIn(a);
+  await onA.ready();
+  await onB.go(at(b));
+  await onB.page.getByText('This address leads to a server you have not used here.').waitFor();
+  await onB.page.getByRole('button', { name: 'Connect' }).click();
+  await onB.signIn(b);
+  await onB.ready();
+  await onA.chat(a);
+  await onB.chat(b);
+  const written = [[onA, 'Offline, for A', 'Before, for A'], [onB, 'Offline, for B', 'Before, for B']] as const;
+  const heard = () => [a, b].map(server => written.map(([, words]) => server.heard(words)));
+  for (const [tab, , before] of written) {
+    await tab.message.fill(before);
+    await tab.message.press('Enter');
+    await tab.page.locator('.message:not(.sending)', { hasText: before }).waitFor({ timeout: 15_000 });
+  }
+  await cut.setOffline(true);
+  for (const [tab, words] of written) {
+    await tab.message.fill(words);
+    await tab.message.press('Enter');
+    await tab.page.getByText('This may not have been sent. Check the chat before sending it again.').waitFor({ timeout: 15_000 });
+    await tab.holds(words);
+  }
+  await onA.settled();
+  const offline = await onA.kept();
+  for (const [place, own, others] of [[ofA, 'Offline, for A', 'Offline, for B'], [ofB, 'Offline, for B', 'Offline, for A']]) {
+    assert.ok(offline.some(([key, value]) => key === place + 'unsent:fixture' && value.includes(own)), `${place} keeps "${own}": ` + offline.map(([key]) => key).join(', '));
+    assert.ok(!offline.some(([key, value]) => key.startsWith(place) && value.includes(others)), `${place} keeps nothing of "${others}"`);
+  }
+  assert.deepEqual(heard(), [[0, 0], [0, 0]], 'nothing arrives while no server can be reached');
+  await cut.setOffline(false);
+  await onA.page.waitForTimeout(3000);   // time enough for a page that sends again by itself to have done so
+  assert.deepEqual(heard(), [[0, 0], [0, 0]], 'nothing is sent again without the person');
+  for (const [tab, words] of written) {
+    await tab.holds(words);
+    await tab.message.press('Enter');
+    await tab.page.locator('.message:not(.sending)', { hasText: words }).waitFor({ timeout: 15_000 });
+  }
+  assert.deepEqual(heard(), [[1, 0], [0, 1]], 'each message went to the server of its tab, and not to the other');
+  await cut.close();
+  pass('sent with no server in reach, a message arrives nowhere, and later only at the server it was written for');
 
   assert.deepEqual(problems, [], 'no page error');
 } finally {
