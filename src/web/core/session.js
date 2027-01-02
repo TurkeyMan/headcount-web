@@ -257,6 +257,11 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     },
     /** True when a credential is held. Always null in cookie mode, where only Serve knows; ask `fetch` instead. */
     hasCredentials: () => mode === 'cookie' ? null : credentials !== null,
+    /**
+     * Which sign-in is held: a name of its own that stays through every renewal, and is another once somebody signs in
+     * again. Null for none, and in cookie mode, where only Serve knows. It is no credential.
+     */
+    heldSignIn: () => mode === 'cookie' ? null : credentials?.sign_in ?? null,
     /** Signs in and gives { remembered }, or throws SignInFailed. `remember` is ignored where `canRemember` is false. */
     signIn: ({ login, password, remember = false }) => begin('/api/auth/login', { login, password }, remember),
     /**

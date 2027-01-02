@@ -10,6 +10,7 @@ import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
 import { asks } from './live/ask.js';
 import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
+import { otherCompanies } from './live/elsewhere.js';
 import { accessPages, liveSettings } from './live/settings.js';
 import { showNewCompany } from './shell/company-forms.js';
 import { showSettings } from './shell/settings.js';
@@ -242,12 +243,15 @@ async function signOut(session) {
   if (!late()) signIn(session, Boolean(status?.remember_allowed && session.canRemember));
 }
 
+/** A session with the server at `origin`, with whatever sign-in this browser holds for it. */
+const sessionWith = origin => createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
+  stores: { session: browser.windowStorage, remembered: browser.storage }, sameServer: true, onServerChanged: () => { changedAt = origin; } });
+
 /** Connects to a Serve at `origin`; "" is the server this page itself came from. `chosen`: the person named it, so it is used from now on. */
 async function connect(origin, { chosen = false } = {}) {
   const late = begin(goingTo(origin));
   if (endedAt !== origin) endedAt = null;
-  const session = createSession({ fetch: browser.fetch, origin, lock: browser.lock, newId: browser.newId,
-    stores: { session: browser.windowStorage, remembered: browser.storage }, sameServer: true, onServerChanged: () => { changedAt = origin; } });
+  const session = sessionWith(origin);
   let status;
   try { status = await session.status(); }
   catch {
@@ -521,11 +525,38 @@ async function open(session, remember, companies, company, late) {
   // The other servers of this person: the page's own and those they chose here. With any, each thing says which server it is of:
   // by the name the server gives itself, else by its host. Another is called by its host, as only a sign-in tells its name.
   const servers = desktop ? [] : [mine, ...chosenServers()].filter((one, place, all) => one != null && spelled(one) !== spelled(session.origin) && all.findIndex(other => other != null && spelled(other) === spelled(one)) === place);
-  const toServer = origin => '#/?serve=' + encodeURIComponent(spelled(origin));
+  const toServer = (origin, company = null) => '#/' + (company ? encodeURIComponent(company.id) : '') + '?serve=' + encodeURIComponent(spelled(origin));
+  // The companies the person may open on those, each asked of its server with the sign-in held for it here. A server
+  // with none, or that does not answer, is led to as before, and says there what it wants.
+  const elsewhere = otherCompanies({ servers: company && !secondary ? servers : [], sessionOf: sessionWith });
+  void elsewhere.look();
+  // While the page is before the person they are asked now and then, so that the list opens at once with what they say now.
+  const asking = setInterval(() => { if (!document.hidden) void elsewhere.look(); }, 25_000);
+  /**
+   * The list, made of what the other servers have for the person now: once those that were not asked of late have said
+   * it, or a moment has gone by. In the desktop app the app itself knows the other servers, and the page none.
+   */
+  const whenAsked = items => () => { const due = elsewhere.ready(); return due ? due.then(items) : items(elsewhere.known()); };
   const another = () => {
     wasAt = { hash: location.hash, origin: session.origin };
     stopWatching(); begin(goingTo(null)); readdress('');
     askForServe(null, '');
+  };
+  /**
+   * Leaves a server the person chose here: they are signed out of it, and it is no longer among theirs, so that no address
+   * leads to it unasked. What this browser keeps for it stays as it is. The page goes to its own server, else to the one
+   * chosen before, else asks for one.
+   */
+  const leave = async () => {
+    stopWatching();
+    const late = begin(goingTo(null)), left = session.origin;
+    await session.signOut();
+    const home = await ownServer(), rest = [...chosenServers()].filter(one => one !== left);
+    remembered.set(SERVES_KEY, JSON.stringify(rest));
+    wentTo(home ?? rest.at(-1) ?? null, home);
+    if (late()) return;
+    readdress('');
+    goByAddress();
   };
   // The person's choices go with them from company to company of a server; what is open, typed and read belongs to the company they are in.
   const kept = key => keptName(key, company ? companyKey : null);
@@ -569,31 +600,38 @@ async function open(session, remember, companies, company, late) {
     if (!desktop) { history.pushState(null, '', addressOf(session, to)); told = location.hash; }
     return onward(session, remember, late => open(session, remember, companies, to, late));
   };
+  /** What a server is called beside a company: the name it gives itself where no other server here goes by the same, else its host. */
+  const called = (origin, name, seen) => name && ![{ origin: session.origin, name: client.server?.name }, ...seen].some(other => other.origin !== origin && other.name === name) ? name : hostOf(spelled(origin));
   const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? beside : servers).length ? client.server?.name || hostOf(nameOf(session)) : null,
     front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null,
-      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: () => [
+      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: whenAsked(seen => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
-    ...(others.length || mayAdd ? ['divider'] : []),
-    ...others.map(one => ({ label: 'Switch to ' + one.name, run: () => goTo(companies, one), 
+    ...(others.length || mayAdd || seen.some(one => one.companies.length) ? ['divider'] : []),
+    ...others.map(one => ({ label: 'Switch to ' + one.name, hint: seen.length ? called(session.origin, client.server?.name, seen) : null, run: () => goTo(companies, one),
       ...(desktop ? { apart: { label: `Open ${one.name} in a new window`, run: () => desktop.companyWindow(one.id, true) } } : { href: addressOf(session, one), apart: { label: `Open ${one.name} in a new tab` } }) })),
+    // The companies of the other servers, in the same list: choosing one goes to its server.
+    ...seen.flatMap(at => at.companies.map(one => ({ label: 'Switch to ' + one.name, hint: called(at.origin, at.name, seen), href: toServer(at.origin, one),
+      run: () => { wentTo(at.origin, mine); location.hash = toServer(at.origin, one); }, apart: { label: `Open ${one.name} in a new tab` } }))),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
     ...(desktop ? secondary ? [] : ['divider',
       ...beside.map(one => ({ label: 'Go to ' + hostOf(one.address), run: () => desktop.goToServer(one.host) })),
       { label: 'Another server…', run: () => desktop.anotherServer() }]
     : ['divider',
-      ...servers.map(one => ({ label: 'Go to ' + hostOf(one), href: toServer(one), run: () => { wentTo(one, mine); location.hash = toServer(one); }, apart: { label: `Open ${hostOf(one)} in a new tab` } })),
+      ...seen.filter(at => !at.companies.length).map(({ origin: one }) => ({ label: 'Go to ' + hostOf(one), href: toServer(one), run: () => { wentTo(one, mine); location.hash = toServer(one); }, apart: { label: `Open ${hostOf(one)} in a new tab` } })),
       { label: 'Another server…', run: another }]),
     'divider',
     { label: 'Sign out', run: () => signOut(session) },
-    ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }] : []),
-  ] });
+    ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }]
+      // The page's own server is where the page lives, and is not left.
+      : chosenServers().has(session.origin) && session.origin !== mine ? [{ label: 'Leave this server', run: leave }] : []),
+  ]) });
   if (desktop && !secondary) desktop.signedIn(company?.id ?? null);
-  const visibility = () => document.hidden ? client.live.pause() : client.live.resume();
+  const visibility = () => { if (document.hidden) return client.live.pause(); client.live.resume(); void elsewhere.ready(); };
   document.addEventListener('visibilitychange', visibility);
   // An address changed to one that names nothing goes back to saying what is in use.
   openThing = named => { if (named?.address) { marked = named.post != null ? named : null; shell.open(named); } else if (company) front(inUse); };
   renamed = shell.renamed;
-  stopWatching = () => { openThing = null; renamed = null; shell.stop(); live.stop(); styles(false); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+  stopWatching = () => { openThing = null; renamed = null; shell.stop(); live.stop(); styles(false); clearInterval(asking); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
 }
 
 /** Switches between the plain styles of the pages before sign-in and the styles of the workspace. */
