@@ -17,7 +17,7 @@ export function showMenu(x, y, items) {
     close();
     if (event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault(); item.run();
-  } }, item.label) : el('button', { role: 'menuitem', disabled: item.disabled, onclick: () => { close(); item.run(); } }, item.label, item.hint ? el('kbd', {}, item.hint) : null);
+  } }, item.label, item.hint ? el('kbd', {}, item.hint) : null) : el('button', { role: 'menuitem', disabled: item.disabled, onclick: () => { close(); item.run(); } }, item.label, item.hint ? el('kbd', {}, item.hint) : null);
   const beside = ({ href, apart: { label, run } }) => el(run ? 'button' : 'a', { role: 'menuitem', class: 'apart', 'aria-label': label, title: label,
     ...(run ? {} : { href, target: '_blank', rel: 'noopener' }), onclick: () => { close(); run?.(); } }, icon('apart'));
   const menu = el('div', { class: 'menu', role: 'menu' }, items.map(item => item === 'divider' ? el('hr')

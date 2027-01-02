@@ -76,12 +76,13 @@ try {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     for (const server of [a, b, { url: hosted.origin }]) {
       await givesId(context, server.url, () => says.get(server.url) ?? null);
-      if (many) await context.route(server.url + '/api/company-registry', async route => {
+      // The other servers are asked for their companies as one opens. A page that has gone meanwhile has nobody to answer.
+      if (many) await context.route(server.url + '/api/company-registry', route => (async () => {
         const response = await route.fetch();
         if (!response.ok()) return route.fulfill({ response });
         const said = await response.json();
         return route.fulfill({ response, json: { ...said, companies: [...said.companies, { id: 'other', name: 'Other Company' }] } });
-      });
+      })().catch(() => {}));
     }
     return context;
   };
@@ -131,7 +132,22 @@ try {
       chat: async (server: Server) => { await button('Team').click(); await page.locator('.navigator .row', { hasText: server.ada }).first().click(); await message.waitFor(); },
       holds: async (words: string) => { for (const end = Date.now() + 8000; await message.inputValue() !== words; await page.waitForTimeout(50)) if (Date.now() > end) throw new Error(`"${await message.inputValue()}" is not "${words}"`); },
       /** Opens the company menu, and gives its item of a name. */
-      menu: async (name: string) => { await button('Company').click(); return page.getByRole('menuitem', { name }); },
+      /** Opens the company menu, which waits a moment for servers that were not asked of late, and gives its item of that name. */
+      menu: async (name: string) => { await button('Company').click(); await page.getByRole('menuitem').first().waitFor(); return page.getByRole('menuitem', { name }); },
+      /**
+       * Opens the company menu, and gives its item for the company on another server, which says what that server is
+       * called. The other servers are asked as a company opens, so the menu is opened again until it has the item.
+       */
+      elsewhere: async (called: string) => {
+        const item = page.getByRole('menuitem').filter({ hasText: 'Switch to Fixture Company' }).filter({ hasText: called });
+        for (const end = Date.now() + 10_000; ; await page.waitForTimeout(200)) {
+          await button('Company').click();
+          await page.getByRole('menuitem').first().waitFor();
+          if (await item.count()) return item;
+          if (Date.now() > end) throw new Error(`The menu has no company of ${called}: ${await page.getByRole('menuitem').allInnerTexts()}`);
+          await page.keyboard.press('Escape');
+        }
+      },
       titled: (title: string) => page.waitForFunction(title => document.title === title, title, { timeout: 8000 }),
       hash: () => new URL(page.url()).hash,
       /** Which list shows. */
@@ -231,13 +247,14 @@ try {
   // menu leads to the other, where the company opened last there opens, and to the form for one more, which has a way back.
   await one.titled('Fixture Company · Linux – Headcount');
   assert.equal(await one.page.locator('.company-mark').getAttribute('title'), 'Fixture Company · Linux');
-  const toA = await one.menu('Go to ' + hostA);
-  assert.equal(await toA.getAttribute('href'), '#/' + named(a));
+  const toA = await one.elsewhere(hostA);
+  assert.equal(await toA.getAttribute('href'), '#/fixture' + named(a));
+  assert.equal(await one.page.getByRole('menuitem', { name: 'Go to' }).count(), 0, 'a server whose companies are listed is not listed itself');
   await toA.click();
   await one.shows([a.ada]);
   await one.titled(`Fixture Company · ${hostA} – Headcount`);
   assert.equal(one.hash().replace(/^#\/fixture\/[^?]*/, '#/fixture'), '#/fixture' + named(a));
-  assert.equal(await (await one.menu('Go to ' + hostB)).getAttribute('href'), '#/' + named(b));
+  assert.equal(await (await one.elsewhere('Linux')).getAttribute('href'), '#/fixture' + named(b));
   await one.page.getByRole('menuitem', { name: 'Another server…' }).click();
   await one.page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   assert.equal(await one.page.getByLabel('Serve address').inputValue(), '');
@@ -252,7 +269,7 @@ try {
   await one.page.getByRole('button', { name: 'Back' }).click();
   await one.shows([a.ada]);
   await one.titled(`Fixture Company · ${hostA} – Headcount`);
-  await (await one.menu('Go to ' + hostB)).click();
+  await (await one.elsewhere('Linux')).click();
   await one.shows([b.ada]);
   await one.titled('Fixture Company · Linux – Headcount');
   await one.chat(b);
@@ -474,7 +491,7 @@ try {
   await home.ready();
   await home.titled('Fixture Company · Linux – Headcount');
   assert.equal(home.hash(), '#/fixture' + named(b));
-  assert.equal(await (await home.menu('Go to ' + hostA)).getAttribute('href'), '#/' + named(a));
+  assert.equal(await (await home.elsewhere(hostA)).getAttribute('href'), '#/fixture' + named(a));
   await home.page.keyboard.press('Escape');
   await home.go(app);
   await home.ready();
@@ -486,17 +503,37 @@ try {
   await home.page.reload();
   await home.ready();
   await home.titled(`Fixture Company · ${hostA} – Headcount`);
-  await (await home.menu('Go to ' + hostB)).click();
+  await (await home.elsewhere('Linux')).click();
   await home.titled('Fixture Company · Linux – Headcount');
   assert.equal(home.hash(), '#/fixture' + named(b));
-  await (await home.menu('Go to ' + hostA)).click();
+  await (await home.elsewhere(hostA)).click();
   await home.titled(`Fixture Company · ${hostA} – Headcount`);
   assert.equal(home.hash(), '#/fixture');
   await home.go(app);
   await home.ready();
   await home.titled(`Fixture Company · ${hostA} – Headcount`);
-  await own.close();
   pass('the page\'s own server can be gone back to after another was chosen');
+
+  // 7. A server the person chose can be left: they are signed out of it, and it is no longer among theirs. The page goes to
+  // its own server, which has no such way out. An address that names the server that was left asks before it leads there.
+  assert.equal(await (await home.menu('Leave this server')).count(), 0, 'the page\'s own server can be left');
+  await home.page.keyboard.press('Escape');
+  await (await home.elsewhere('Linux')).click();
+  await home.titled('Fixture Company · Linux – Headcount');
+  await (await home.menu('Leave this server')).click();
+  await home.ready();
+  assert.equal(home.hash(), '#/fixture');
+  await home.settled();
+  await home.menu('Sign out');
+  const after = await home.page.getByRole('menuitem').allInnerTexts();
+  assert.ok(after.length > 0 && !after.some(item => /Linux|Go to|Leave this server/.test(item)), `the server that was left is still in the menu: ${after}`);
+  await home.page.keyboard.press('Escape');
+  await home.go(app + '#/fixture' + named(b));
+  await home.page.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  await home.page.getByRole('button', { name: 'Connect' }).click();
+  await home.page.getByLabel('Password').waitFor();
+  await own.close();
+  pass('a server that was chosen can be left, and is then asked for like one never used');
 
   assert.deepEqual(problems, [], 'no page error');
 } finally {

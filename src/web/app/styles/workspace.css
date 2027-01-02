@@ -51,5 +51,5 @@ body.dragging-view, body.dragging-view * { cursor: grabbing !important; user-sel
 .menu .apart { flex: none; justify-content: center; width: 30px; padding: 0; }
 .menu button:hover, .menu button:focus-visible, .menu a:hover, .menu a:focus-visible { background: var(--selected); color: var(--selected-ink); outline: 0; }
 .menu button:disabled { opacity: .4; cursor: default; background: none; color: inherit; }
-.menu button kbd { margin-left: auto; }
+.menu button kbd, .menu a kbd { margin-left: auto; }
 .menu hr { margin: 3px 0; border: 0; border-top: 1px solid var(--line); }
