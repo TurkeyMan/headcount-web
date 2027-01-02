@@ -49,27 +49,31 @@ async function run() {
   const own = program ? createOwnServer({ program }) : null;
   /**
    * current: the server the app was set up with, or null until one is chosen. last: the one used before, offered when
-   * asking again. folder: where the app's own server is kept, once the person picked one or used it. A server added beside
-   * the first is not written down: it is in use until it is left or the app ends.
+   * asking again. folder: where the app's own server is kept, once the person picked one or used it. beside: the servers
+   * added beside the first, each by the address the person gave for it, until it is left. verify: the addresses whose
+   * server turned out to be another than was signed in to, until the person has signed in there anew, or left it.
    */
-  let choices = { current: null, last: null, folder: null };
+  let choices = { current: null, last: null, folder: null, beside: [], verify: [] };
   /** A server's address as kept, or null where it can no longer be used, so that it is asked for again. */
-  const usable = address => { try { return !address ? null : address === OWN ? own && OWN : serverOrigin(address); } catch { return null; } };
+  const usable = address => { try { return !address || typeof address !== 'string' ? null : address === OWN ? own && OWN : serverOrigin(address); } catch { return null; } };
+  const usableAll = (kept, but = null) => [...new Set((Array.isArray(kept) ? kept.slice(0, 50) : []).map(usable))].filter(one => one && one !== but);
   const kept = readJson(choicesFile);
-  if (kept) choices = { current: usable(kept.current), last: usable(kept.last), folder: typeof kept.folder === 'string' ? kept.folder : null };
+  if (kept) choices = { current: usable(kept.current), last: usable(kept.last), folder: typeof kept.folder === 'string' ? kept.folder : null, beside: usableAll(kept.beside, usable(kept.current)), verify: usableAll(kept.verify) };
   const choose = next => { choices = { ...choices, ...next }; writeWhole(choicesFile, JSON.stringify(choices)); };
 
   /**
    * The servers in use, by the host of their pages: { host, origin, relay, first }. No other has a way to it. `first`: the
-   * one the app was set up with, whose pages are where they always were and whose sign-in may be remembered. Each one added
-   * beside it has pages that share nothing with those of another, and no sign-in to it is kept.
+   * one the app was set up with, whose pages are where they always were. Each one added beside it has pages that share
+   * nothing with those of another. It is never first: not when the first is left, and not when the app starts again.
+   * A sign-in to either may be remembered: to an added one only where the server says which one it is, and to the first
+   * also where it does not, as it was before servers did. Each is kept under its server's address, and used for no other.
    */
   const serving = new Map();
   const isFirst = host => host === CHOOSER || serving.get(host)?.first === true;
   /** Where the pages of a host are kept and answered. What is kept for the first server, and asked by its pages, is never where another's pages are. */
   const partOf = host => isFirst(host) ? null : host === BESIDE ? 'another' : 'persist:' + host;
   const sessionOf = host => { const part = partOf(host); return part ? session.fromPartition(part) : session.defaultSession; };
-  const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: pageAt, mayGo: (contents, host) => contents.session === sessionOf(host), lasting: host => isFirst(host),
+  const windows = createWindows({ BrowserWindow, screen, file: join(app.getPath('userData'), 'windows.json'), pageFor: pageAt, mayGo: (contents, host) => contents.session === sessionOf(host), lasting: host => isFirst(host) || serving.has(host),
     make(options, { secondary, host }) {
       const window = new BrowserWindow({ ...options, show: false, title: 'Headcount', backgroundColor: '#17181a',
         webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: secondary, ...(partOf(host) ? { partition: partOf(host) } : {}) } });
@@ -77,14 +81,15 @@ async function run() {
       return window;
     } });
   const vault = createVault({ file: join(app.getPath('userData'), 'sign-ins.json'), safeStorage });
-  /** Keeps nothing, for the sign-in to a server that was added. */
-  const nowhere = { available: false, getItem: () => null, setItem() { throw new Error('Nothing is kept for this server'); }, removeItem() {} };
+  /** Whether the server at an address turned out to be another than was signed in to: kept, so that it is known still when the app starts again. */
+  const verifyAt = origin => ({ due: () => choices.verify.includes(origin), set(is) { if (is !== choices.verify.includes(origin)) choose({ verify: is ? [...choices.verify, origin] : choices.verify.filter(one => one !== origin) }); } });
   // What Chromium says of an address with no server behind it, or none that can be trusted.
   const NOWHERE = /ERR_(NAME_|CONNECTION_REFUSED|INTERNET_DISCONNECTED|ADDRESS_|CERT_|SSL_)/;
   const relayTo = (origin, first) => {
     const host = hostOf(origin), one = { host, origin, first };
-    one.relay = createRelay({ core, origin, vault: first ? vault : nowhere, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message),
-      began: () => lookAt(one), ended: ({ byPerson }) => { companies.forget(host); windows.signedOut(host, byPerson); },
+    one.relay = createRelay({ core: { ...core, ServerChanged: identity.ServerChanged, SignInRequired: identity.SignInRequired }, origin, vault, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message), sameServer: first ? 'orNone' : true, verify: verifyAt(origin),
+      // Whose sign-in it is, is said to the windows first: what is kept of them is that person's on this server alone.
+      began: () => { windows.owned(host, one.relay.owner()); lookAt(one); }, ended: ({ byPerson }) => { companies.forget(host); windows.signedOut(host, byPerson); },
       fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) });
     return one;
   };
@@ -133,6 +138,8 @@ async function run() {
   const lookAround = () => { for (const one of serving.values()) lookAt(one); };
   setInterval(lookAround, 30_000).unref();
   if (choices.current) serve(relayTo(choices.current, true));
+  // The servers that were added are in use again, as added. One with no sign-in kept is asked nothing until the person goes to it.
+  for (const origin of choices.beside) if (!serving.has(hostOf(origin))) serve(relayTo(origin, false));
   /** The folder of the app's own server: the one it has, else one in the person's own folder that nothing else is in. */
   function ownFolder() {
     for (const name of choices.folder ? [] : ['Headcount', 'Headcount server']) try { return folderIn(join(app.getPath('home'), name)); } catch { /* something else is there */ }
@@ -197,7 +204,8 @@ async function run() {
     if (held) return windows.toHost(contents, held.host, true);
     if (found.first !== (from === CHOOSER)) return;
     serve(found);
-    if (found.first) choose({ current: found.origin, last: found.origin, ...more }); else if (Object.keys(more).length) choose(more);
+    if (found.first) choose({ current: found.origin, last: found.origin, beside: choices.beside.filter(one => one !== found.origin), ...more });
+    else choose({ beside: [...choices.beside.filter(one => one !== found.origin), found.origin], ...more });
     windows.go(contents, found.host);
     tellOthers();
     lookAround();
@@ -329,7 +337,7 @@ async function run() {
     companies.forget(left.host);
     nativeTheme.themeSource = 'system';
     await left.relay.close();
-    if (left.first) choose({ current: null, last: left.origin });
+    choose({ beside: choices.beside.filter(one => one !== left.origin), verify: choices.verify.filter(one => one !== left.origin), ...(left.first ? { current: null, last: left.origin } : {}) });
     windows.left(event.sender, left.host, left.first || !serving.size ? CHOOSER : BESIDE);
     windows.tellFront('in-front');
     tellOthers();
@@ -351,8 +359,11 @@ async function run() {
     const telling = setTimeout(sayStopping, 600);
     ending = own.stop().then(() => { clearTimeout(telling); if (again) app.relaunch(); app.quit(); });
   });
-  // The app opens on its first server, or asks for one. No other is in use at the start.
+  // The app opens on its first server, or asks for one. The windows of a server that was added come back once it has
+  // answered for the sign-in kept for it: until then nothing of it is shown, and with no sign-in nothing is asked of it.
   windows.start(pageAt(choices.current ? hostOf(choices.current) : CHOOSER));
+  for (const one of serving.values()) if (!one.first) void one.relay.proved().then(is => { if (is && serving.get(one.host) === one) windows.back(one.host); });
+  lookAround();
 }
 
 /** Says why the app is not gone yet. */

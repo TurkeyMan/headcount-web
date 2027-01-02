@@ -17,13 +17,23 @@ const escaped = words => words.replace(/[&<>"]/g, sign => `&#${sign.charCodeAt(0
  * whatever else the page that takes it needs; only its address and title are looked at here.
  * A company's window shows it whole, and its page may go from company to company. The torn-off windows of a company close
  * when its window closes or goes to another company, and come back with it. The app ends when the last window of a company is closed.
+ *
+ * Which company a window shows, and what a torn-off one holds, is of the person who had it open on that server. The app
+ * says who is signed in to a host, once the server has answered for it: owned(host, owner), `owner` being one word for
+ * the server and the person. What is kept is kept with that word, and is shown to a page, brought back or written down
+ * again only while the same one is signed in there. What was kept for another is dropped when somebody else signs in.
  */
 export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayGo = () => true, lasting = () => true }) {
   const kept = readJson(file) ?? {};
   // Web contents id -> { window, secondary, host, company }, and of a torn-off one { id, layout, carried, landing }. The company
   // of a window is null until its page shows one; `wanted` is the one it showed last, or is to show.
   const open = new Map();
-  const listOf = (given, fits) => (Array.isArray(given) ? given : []).filter(one => text(one?.host, 80) && (one.company === null || text(one.company, 200)) && fits(one));
+  const listOf = (given, fits) => (Array.isArray(given) ? given : []).filter(one => text(one?.host, 80) && text(one.owner, 200) && (one.company === null || text(one.company, 200)) && fits(one));
+  // Who is signed in to each host, as the app said: see above. None while nobody is, or the server has not answered for it.
+  const owners = new Map();
+  const ownerOf = host => owners.get(host) ?? null;
+  /** Whether what a window, or something kept, is of belongs to whoever is signed in to its host now. */
+  const theirs = one => one.owner != null && one.owner === ownerOf(one.host);
   // Those that come back at the next sign-in. A torn-off one that is `asleep` waits for the window of its company.
   let waiting = listOf(kept.others, one => text(one.id, 40) && one.layout), companies = listOf(kept.companies, one => one.company !== null);
   let mainAt = { bounds: boundsOf(kept.main?.bounds), maximized: kept.main?.maximized === true }, recent = [], ending = false, saving = null, carrying = null;
@@ -34,11 +44,11 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
   const stillThere = bounds => bounds && screen.getAllDisplays().some(({ workArea: area }) => bounds.x < area.x + area.width - 40 && bounds.x + bounds.width > area.x + 40 && bounds.y >= area.y - 10 && bounds.y < area.y + area.height - 40) ? bounds : null;
   function save() {
     clearTimeout(saving); saving = null;
-    const others = [...open.values()].filter(one => one.secondary && one.layout).map(asTorn), stays = one => lasting(one.host);
+    const others = [...open.values()].filter(one => one.secondary && one.layout).map(asTorn), stays = one => lasting(one.host) && one.owner != null;
     writeWhole(file, JSON.stringify({ main: mainAt, companies: [...mains().filter(one => one.wanted).map(asCompany), ...companies].filter(stays), others: [...others, ...waiting].filter(stays) }));
   }
-  const asTorn = ({ id, host, company, layout, window }) => ({ id, host, company, layout, bounds: window.getNormalBounds() });
-  const asCompany = ({ host, wanted, window }) => ({ host, company: wanted, bounds: window.getNormalBounds(), maximized: window.isMaximized() });
+  const asTorn = ({ id, host, owner, company, layout, window }) => ({ id, host, owner, company, layout, bounds: window.getNormalBounds() });
+  const asCompany = ({ host, owner, wanted, window }) => ({ host, owner, company: wanted, bounds: window.getNormalBounds(), maximized: window.isMaximized() });
   const saveSoon = () => { if (!ending) saving ??= setTimeout(save, 400); };
 
   function add(options, record) {
@@ -67,7 +77,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
   /** A window is for a company from now on, also before its page shows it, so that no other window goes there meanwhile. */
   function takes(one, company) {
     const before = one.wanted;
-    one.wanted = company;
+    one.wanted = company; one.owner = ownerOf(one.host);
     if (before !== company) leaves(one, before);
   }
   /** A window no longer shows a company. Its torn-off windows go with it, unless another window shows the company too. */
@@ -85,13 +95,13 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
     for (const one of [...open.values()]) if (one.secondary) one.window.destroy();
   }
   const openOther = ({ id, host, company, layout = null, carried = null, landing = null, bounds }) => {
-    const one = add({ ...(stillThere(bounds) ?? { width: bounds?.width ?? 760, height: bounds?.height ?? 900 }) }, { id, secondary: true, host, company, layout, carried, landing });
+    const one = add({ ...(stillThere(bounds) ?? { width: bounds?.width ?? 760, height: bounds?.height ?? 900 }) }, { id, secondary: true, host, owner: ownerOf(host), company, layout, carried, landing });
     one.window.loadURL(pageFor(host));
     return one;
   };
-  /** Opens a window for a company, or for the page at `url`, where no company is known yet. */
-  function openCompany(host, { company = null, bounds = null, maximized = false }, url = pageFor(host)) {
-    const one = add(stillThere(bounds) ?? {}, { secondary: false, host, company: null, wanted: company });
+  /** Opens a window for a company, or for the page at `url`, where no company is known yet. The company is of `owner`: of whoever is signed in, where none is named. */
+  function openCompany(host, { company = null, owner = ownerOf(host), bounds = null, maximized = false }, url = pageFor(host)) {
+    const one = add(stillThere(bounds) ?? {}, { secondary: false, host, owner, company: null, wanted: company });
     if (maximized) one.window.maximize();
     one.window.loadURL(url);
     one.window.webContents.on('did-navigate', () => { one.company = null; });
@@ -104,7 +114,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
       one.window.destroy();
       return to;
     }
-    if (one.host !== host) one.wanted = null;
+    if (one.host !== host) { one.wanted = null; one.owner = null; }
     one.host = host; one.company = null;
     one.window.loadURL(url);
     return one;
@@ -179,11 +189,21 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
   }
 
   return {
-    /** The first window: of the company used last there, if any. The others come back once it is signed in. */
+    /**
+     * The first window: where the one used last there stood. The company that one showed is kept with it for the person
+     * who had it open, and is told to its page once the app says that they are signed in. The others come back then.
+     */
     start(url) {
       const host = new URL(url).hostname, last = companies.find(one => one.host === host);
       companies = companies.filter(one => one !== last);
       openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : mainAt, url);
+    },
+    /** The window that whoever is signed in to a host had last comes back, where one was kept and none is open. Its others follow once its page shows a company. */
+    back(host) {
+      const last = companies.find(one => one.host === host && theirs(one));
+      if (!last || mains().some(one => one.host === host)) return;
+      companies = companies.filter(one => one !== last);
+      openCompany(host, { ...last, bounds: boundsOf(last.bounds) });
     },
     /** Tells the page of every window what `of(host)` gives for its host. */
     tell(name, of) { for (const one of open.values()) send(one, name, of(one.host)); },
@@ -217,7 +237,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
       const there = mains().find(one => one.host === host);
       if (there) toFront(there);
       else {
-        const last = companies.find(one => one.host === host), at = from.window.getNormalBounds();
+        const last = companies.find(one => one.host === host && theirs(one)), at = from.window.getNormalBounds();
         companies = companies.filter(one => one !== last);
         toFront(openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : { bounds: leaving ? at : { ...at, x: at.x + 40, y: at.y + 40 } }));
       }
@@ -234,7 +254,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
       const there = mains().find(one => one.host === host && one.wanted === company);
       if (there) toFront(there);
       else {
-        const last = companies.find(one => one.host === host && one.company === company), at = from.window.getNormalBounds();
+        const last = companies.find(one => one.host === host && one.company === company && theirs(one)), at = from.window.getNormalBounds();
         companies = companies.filter(one => one !== last);
         toFront(openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : { company, bounds: { ...at, x: at.x + 40, y: at.y + 40 } }));
       }
@@ -268,10 +288,22 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
       saveSoon();
       return Boolean(there) || make === true;
     },
-    /** What a page needs to know of the window it is in. */
+    /** What a page needs to know of the window it is in. What the window is for is told only while the one it is for is signed in. */
     about(contents) {
       const one = open.get(contents.id);
-      return { secondary: one?.secondary === true, company: (one?.secondary ? one.company : one?.wanted) ?? null, layout: one?.layout ?? null, carried: one?.layout ? null : one?.carried ?? null, landing: one?.landing ?? null };
+      if (!one || !theirs(one)) return { secondary: one?.secondary === true, company: null, layout: null, carried: null, landing: null };
+      return { secondary: one.secondary, company: (one.secondary ? one.company : one.wanted) ?? null, layout: one.layout ?? null, carried: one.layout ? null : one.carried ?? null, landing: one.landing ?? null };
+    },
+    /**
+     * Who is signed in to a host, as the server there answered for it. What was kept there for another is dropped, and a
+     * window that was for another's company is for none.
+     */
+    owned(host, owner) {
+      if (!text(owner, 200)) return;
+      owners.set(host, owner);
+      waiting = waiting.filter(one => one.host !== host || one.owner === owner); companies = companies.filter(one => one.host !== host || one.owner === owner);
+      for (const one of mains()) if (one.host === host && one.owner !== owner) { one.wanted = null; one.owner = null; }
+      saveSoon();
     },
     /** What a torn-off window holds, told by its page as it changes. */
     keep(contents, layout) { const one = open.get(contents.id); if (one?.secondary && layout && JSON.stringify(layout).length < 1e6) { one.layout = layout; saveSoon(); } },
@@ -279,12 +311,15 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
     signedIn(contents, company) {
       const one = open.get(contents.id);
       if (!one || one.secondary || !(company === null || text(company, 200))) return;
+      // Before the app has said who is signed in there, a page shows nobody's company: what the window was for stays as it is.
+      if (ownerOf(one.host) === null) return;
       // Never two for one company: a page that went where another window is gives way to it.
       const there = company !== null && mains().find(other => other !== one && other.host === one.host && other.wanted === company);
       if (there) { leaves(one, one.wanted); one.window.destroy(); return toFront(there); }
       takes(one, company);
       one.company = company;
-      const back = waiting.filter(other => other.host === one.host && (!other.asleep || other.company === company)), beside = companies.filter(other => other.host === one.host);
+      // What comes back is what the one signed in had open. Before the app has said who that is, nothing does.
+      const back = waiting.filter(other => other.host === one.host && theirs(other) && (!other.asleep || other.company === company)), beside = companies.filter(other => other.host === one.host && theirs(other));
       waiting = waiting.filter(other => !back.includes(other)); companies = companies.filter(other => !beside.includes(other));
       for (const other of beside) if (!mains().some(there => there.host === other.host && there.wanted === other.company)) openCompany(other.host, { ...other, bounds: boundsOf(other.bounds) });
       for (const other of back) openOther({ ...other, bounds: boundsOf(other.bounds) });
@@ -293,6 +328,7 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
     },
     /** The sign-in to a server ended. All its windows but one close: for good when the person signed out, else until they sign in again. */
     signedOut(host, forGood) {
+      owners.delete(host);
       putAway(one => one.host === host);
       const [, ...others] = mains().filter(one => one.host === host);
       for (const one of others) { if (one.wanted) companies.push(asCompany(one)); one.window.destroy(); }
