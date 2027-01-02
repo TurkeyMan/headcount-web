@@ -58,15 +58,25 @@ export const credentialsKey = origin => 'headcount:session:' + origin;
  * is called. The request that brought it to light is not sent, and none is until the person signs in again. A sign-in to a server that gives no ID is then not remembered, whatever was asked: it lasts for the
  * window. Without sameServer nothing of this is done: the host sees to it itself. The cookie of a Serve that hosts
  * the client is the browser's to send and is never looked at here.
+ * sameServer: 'orNone' is for the one server a host was set up with, where a sign-in was remembered before servers had
+ * IDs: a sign-in to a server that gives no ID is remembered too, as one to a server without. It ends like any other
+ * when the server gives another ID than it was made with, which the first ID of a server that had none is. One kept
+ * from before IDs were kept is such a sign-in: no ID is taken for it from what the server says later.
+ *
+ * samePerson: a token sign-in is used only for the person it was made for. Right after a sign-in the server is asked who
+ * is signed in, and the ID it gives for that person is kept with the sign-in, also when it is renewed. Whenever it is
+ * asked who is signed in after that, it has to give the same ID. Another, or none, ends the sign-in on this device, and
+ * the request throws SignInRequired. A remembered sign-in kept without such an ID is forgotten at the start: nobody
+ * can say whose it was.
  *
  * mayBeSilent(error): whether a request that failed with `error` may have reached a server that chose not to answer. Where
  * the host cannot tell, every failure may be one.
  */
-export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'cookie', stores = {}, lock, newId, now = () => Date.now(), mayBeSilent = () => true, onSignedOut = () => {}, sameServer = false, onServerChanged = () => {} }) {
+export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'cookie', stores = {}, lock, newId, now = () => Date.now(), mayBeSilent = () => true, onSignedOut = () => {}, sameServer = false, onServerChanged = () => {}, samePerson = false }) {
   if (mode !== 'cookie' && mode !== 'token') throw new Error('Unknown sign-in mode: ' + mode);
   if (mode === 'token' && typeof newId !== 'function') throw new Error('Token sign-in needs newId');
   const canRemember = mode === 'cookie' || typeof lock === 'function';
-  const key = credentialsKey(origin);
+  const key = credentialsKey(origin), orNone = sameServer === 'orNone';
   const json = { 'content-type': 'application/json' };
   let credentials = null, refreshing = null;
 
@@ -85,16 +95,21 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     // A remembered sign-in is the device's; this window stops holding one of its own.
     if (next.refresh_token) { try { stores.session?.removeItem(key); } catch {} }
   }
-  /** Lets go of the credentials in memory. `clear` also removes them from their store, unless another sign-in is there now. */
-  function drop({ clear }) {
-    const held = credentials;
+  /**
+   * Lets go of the credentials in memory. `clear` also removes them from their store, unless another sign-in is there now.
+   * `of` names the sign-in that has ended, where that was learnt from an answer it waited for: if another is held by
+   * now, that one stays as it is and nobody is told, and only what the ended one left in its store is removed.
+   */
+  function drop({ clear, of = credentials }) {
+    const held = of;
     if (!held) return;
-    credentials = null;
+    const still = credentials?.sign_in === held.sign_in;
+    if (still) credentials = null;
     if (clear) {
       const store = ownStore(held);
       try { if (readStore(store)?.sign_in === held.sign_in) store.removeItem(key); } catch {}
     }
-    onSignedOut();
+    if (still) onSignedOut();
   }
   // The ID a server gives for itself, or null for none.
   const idOf = id => typeof id === 'string' && id !== '' ? id : null;
@@ -102,14 +117,25 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
   // that. One kept without an ID is from a server that gave none, or from before IDs were kept, which cannot be told
   // apart now: it is forgotten, and no ID is taken for it from what a server says later.
   const forgetUnnamed = () => {
-    try { const kept = sameServer && readStore(remembered()); if (kept && !idOf(kept.server_id)) remembered().removeItem(key); } catch {}
+    try { const kept = sameServer && !orNone && readStore(remembered()); if (kept && !idOf(kept.server_id)) remembered().removeItem(key); } catch {}
+  };
+  // The person a sign-in is for: the ID the server gave for who is signed in, or null while it has not said.
+  const personOf = id => Number.isSafeInteger(id) && id > 0 ? id : null;
+  const forgetUnbound = () => {
+    try { const kept = samePerson && readStore(remembered()); if (kept && personOf(kept.person) === null) remembered().removeItem(key); } catch {}
   };
   // The window's own sign-in comes first; otherwise the one remembered on this device.
-  if (mode === 'token') { forgetUnnamed(); credentials = readStore(stores.session) ?? readStore(remembered()); }
-  /** Ends a sign-in whose server turned out to be another. Nothing of it is used again, and nothing is asked there until the person signs in anew. */
+  if (mode === 'token') { forgetUnnamed(); forgetUnbound(); credentials = readStore(stores.session) ?? readStore(remembered()); }
+  /**
+   * Ends a sign-in whose server turned out to be another. Nothing of it is used again, and nothing is asked there until
+   * the person signs in anew. Where another sign-in took its place before the server answered, that one is not touched
+   * and nobody is told: the answer was for a sign-in that has ended, and says nothing of the one made since.
+   */
   let another = false;
   const changed = held => {
-    if (!credentials || credentials.sign_in === held.sign_in) { another = true; drop({ clear: true }); }
+    if (credentials && credentials.sign_in !== held.sign_in) return new SignInRequired();
+    another = true;
+    drop({ clear: true });
     onServerChanged();
     return new ServerChanged();
   };
@@ -139,21 +165,22 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
           if (!held?.refresh_token) throw new SignInRequired();
           const latest = readStore(remembered());
           // Signed out in another window, or another sign-in took the device: this one has ended. Its store entry is not ours to clear.
-          if (!latest || latest.sign_in !== held.sign_in) { drop({ clear: false }); throw new SignInRequired(); }
+          if (!latest || latest.sign_in !== held.sign_in) { drop({ clear: false, of: held }); throw new SignInRequired(); }
           // Another window renewed this same sign-in while this one waited: use its pair, the held one is spent.
           if (latest.refresh_token !== held.refresh_token) { credentials = latest; return; }
           const response = await heard(SIGN_IN_MS, '/api/auth/refresh', { refresh_token: held.refresh_token }), issued = response.said;
-          if (response.status === 401 || response.status === 403) { drop({ clear: true }); throw new SignInRequired(); }
+          // Refused: this sign-in has ended. One made for the window while the server answered is not this one, and stays.
+          if (response.status === 401 || response.status === 403) { drop({ clear: true, of: held }); throw new SignInRequired(); }
           if (!response.ok || typeof issued?.token !== 'string') throw new Error('Could not renew the session: ' + response.error);
           // What renews the sign-in says which server it is. Another, or one that does not say, gets nothing more.
-          if (sameServer && (idOf(issued.server_id) !== idOf(held.server_id) || !idOf(held.server_id))) throw changed(held);
+          if (sameServer && (idOf(issued.server_id) !== idOf(held.server_id) || !orNone && !idOf(held.server_id))) throw changed(held);
           // Signed out or replaced in this window while Serve answered: the new pair belongs to nobody here.
           if (credentials?.sign_in !== held.sign_in) throw new SignInRequired();
           // The device's entry is written only if it is still the one this renewal started from. Anything else
           // there was put by a newer sign-in or sign-out, and stays: this sign-in has ended.
           const current = readStore(remembered());
-          if (current?.sign_in !== held.sign_in || current.refresh_token !== held.refresh_token) { drop({ clear: false }); throw new SignInRequired(); }
-          keep({ ...issued, sign_in: held.sign_in });
+          if (current?.sign_in !== held.sign_in || current.refresh_token !== held.refresh_token) { drop({ clear: false, of: held }); throw new SignInRequired(); }
+          keep({ ...issued, ...(sameServer ? { server_id: idOf(held.server_id) } : {}), ...(samePerson ? { person: personOf(credentials.person) } : {}), sign_in: held.sign_in });
         });
       } finally { refreshing = null; }
     })();
@@ -165,15 +192,20 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
    * fetch for the Serve API: `path` starts with "/api/". In token mode it adds the credential, renews it when
    * it is about to expire, and after a refused request renews once and repeats the request. A refused request
    * was not carried out, so repeating it is safe; the body must be a string or a buffer so it can be sent again.
-   * A request is only ever repeated for the sign-in it was first sent for.
+   * A request is only ever repeated for the sign-in it was first sent for. One that names a sign-in, as `signIn` with
+   * what heldSignIn() gave, goes under that sign-in or not at all: where another is held by then, or none, it throws
+   * SignInRequired and nothing is sent.
    */
-  async function authorised(path, init = {}) {
+  async function authorised(path, { signIn: only, ...init } = {}) {
     if (mode === 'cookie') return fetch(origin + path, init);
     if (another) throw new ServerChanged();
+    const mine = () => only === undefined || (credentials?.sign_in ?? null) === only;
+    if (!mine()) throw new SignInRequired();
     // Renewing early is a convenience: when it fails for a passing reason the request still goes with the held token.
     // Not where it showed the server to be another: the request then says nothing there, not even what it asks for.
     if (expiresSoon()) await refresh().catch(error => { if (error instanceof ServerChanged) throw error; });
     const first = credentials;
+    if (!mine()) throw new SignInRequired();   // another sign-in took its place while this one was renewed
     // With no credential the request still goes, bare, so the caller gets Serve's own refusal.
     // Who is signed in is asked before anything of a company. The answer says which server it is, which has to be the
     // one the sign-in was made with: where that was kept, it is compared, and another server ends the sign-in here.
@@ -181,9 +213,16 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     const send = async held => {
       const response = await fetch(origin + path, { ...init, credentials: 'omit',
         headers: held ? { ...init.headers, authorization: 'Bearer ' + held.token } : { ...init.headers } });
-      if (sameServer && held && response.ok && path === '/api/auth/me' && 'server_id' in held) {
+      if (held && response.ok && path === '/api/auth/me' && (sameServer || samePerson)) {
         const said = await response.clone().json().catch(() => null);
-        if (idOf(said?.server?.id) !== idOf(held.server_id)) throw changed(held);
+        if (sameServer && (orNone || 'server_id' in held) && idOf(said?.server?.id) !== idOf(held.server_id)) throw changed(held);
+        if (samePerson) {
+          // The answer also says whom the sign-in is for. The first is kept with it. One that names another after
+          // that, or nobody, ends it: what the one before had open here is not for whoever the server names now.
+          const mine = credentials?.sign_in === held.sign_in ? credentials : held, person = personOf(said?.id), bound = personOf(mine.person);
+          if (person === null || bound !== null && bound !== person) { if (mine === credentials) drop({ clear: true }); throw new SignInRequired(); }
+          if (bound === null && mine === credentials) keep({ ...mine, person });
+        }
       }
       return response;
     };
@@ -222,17 +261,20 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
     if (typeof said?.token !== 'string') throw new Error('What answered is not a Headcount server.');
     // A server that gives no ID cannot be told from another when a remembered sign-in comes to be renewed. What it
     // granted to be remembered is ended there, and it is asked for a sign-in that lasts for this window.
-    if (sameServer && said.refresh_token && !idOf(said.server_id)) {
+    if (sameServer && !orNone && said.refresh_token && !idOf(said.server_id)) {
       await limited(SIGN_OUT_MS, signal => fetch(origin + '/api/auth/logout', { method: 'POST', headers: { ...json, authorization: 'Bearer ' + said.token }, body: '{}', credentials: 'omit', signal })).catch(() => {});
       said = await grant('/api/auth/login', { login: asked.login ?? asked.username, password: asked.password }, false);
       if (typeof said?.token !== 'string' || said.refresh_token) throw new Error('What answered is not a Headcount server.');
     }
     // The ID the server gives is kept with the sign-in, null for none, and is what it has to give from then on.
-    const next = { ...said, ...(sameServer ? { server_id: idOf(said.server_id) } : {}), sign_in: newId() };
+    const next = { ...said, ...(sameServer ? { server_id: idOf(said.server_id) } : {}), ...(samePerson ? { person: null } : {}), sign_in: newId() };
     another = false;
     // A remembered sign-in replaces the device's entry, so it waits its turn behind a renewal under way.
     if (next.refresh_token) await lock('headcount:refresh:' + origin, async () => keep(next));
     else keep(next);
+    // Whom it is for is asked at once and kept with it. Where no answer comes, the first one that does is kept.
+    if (samePerson) await limited(SIGN_IN_MS, signal => authorised('/api/auth/me', { headers: { accept: 'application/json' }, signal }))
+      .catch(error => { if (error instanceof SignInRequired) throw new Error('What answered is not a Headcount server.'); });
     return { remembered: readStore(remembered())?.sign_in === next.sign_in };
   }
 
@@ -262,18 +304,31 @@ export function createSession({ fetch, origin = '', mode = origin ? 'token' : 'c
      * again. Null for none, and in cookie mode, where only Serve knows. It is no credential.
      */
     heldSignIn: () => mode === 'cookie' ? null : credentials?.sign_in ?? null,
-    /** Signs in and gives { remembered }, or throws SignInFailed. `remember` is ignored where `canRemember` is false. */
-    signIn: ({ login, password, remember = false }) => begin('/api/auth/login', { login, password }, remember),
+    /**
+     * What the sign-in held is for, as it is kept with it: { server, person }, the ID of the server it was made with and
+     * the ID that server gave for who is signed in, each null where it is not known. Null for none, and in cookie mode.
+     */
+    heldFor: () => mode === 'cookie' || !credentials ? null : { server: idOf(credentials.server_id), person: personOf(credentials.person) },
+    /**
+     * Signs in and gives { remembered }, or throws SignInFailed. `remember` is ignored where `canRemember` is false.
+     * `verified`: the person says they found out that this is the server they mean, which a host asks for that holds the
+     * sign-in itself and saw another server in its place.
+     */
+    signIn: ({ login, password, remember = false, verified = false }) => begin('/api/auth/login', { login, password, ...(verified ? { verified: true } : {}) }, remember),
     /**
      * Makes the company and first person of a Serve that has neither, and signs them in, or throws SignInFailed. Serve offers
      * it as `setup` in its status; one that has been set up meanwhile answers 409.
      */
     setUp: ({ company, name, username, password, remember = false }) => begin('/api/auth/setup', { company, name, username, password }, remember),
-    /** Ends the session on Serve and forgets the credential. The credential is forgotten even when Serve cannot be reached. */
+    /**
+     * Ends the session on Serve and forgets the credential. The credential is forgotten even when Serve cannot be reached.
+     * It is the sign-in held as this is asked that ends: one made while Serve answered is not signed out, there or here.
+     */
     async signOut() {
-      try { await limited(SIGN_OUT_MS, signal => authorised('/api/auth/logout', { method: 'POST', headers: json, body: '{}', signal })); }
+      const held = credentials;
+      try { await limited(SIGN_OUT_MS, signal => authorised('/api/auth/logout', { method: 'POST', headers: json, body: '{}', signal, ...(held ? { signIn: held.sign_in } : {}) })); }
       catch {}
-      if (mode === 'token') drop({ clear: true }); else onSignedOut();
+      if (mode === 'token') drop({ clear: true, of: held }); else onSignedOut();
     },
   };
 }

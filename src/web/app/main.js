@@ -311,11 +311,17 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
   const password = el('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' });
   const remember = el('input', { type: 'checkbox', name: 'remember' });
   // Another server in the place of the one signed in to is not to be given a password for the asking.
-  if (changedAt === session.origin) message = 'The server at this address is not the one you were signed in to, so that sign-in was forgotten. Before you sign in again, find out from whoever runs it that it is the server you mean.';
+  const another = 'The server at this address is not the one you were signed in to, so that sign-in was forgotten. Before you sign in again, find out from whoever runs it that it is the server you mean.';
+  if (changedAt === session.origin) message = another;
   if (endedAt === session.origin) message ||= 'You have been signed out. Sign in again to go on.';
   endedAt = changedAt = null;
   const error = el('p', { class: 'error', role: 'alert' }, message);
   const button = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
+  // The desktop app holds the sign-in, and knows still after it was closed that the server turned out to be another. It
+  // then takes a sign-in only from one who says they found out, which is asked here, with the address it is about.
+  const sure = el('input', { type: 'checkbox', name: 'verified', required: true }), found = el('label', { class: 'inline', hidden: true });
+  const toVerify = () => { if (!found.hidden) return; found.append(sure, `I have found out that ${nameOf(session)} is the server I mean`); found.hidden = false; error.textContent = another; };
+  if (desktop) void session.status().then(status => { if (status.verify && !late()) toVerify(); }, () => {});
   // A server that has had too many wrong passwords says so once and then nothing, so no more are sent until it listens again.
   function hold() {
     const left = Math.ceil(((heldUntil.get(session.origin) ?? 0) - Date.now()) / 1000);
@@ -328,11 +334,12 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
       event.preventDefault();
       button.disabled = true; error.textContent = '';
       try {
-        const signedIn = await session.signIn({ login: login.value, password: password.value, remember: remember.checked });
+        const signedIn = await session.signIn({ login: login.value, password: password.value, remember: remember.checked, verified: !found.hidden && sure.checked });
         if (late()) return;
         noteForgotten(remember.checked, signedIn);
       } catch (failure) {
         button.disabled = false;
+        if (failure instanceof SignInFailed && failure.status === 409 && desktop) { toVerify(); return; }
         // A second more than it asked for, as it may count from a little later.
         if (failure instanceof SignInFailed && failure.retryAfter !== null) { heldUntil.set(session.origin, Date.now() + (failure.retryAfter + 1) * 1000); hold(); }
         else error.textContent = failure instanceof SignInFailed && failure.status === 401 ? 'That name and password do not match.'
@@ -345,7 +352,7 @@ function signIn(session, rememberAllowed, { message = '', silent = false } = {})
     } },
       el('label', {}, 'Name', login), el('label', {}, 'Password', password),
       rememberAllowed ? el('label', { class: 'inline' }, remember, 'Remember me on this device') : null,
-      error, el('div', {}, button)),
+      error, found, el('div', {}, button)),
     session.origin || desktop ? elsewhere() : null);
   if (heldUntil.has(session.origin)) hold();
 }
@@ -399,6 +406,8 @@ async function enter(session, remember, late) {
   const account = await within(START_MS, signal => loadServeAccount(path => session.fetch(path, { signal })));
   const companies = await serverCompanies(session.fetch).list();
   if (late()) return;
+  // Which company the app's window is for is told to whoever had it open there, so it is asked once they are signed in.
+  if (desktop && !secondary) { ofWindow = (await desktop.server()).window.company ?? null; if (late()) return; }
   wasAt = null;
   const { company: named } = addressed();
   // What a torn-off window holds is of its company alone.

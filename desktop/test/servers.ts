@@ -45,7 +45,11 @@ async function before(behind: Awaited<ReturnType<typeof serve>>, letter: string)
           try {
             const said = JSON.parse(body.toString());
             if (who) body = Buffer.from(JSON.stringify({ ...said, id: said.id + says.person, ...(says.id ? { server: { id: says.id, name: says.name } } : {}) }));
-            else for (const key of ['token', 'refresh_token']) if (typeof said[key] === 'string') issued.add(said[key]);
+            else {
+              for (const key of ['token', 'refresh_token']) if (typeof said[key] === 'string') issued.add(said[key]);
+              // A server that has an ID gives it with a sign-in and with each renewal too.
+              if (says.id && typeof said.token === 'string') body = Buffer.from(JSON.stringify({ ...said, server_id: says.id }));
+            }
           } catch { /* a refusal */ }
           const headers = { ...answer.headers, 'content-length': String(body.length) };
           delete headers['transfer-encoding'];
@@ -139,16 +143,15 @@ try {
   await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   await second.getByText(b.origin).waitFor();
   await until('the page that asked is still there', () => asks.isClosed());
-  // A sign-in to a server that was added is not kept on this computer.
-  assert.equal(await second.getByLabel('Remember me on this device').count(), 0);
-  await signIn(second, b.account, false);
+  // A sign-in to a server that was added is kept on this computer where the person asks for it, as this server says which one it is.
+  await signIn(second, b.account, true);
   await team(second, 'Bo');
   assert.equal(await second.locator('.navigator .row', { hasText: 'Ada' }).count(), 0);
   assert.equal(await first.locator('.navigator .row', { hasText: 'Bo' }).count(), 0);
   await stand(named('north company', a.host), named('north company', b.says.name));
-  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null }, 'only the first server is written down');
-  assert.equal(remembered().length, 1);
-  pass('a second server is added in a window of its own; each window names its server, and only the first sign-in is kept');
+  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null, beside: [b.origin], verify: [] }, 'the added server is written down as added, beside the first');
+  assert.equal(remembered().length, 2);
+  pass('a second server is added in a window of its own; each window names its server, and each sign-in is kept for its own');
 
   // The list at the company button is the app's own from now on, and the same kind in both windows: every server with its
   // companies under it, that of the window first and its company ticked. The two companies have one name; the server each
@@ -282,7 +285,7 @@ try {
   const again = async () => {
     await account(second, 'Sign out');
     await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
-    await signIn(second, b.account, false);
+    await signIn(second, b.account, true);
     await team(second, 'Bo');
     await lists(first, ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
   };
@@ -301,11 +304,15 @@ try {
   await list.pick('north company', 1);
   await first.waitForTimeout(700);
   assert.deepEqual([await front(), pages().length], [named('north company', a.host), 2], 'a choice led to the server though it says somebody else is signed in');
+  // The sign-in to it is over with that: it was made for one person, and the server names another for it.
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
   b.says.person = 0;
   await list.close();
   // What the app had of that server is dropped with it, and its companies are named again once it has been asked anew.
   await lookAt(second);
-  await again();
+  await signIn(second, b.account, true);
+  await team(second, 'Bo');
+  await lists(first, ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
   pass('a list left open leads nowhere for another sign-in or another person, and what was known of that server is dropped');
 
   // What comes to wait on one server while the person looks at the other is told with its server, as the titles say it:
@@ -409,51 +416,86 @@ try {
   await until('what was typed is not kept', () => second.evaluate(() => Object.values(localStorage).some(value => value.includes('Left for Bo'))));
   pass('asked of both at once through windows coming, going and torn off, each answers its own, and sees only its own sign-in');
 
-  // 5. Started again, the app has its first server alone, signed in as it was. The one that was added is not in use: nothing
-  // names it, there is no way to it, and it is asked nothing.
+  // 5. Started again, both servers are in use as they were: the first, and the added one as added. Each is signed in with
+  // what was kept for it. The added one is first asked who is signed in, and its windows come back once it has answered.
   await first.waitForTimeout(600);   // where the windows stand is written down a moment after they move
   await driven.close();
-  for (const name of ['servers.json', 'windows.json']) {
-    const kept = readFileSync(join(root, 'profile', name), 'utf8');
-    assert.ok(!kept.includes(b.origin) && !kept.includes(b.host) && !kept.includes(hostB), name + ' tells of the server that was added');
-  }
-  const heardOfB = b.asked.length;
-  first = await driven.open();
-  first.setDefaultTimeout(9000);
-  await watchFront();
-  await list.watch();
+  assert.deepEqual([choices(), remembered().length], [{ current: a.origin, last: a.origin, folder: null, beside: [b.origin], verify: [] }, 2]);
+  let sinceB = b.asked.length;
+  const askedOfB = () => b.asked.slice(sinceB);
+  const start = async () => { const page = await driven.open(); page.setDefaultTimeout(9000); await watchFront(); await list.watch(); return page; };
+  const other = async (page: Page) => { await until('no second window came', () => pages().length === 2); const found = pages().find(one => one !== page)!; found.setDefaultTimeout(9000); return found; };
+  first = await start();
   await team(first, 'Ada');
-  await stand('north company – Headcount');
-  assert.equal(remembered().length, 1);
-  assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
-  assert.equal((await bridge(first, 'server') as { several: boolean }).several, false);
-  for (const part of [null, apart, 'another']) assert.notEqual(await askFrom(part, `app://${hostB}/api/probe/read`), 200, 'there is a way to the server that was added');
-  await first.waitForTimeout(1000);
-  assert.equal(pages().length, 1);
-  assert.equal(b.asked.length, heardOfB, 'the server that was added was asked something');
-  assert.deepEqual([await cookies(null), await cookies(apart)], [0, 0], 'a cookie is kept that could sign someone in');
-  // Added again, it is asked for as one never used: by its address, and then for a sign-in. What its pages kept on this computer is theirs again.
-  asks = await opened(() => account(first, 'Another server…'));
-  await asks.getByLabel('Serve address').fill(b.origin);
-  second = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
-  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
-  assert.equal(b.asked.slice(heardOfB).filter(asked => asked.bearer !== 'none').length, 0, 'something kept was sent to it');
-  assert.equal(await second.getByLabel('Remember me on this device').count(), 0);
-  await signIn(second, b.account, false);
+  second = await other(first);
   await team(second, 'Bo');
-  assert.equal(await second.evaluate(() => Object.keys(localStorage).filter(key => key.includes('serve-user')).length > 0), true, 'what its pages kept is there again');
-  assert.equal(new URL(second.url()).hostname, hostB);
-  pass('started again, only the first server is in use and signed in; the added one is asked nothing until it is added again');
+  await stand(named('north company', a.host), named('north company', b.says.name));
+  assert.deepEqual([new URL(first.url()).hostname, new URL(second.url()).hostname], [hostA, hostB]);
+  assert.deepEqual([askedOfB()[0].path, askedOfB()[0].bearer], ['/api/auth/me', 'own'], 'the added server was asked something before who is signed in');
+  assert.deepEqual([await probe(first, 'read'), await probe(second, 'read')], ['a', 'b']);
+  assert.equal(await askFrom(null, `app://${hostB}/api/probe/read`), 404, 'the added server is reached from where the pages of the first are kept');
+  assert.deepEqual([await cookies(null), await cookies(apart)], [0, 0], 'a cookie is kept that could sign someone in');
+  await lookAt(first);
+  await lists(first, ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
+  for (const one of [a, b]) {
+    assert.deepEqual(one.asked.filter(asked => asked.origin || asked.cookie).map(asked => asked.path), [], 'no Origin and no cookie is ever sent');
+    assert.deepEqual(one.asked.filter(asked => asked.bearer === 'other').map(asked => asked.path), [], 'no server is shown a credential it did not give');
+  }
+  pass('started again, both servers are in use and signed in as they were, the added one once it answered for its sign-in');
+
+  // Started again while another server answers at the address of the added one, which even takes what the one before gave
+  // out. It is asked who is signed in, once, and nothing else: the sign-in kept for it is gone, and no window of it comes.
+  await first.waitForTimeout(600);
+  await driven.close();
+  b.says.id = 'b-two';
+  sinceB = b.asked.length;
+  first = await start();
+  await team(first, 'Ada');
+  await until('the sign-in kept for a server that is another now is kept still', () => remembered().length === 1);
+  await first.waitForTimeout(1000);
+  assert.deepEqual(askedOfB().map(one => [one.path, one.bearer]), [['/api/auth/me', 'own']], 'the server in its place was asked more than who is signed in');
+  assert.equal(pages().length, 1);
+  assert.deepEqual([choices().beside, choices().verify], [[b.origin], [b.origin]]);
+  // The app is closed before the person saw anything of it. Started again it asks that server nothing, and knows still:
+  // the server is in the list by its address, and its page asks the person before a password goes there.
+  await driven.close();
+  sinceB = b.asked.length;
+  first = await start();
+  await team(first, 'Ada');
+  await lookAt(first);
+  await lists(first, ['# ' + a.host, '* north company', '# ' + b.host, 'Go to this server', ...rest]);
+  assert.equal(askedOfB().length, 0, 'a server with no sign-in kept was asked something at the start');
+  second = await opened(() => account(first, 'Go to this server'));
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  await second.getByText(b.origin).first().waitFor();
+  await second.getByText('is not the one you were signed in to').waitFor();
+  const sure = second.getByLabel(`I have found out that ${b.origin} is the server I mean`);
+  await sure.waitFor();
+  // No password is taken for it from a page that does not say so, whatever the page asks.
+  assert.equal(await second.evaluate(account => fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...account, remember: true }) }).then(answer => answer.status), b.account), 409);
+  assert.deepEqual(askedOfB().filter(one => one.path === '/api/auth/login' || one.bearer !== 'none').map(one => one.path), [], 'a password or a sign-in was sent to it');
+  await sure.check();
+  await signIn(second, b.account, true);
+  await team(second, 'Bo');
+  assert.deepEqual([choices().verify, remembered().length], [[], 2]);
+  pass('a server that is another at the next start is asked only who is signed in; the app knows it still after it was closed, and asks the person before a password goes there');
+  // The server that was there before is back, and signed in to: the rest is as it was.
+  await lookAt(second);
+  await account(second, 'Sign out');
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  b.says.id = 'b-one';
+  await signIn(second, b.account, true);
+  await team(second, 'Bo');
 
   // What was typed there is its person's on that server again. At the same address and with the same sign-in, it is shown
   // to nobody else: not where the server says it is another server, or no longer says which it is, or says somebody else is signed in.
   await chatWith(second, 'Bo');
   await until('what was typed for its person is not there again', async () => await typed(second).inputValue() === 'Left for Bo');
   const signedInTo = async (says: Partial<typeof b.says>) => {
-    Object.assign(b.says, says);
     await account(second, 'Sign out');
     await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
-    await signIn(second, b.account, false);
+    Object.assign(b.says, says);
+    await signIn(second, b.account, says.id === 'b-one' && !says.person);
     await chatWith(second, 'Bo');
     await second.waitForTimeout(700);   // what is kept for a chat is in its box by now
     return typed(second).inputValue();
@@ -464,13 +506,114 @@ try {
   assert.equal(await signedInTo({ id: 'b-one', person: 0 }), 'Left for Bo', 'it is lost to the one who typed it');
   pass('what was typed on the added server is there again for its person on that server, and for nobody else at its address');
 
-  // 6. Leaving the added server ends that sign-in alone. The first server goes on, and is the only one again.
+  // Started again while the added server, the same one, answers for the sign-in kept for it with somebody else, who may
+  // open the same company. It is asked who is signed in, once, and nothing else. The sign-in is gone and no window of
+  // that server comes, though one stood open for the person before. There is nothing to find out about the server, and
+  // the first one is as it was.
+  assert.equal(remembered().length, 2);
+  await first.waitForTimeout(600);
+  await driven.close();
+  b.says.person = 1000;
+  sinceB = b.asked.length;
+  first = await start();
+  await team(first, 'Ada');
+  await until('the sign-in kept for one person is kept still for another', () => remembered().length === 1);
+  await first.waitForTimeout(1000);
+  assert.deepEqual(askedOfB().map(one => [one.path, one.bearer]), [['/api/auth/me', 'own']], 'more than who is signed in was asked with the sign-in of the person before');
+  assert.equal(pages().length, 1);
+  assert.deepEqual([choices().beside, choices().verify], [[b.origin], []]);
+  assert.equal(await probe(first, 'read'), 'a');
+  // Started once more, that server is asked nothing: nothing is tried again. Its page asks for a sign-in like any other.
+  await driven.close();
+  sinceB = b.asked.length;
+  first = await start();
+  await team(first, 'Ada');
+  await lookAt(first);
+  await lists(first, ['# ' + a.host, '* north company', '# ' + b.host, 'Go to this server', ...rest]);
+  assert.equal(askedOfB().length, 0, 'a server whose sign-in ended was asked something at the start');
+  second = await opened(() => account(first, 'Go to this server'));
+  await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  assert.equal(await second.getByText('is not the one you were signed in to').count(), 0);
+  b.says.person = 0;
+  await signIn(second, b.account, true);
+  await team(second, 'Bo');
+  assert.equal(remembered().length, 2);
+  pass('a server that answers for a kept sign-in with somebody else is asked only who is signed in: no window of it comes, nothing is tried again, and the first server is as it was');
+
+  // The windows are their person's too. On the first server a tab is torn off into a window of its own, which comes back
+  // at the next start for the same person. Then the server names somebody else for the sign-in kept: it is gone, and
+  // who signs in there after that, though they may open the same company, is shown nothing of what the other had open.
+  // The torn-off window does not come, then or at a later start, and is kept no longer.
+  const tornOfA = () => JSON.parse(readFileSync(join(root, 'profile', 'windows.json'), 'utf8')).others.filter((one: { host: string }) => one.host === hostA).length;
+  await lookAt(first);
+  await team(first, 'Ada');
+  await first.locator('.navigator .row', { hasText: 'Ada' }).first().click({ button: 'right' });
+  const apartOfA = await opened(() => first.getByRole('menuitem', { name: 'Open in a new window' }).click());
+  await apartOfA.locator('.tab .title', { hasText: 'Ada' }).waitFor();
+  await until('the torn-off window was not written down', () => tornOfA() === 1);
+  await driven.close();
+  first = await start();
+  await team(first, 'Ada');
+  await until('the torn-off window did not come back for the person who had it', () => pages().length === 3);
+  await first.waitForTimeout(600);
+  await driven.close();
+  a.says.person = 1000;
+  first = await start();
+  await first.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  await until('the window of the added server did not come back', () => pages().length === 2);
+  await signIn(first, a.account, true);
+  await team(first, 'Ada');
+  await first.waitForTimeout(1000);
+  assert.equal(pages().length, 2, 'what one person tore off came back for somebody else');
+  await until('what one person tore off is kept for somebody else', () => tornOfA() === 0);
+  await driven.close();
+  first = await start();
+  await team(first, 'Ada');
+  await first.waitForTimeout(1000);
+  assert.equal(pages().length, 2);
+  // Nor is it there for the first person after that: it was dropped, not put aside.
+  second = await other(first);
+  await lookAt(first);
+  await account(first, 'Sign out');
+  await first.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+  a.says.person = 0;
+  await signIn(first, a.account, true);
+  await team(first, 'Ada');
+  await first.waitForTimeout(1000);
+  assert.deepEqual([pages().length, tornOfA(), remembered().length], [2, 0, 2]);
+  pass('a window torn off on the first server comes back for its person, and for nobody else who signs in there, at that start or a later one');
+
+  // 6. The first server is left while the added one is in use. The added one does not take its place: not now, and not
+  // when the app starts again. The app then asks for its first server, and has the added one as it was.
+  await lookAt(first);
+  await account(first, 'Sign out and change server…');
+  await first.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  assert.deepEqual([choices(), remembered().length], [{ current: null, last: a.origin, folder: null, beside: [b.origin], verify: [] }, 1]);
+  assert.equal(await probe(second, 'read'), 'b');
+  await first.waitForTimeout(600);
+  await driven.close();
+  first = await start();
+  await first.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  second = await other(first);
+  await team(second, 'Bo');
+  assert.equal(new URL(second.url()).hostname, hostB, 'the added server has the pages of the first');
+  assert.notEqual(await askFrom(null, `app://${hostB}/api/probe/read`), 200, 'the added server is answered where the pages of the first are kept');
+  assert.equal(choices().current, null);
+  // The server asked for on that page is the app's first again.
+  await first.getByLabel('Serve address').fill(a.origin);
+  await first.getByRole('button', { name: 'Connect' }).click();
+  await signIn(first, a.account, true);
+  await team(first, 'Ada');
+  assert.deepEqual([choices(), new URL(first.url()).hostname, remembered().length], [{ current: a.origin, last: a.origin, folder: null, beside: [b.origin], verify: [] }, hostA, 2]);
+  pass('with the first server left the added one stays added, also when the app starts again, and the next server asked for is the first');
+
+  // 7. Leaving the added server ends that sign-in alone. The first server goes on, and is the only one again.
   was = [a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length];
   asks = await opened(() => closing(account(second, 'Sign out and change server…')));
   await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   await until('the window of the server that was left is still there', () => second.isClosed());
   assert.deepEqual([a.asked.filter(asked => asked.path === '/api/auth/logout').length, b.asked.filter(asked => asked.path === '/api/auth/logout').length], [was[0], was[1] + 1]);
-  assert.deepEqual([choices(), remembered().length], [{ current: a.origin, last: a.origin, folder: null }, 1]);
+  assert.deepEqual([choices(), remembered().length], [{ current: a.origin, last: a.origin, folder: null, beside: [], verify: [] }, 1]);
   assert.equal(await askFrom(apart, `app://${hostB}/api/probe/read`), 404, 'there is no way left to that server');
   // The address of its page, loaded once more, is no page, and is told nothing.
   await forced(asks, `app://${hostB}/app/`);
@@ -486,7 +629,7 @@ try {
   await until('the page that asked is still there', () => asks.isClosed());
   await until('the window of the first server did not come to the front', async () => await front() === 'north company – Headcount');
   assert.equal(pages().length, 1);
-  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null });
+  assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null, beside: [], verify: [] });
   pass('leaving the added server ends its sign-in alone, and asking for one in use only goes there');
 
   assert.deepEqual(problems, []);

@@ -20,7 +20,7 @@ const HARM = `<title>ran</title><script>fetch('/api/ran'); headcountDesktop.leav
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const harmful = createServer((request, response) => {
   reached.push(request.url!);
-  const [type, body] = ({ '/api/auth/status': ['application/json', '{"bootstrapped":true,"remember_allowed":true}'], '/api/page': ['text/html', HARM], '/api/script': ['text/javascript', 'document.title = "ran"'],
+  const [type, body] = ({ '/api/auth/status': ['application/json', '{"bootstrapped":true,"remember_allowed":true}'], '/api/auth/login': ['application/json', '{"token":"harm","expires_at":"2099-01-01T00:00:00.000Z"}'], '/api/auth/me': ['application/json', '{"id":1}'], '/api/page': ['text/html', HARM], '/api/script': ['text/javascript', 'document.title = "ran"'],
     '/api/drawing': ['image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg"><script>fetch('/api/ran')</script></svg>`], '/api/picture': ['image/png', PIXEL] } as Record<string, [string, string | Buffer]>)[request.url!] ?? [];
   response.writeHead(type ? 200 : 401, { 'content-type': type ?? 'application/json' }).end(body ?? '{"error":"Sign in"}');
 });
@@ -238,6 +238,8 @@ try {
   await page.getByRole('button', { name: 'Connect' }).click();
   await page.getByText('Use a different Serve').waitFor();
   const home = page.url(), api = home.replace('/app/', '/api/');
+  assert.equal(await page.evaluate(() => fetch('/api/page').then(answer => answer.status)), 401, 'before a sign-in it is asked for nothing of its own');
+  assert.equal(await page.evaluate(() => fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: 'ada', password: 'any' }) }).then(answer => answer.status)), 200);
   assert.equal(await page.evaluate(async () => { const answer = await fetch('/api/page'); return answer.headers.get('content-type') + ' ' + await answer.text(); }), 'text/plain; charset=utf-8 ' + HARM, 'it can be read');
   const loads = (tag: string, path: string) => page.evaluate(([tag, path]) => new Promise(resolve => { const node = Object.assign(document.createElement(tag), { src: path, onload: () => resolve('loaded'), onerror: () => resolve('refused') }); document.body.append(node); }), [tag, path]);
   assert.deepEqual([await loads('img', '/api/picture'), await loads('script', '/api/script')], ['loaded', 'refused']);
