@@ -4,14 +4,18 @@
 // in this browser, the page carries the request over and reads each server's own record of it under those sign-ins, so
 // nothing is copied by hand. Otherwise the request goes as a text, and each manager tells the other a code.
 //
+// Whoever manages both companies, and is signed in to each, is shown all of it once and says yes once for both.
+//
 // Nothing is sent before the person has seen what is asked and of whom, and a grant names exactly what was shown: if
 // that changed meanwhile, the server refuses and the page shows the request anew. What Serve refuses is said in its words.
+import { facts, give, routeSaid, waitingSaid } from '../../core/giving.js';
 import { Unbound } from './connections.js';
 
 const OPEN = ['asked', 'pending', 'granted', 'active'], CHAT = { ours: ['chat'], theirs: ['chat'] };
 // How soon the page is read again: while something is under way, and otherwise. And how long the companies of other servers are good for.
 const FAST_MS = 3000, SLOW_MS = 15_000, KNOWN_MS = 60_000, SHOWN_OVER_MS = 30 * 24 * 3600_000;
 const CHANGED = 'The request is no longer what you were shown. It is shown anew below: look at it again.';
+const ANEW = 'Something is no longer as you were shown, and nothing was sent. It is shown anew below: look at it again.';
 const hour = iso => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const messages = count => `${count} ${count === 1 ? 'message' : 'messages'}`;
@@ -20,11 +24,13 @@ const messages = count => `${count} ${count === 1 ? 'message' : 'messages'}`;
  * api: the company's named API. ownId: the ID the open company has on its server. here: what the server of the page
  * goes by, for a person. others: the other companies of this server that the person can open, each { id, name, uid }.
  * reach: the other servers the person is signed in to (see connections.js); without it nothing is carried from here.
+ * beside(company): another company of this server as its own managers are answered, under the person's sign-in here
+ * (see sidesHere in connections.js); without it nobody gives access for two companies of this server at once.
  * app: the desktop app, where a page reaches no other server and the app carries for it: { several(), ask(), check(request) }.
  * several() says whether other servers are in use. ask() has the person choose a company of one of them and asks it;
  * check(request) checks the other side of a request. Each tells only whether something was done.
  */
-export function accessPage(api, { ownId = null, here = 'this server', others = [], reach = null, app = null, clock = () => Date.now() } = {}) {
+export function accessPage(api, { ownId = null, here = 'this server', others = [], reach = null, beside = null, app = null, clock = () => Date.now() } = {}) {
   // said: what Serve last told. known: the companies of other servers, and when they were asked. step: what the person is in the middle of.
   // note: what stopped the last thing, until the next is begun. looking: the request that is shown whatever its state.
   let said = null, offered = null, known = { at: -Infinity, companies: [], twice: [] }, step = null, note = null, looking = null;
@@ -147,6 +153,48 @@ export function accessPage(api, { ownId = null, here = 'this server', others = [
     if (step?.kind === 'check' && !step.address) await approve(step);
   }
 
+  // ── giving: one yes for both companies, by who manages both (see core/giving.js) ──
+
+  const sideOf = to => to.here ? beside?.(to.company) ?? null : reach?.at(to) ?? null;
+  /** Begins asking a company that was chosen: as its manager too, where the person is one. Both servers are read for that, and nothing is sent. */
+  async function begin(to, name) {
+    note = null;
+    const side = sideOf(to), shown = side ? await facts(api.access, side, { them: to.here ? { server: said.server, company: to.company.uid } : pinOf(to) }).catch(() => null) : null;
+    step = shown ? { kind: 'give', to, name, side, shown } : { kind: 'ask', to, ids: null, name };
+  }
+  /** The person said yes. What comes of it is told as it is: nothing is said to be in use that the server does not say is. */
+  async function yes() {
+    const giving = step, { to, side, name } = giving;
+    if (giving.busy) return;
+    giving.busy = true; note = null;
+    const came = await give(api.access, side, giving.shown, { name, title: to.company.name, host: to.host }).finally(() => { giving.busy = false; });
+    if (step !== giving) return;
+    step = came.state === 'anew' ? { ...giving, shown: came.now } : null;
+    if (came.request) looking = came.request;
+    if (came.error instanceof Unbound) known.at = -Infinity;
+    note = came.state === 'anew' ? ANEW
+      : came.state === 'gone' ? 'By what the servers say now, you can no longer give access for both companies at once. Nothing was sent. Begin again to see what can be done.'
+      : came.state === 'stopped' ? `${came.why} ${came.began ? 'It went no further. A request that was made by then is one like any other: what stands is shown below, for you to decide about.' : 'Nothing was sent.'}`
+      // Between two servers it is in use once they have met. That is theirs to say, and is shown as they say it.
+      : to.here ? null : 'Asked as your company and granted as theirs. It is in use as soon as the two servers have met: the state below says when.';
+  }
+
+  function givingPanel() {
+    const { to, name, shown: { us, them, addresses, waits } } = step, theirs = to.company.name;
+    return { title: `Give ${theirs} and your company access to each other`, about: 'You manage both companies and are signed in to each, so your one yes asks as yours and grants as theirs. Nothing is sent until then. Either company can end it at any time.', fields: [
+      { key: 'give-company', label: 'Their company', kind: 'info', value: `${theirs} (${to.company.id})`, source: 'Company ID ' + them.company },
+      { key: 'give-where', label: 'On', kind: 'info', value: to.here ? `${here}, as yours` : `${to.server.name ? to.server.name + ', ' : ''}${to.host}, which you are signed in to`, source: to.here ? null : 'Server ID ' + them.server },
+      { key: 'give-yours', label: 'Your company', kind: 'info', value: `${ownId ?? us.company}, on ${here}`, source: 'Company ID ' + us.company },
+      { key: 'give-for', label: 'Each may', kind: 'info', value: allows({ permissions: CHAT }) },
+      ...(addresses ? [{ key: 'give-route', label: 'How the servers meet', kind: 'info', alert: true, value: routeSaid(addresses),
+        source: 'Each address is what that server says of itself, read under your sign-in to it. It need not be the address you are signed in at. No other address is connected to.' }] : []),
+      { key: 'give-waiting', label: 'On giving', kind: 'info', alert: waits.here + waits.there > 0, value: waitingSaid(waits, theirs) },
+      { key: 'give-until', label: 'If it does not get through', kind: 'info', value: 'What was done by then stays as a request, which expires within 14 days.' },
+      ...(name ? [{ key: 'give-name', label: 'You call it', kind: 'info', value: name, help: 'Its people are written to as @name:handle.' }] : []),
+      { key: 'give', label: 'Give access', kind: 'action', button: 'Give access', primary: true, run: yes },
+      { key: 'give-not', label: 'Leave it', help: 'Nothing is sent.', kind: 'action', button: 'Not now', run: () => { if (!step.busy) step = null; } }] };
+  }
+
   const endOf = one => one.state === 'active' ? { label: 'End', confirm: `End the access between ${titleOf(one)} and your company? Nothing more is sent either way until one asks again and the other grants it. Their chats stay to be read.` }
     : one.direction === 'received' ? { label: 'Refuse', confirm: `Refuse ${titleOf(one)}? It is final: they would have to ask again.` }
     : { label: 'Withdraw', confirm: `Withdraw your request to ${titleOf(one)}? It is final: you would have to ask again.` };
@@ -226,7 +274,7 @@ export function accessPage(api, { ownId = null, here = 'this server', others = [
     const askFor = ({ company, server, name }) => { note = null; step = { kind: 'ask', to: null, ids: { company: (company ?? '').trim(), server: (server ?? '').trim() }, name: (name ?? '').trim() }; };
     return [
       ...(note ? [{ fields: [{ key: 'note', label: 'Mind', kind: 'info', alert: true, value: note }] }] : []),
-      ...(step?.kind === 'ask' ? [asking()] : []),
+      ...(step?.kind === 'ask' ? [asking()] : step?.kind === 'give' ? [givingPanel()] : []),
       ...shown.map(panel),
       { title: 'Companies with access', about: 'Each was asked for by a manager of one company and granted by a manager of the other. The people of a company here are written to as @name:handle.', fields: [
         { key: 'access', label: 'Companies', kind: 'table', columns: [['name', 'Called'], ['company', 'Company'], ['where', 'On'], ['stands', 'State'], ['waiting', 'Waiting here']],
@@ -234,7 +282,7 @@ export function accessPage(api, { ownId = null, here = 'this server', others = [
           actions: row => [{ label: 'Open', run: () => { looking = row.id; } }, { ...endOf(found(row.id)), danger: true, run: () => end(found(row.id)) }],
           add: [{ label: 'Ask a company', none: 'You can open no other company, here or on another server you are signed in to. Ask one by its IDs.',
               fields: () => [{ key: 'to', label: 'Company', kind: 'choice', options: choices().map(to => ({ value: keyOf(to), label: `${to.company.name} · ${to.host}` })) }, { key: 'name', label: 'Call it', kind: 'text', placeholder: 'As in @name:handle' }],
-              run({ to, name }) { const chosen = choices().find(one => keyOf(one) === to); if (!chosen) throw new Error('That company is no longer among those you can open. Choose again.'); note = null; step = { kind: 'ask', to: chosen, ids: null, name: (name ?? '').trim() }; } },
+              run({ to, name }) { const chosen = choices().find(one => keyOf(one) === to); if (!chosen) throw new Error('That company is no longer among those you can open. Choose again.'); return begin(chosen, (name ?? '').trim()); } },
             { label: 'Ask a company by its IDs', fields: [{ key: 'company', label: 'Their company ID', kind: 'text' }, { key: 'server', label: 'Their server ID', kind: 'text', placeholder: 'Empty for a company on this server' },
               { key: 'name', label: 'Call it', kind: 'text', placeholder: 'As in @name:handle' }], run: askFor },
             { label: 'Open a request given as text', fields: [{ key: 'text', label: 'The text you were given', kind: 'text' }],

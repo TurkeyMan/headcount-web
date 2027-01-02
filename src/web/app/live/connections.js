@@ -20,7 +20,7 @@ export class Unbound extends Error {
  * holds for it now. hostOf(origin): what a person calls that address. own: the ID of the server of the page, which no
  * other may go by.
  *
- * Gives { list(), at(connection) }.
+ * Gives { list(), at(connection) }. sidesHere() gives the like of at() for the other companies of the page's own server.
  *
  * list() asks every server the browser holds a sign-in for who is signed in and which companies are theirs, and gives
  * { companies, twice }. `companies` are connections: { origin, host, signIn, user, server: { id, name }, company: { id,
@@ -32,9 +32,13 @@ export class Unbound extends Error {
  * a record before it. Both throw Unbound where the sign-in is no longer the one the connection was chosen with, before
  * asking and after. What the server refuses is thrown in its words, with its `code`. bound() says, without asking
  * anything, whether that sign-in is still the one held: what was read over a connection is good only while it is.
+ *
+ * It also gives what only a manager of that company is answered: list(), its access as the company's own page reads it,
+ * and check(request, terms, by) and grant(request, terms, name), which give { access }. They are for a person who
+ * manages both companies and says yes once for both: see core/giving.js.
  */
 export function connections({ servers, sessionOf, hostOf, own = null }) {
-  const held = (origin, by) => { const session = sessionOf(origin); return session.hasCredentials() !== false && session.heldSignIn() === by; };
+  const { held, at } = sides(sessionOf);
 
   async function read(origin) {
     const session = sessionOf(origin);
@@ -54,6 +58,29 @@ export function connections({ servers, sessionOf, hostOf, own = null }) {
       .map(({ id, name, uid }) => ({ origin, host: hostOf(origin), signIn, user, server, company: { id, name, uid } })) };
   }
 
+  return {
+    async list() {
+      const found = (await Promise.all(servers.map(read))).filter(Boolean);
+      const twice = id => id === own || found.filter(one => one.id === id).length > 1;
+      return { companies: found.filter(one => !twice(one.id)).flatMap(one => one.companies), twice: found.filter(one => twice(one.id)).map(one => one.host) };
+    },
+    at,
+  };
+}
+
+/**
+ * The other companies of the page's own server, each asked as connections' at() asks one of another server: under the
+ * sign-in the page holds as it is chosen, and no other. session: the page's own. user: who is signed in. host: what a
+ * person calls the server. Gives at(company), for a company { id, name, uid } the person can open here.
+ */
+export function sidesHere({ session, user, host }) {
+  const { at } = sides(() => session);
+  return company => at({ origin: session.origin, host, signIn: session.heldSignIn(), user, company });
+}
+
+/** What is asked of a company over a connection, under the sign-in the connection was chosen with or not at all. */
+function sides(sessionOf) {
+  const held = (origin, by) => { const session = sessionOf(origin); return session.hasCredentials() !== false && session.heldSignIn() === by; };
   async function asked(to, path, body) {
     const bound = () => held(to.origin, to.signIn);
     if (!bound()) throw new Unbound(to.host);
@@ -67,17 +94,12 @@ export function connections({ servers, sessionOf, hostOf, own = null }) {
     if (!response.ok) throw Object.assign(new Error(json?.error || response.statusText || 'The server refused.'), { status: response.status, ...(json?.code ? { code: json.code } : {}) });
     return json;
   }
-
-  return {
-    async list() {
-      const found = (await Promise.all(servers.map(read))).filter(Boolean);
-      const twice = id => id === own || found.filter(one => one.id === id).length > 1;
-      return { companies: found.filter(one => !twice(one.id)).flatMap(one => one.companies), twice: found.filter(one => twice(one.id)).map(one => one.host) };
-    },
-    at: to => ({
-      record: request => asked(to, 'access/' + encodeURIComponent(request)),
-      deliver: record => asked(to, 'access/deliver', { record }),
-      bound: () => held(to.origin, to.signIn),
-    }),
-  };
+  return { held, at: to => ({
+    record: request => asked(to, 'access/' + encodeURIComponent(request)),
+    deliver: record => asked(to, 'access/deliver', { record }),
+    list: () => asked(to, 'access'),
+    check: (request, terms, by) => asked(to, 'access/check', { request, terms, ...by }),
+    grant: (request, terms, name) => asked(to, 'access/grant', { request, terms, ...(name ? { name } : {}) }),
+    bound: () => held(to.origin, to.signIn),
+  }) };
 }
