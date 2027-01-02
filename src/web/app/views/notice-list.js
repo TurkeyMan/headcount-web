@@ -18,7 +18,9 @@ export function noticesView({ sample, life }) {
   // What came from another company names its own people and tickets, which are not ours to link.
   const row = one => el('li', { class: 'notice-row' + (one.read ? '' : ' unread') }, el('time', { title: one.at }, one.when),
     el('div', {}, el('p', {}, one.read ? null : el('span', { class: 'unread-dot', role: 'img', 'aria-label': 'Not read' }), one.urgent ? el('span', { class: 'urgent' }, 'Urgent ') : null, one.announced ? el('span', { class: 'pill' }, 'Announcement') : null,
-      one.announced ? ' ' : null, one.afar ? one.text : linked(one.text, sample.addressOfRef, labelOf)), one.chat ? el('p', {}, ref('chat/' + one.chat, 'Open the chat')) : null));
+      one.announced ? ' ' : null, one.afar ? one.text : linked(one.text, sample.addressOfRef, labelOf)), one.chat ? el('p', {}, ref('chat/' + one.chat, 'Open the chat')) : null,
+      // A request for access is among the settings of the company, which the shell opens at it.
+      one.access ? el('p', {}, el('button', { class: 'link', type: 'button', dataset: { accessRequest: one.access } }, 'Open the request')) : null));
   const draw = () => {
     // More may wait than the list holds: the server counts all of them, and all are marked at once.
     const rows = source.value, unread = rows?.filter(one => !one.read) ?? [], top = body.scrollTop, some = shown === 'All' ? rows : unread, waiting = Math.max(unread.length, sample.unreadNotices ?? 0), older = waiting - unread.length;

@@ -344,6 +344,7 @@ button.mark:hover { border-color: var(--accent); }
 .notice-row p { overflow-wrap: anywhere; white-space: pre-line; }
 .notice-row.unread { color: var(--ink); }
 .notice-row .urgent { color: var(--failed); font-weight: 650; }
+.notice-row .link { color: var(--accent); text-decoration: underline; }
 .unread-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
 
 /* Cost: the whole of it and its parts, how it went over time, and who or what it went to. */

@@ -719,9 +719,10 @@ export function createLiveCompany({ client, name, memory, files = null }) {
                 ticket: row.ticket, total: record.total, folders, entries: record.entries.map(entryOf), underWay: null };
             } });
       },
-      /** What was sent to the reader, newest first: [{ id, text, at, when, read, urgent, announced, afar, chat }]. Reading it marks nothing. */
+      /** What was sent to the reader, newest first: [{ id, text, at, when, read, urgent, announced, afar, chat, access }]. `access` is the request for access it is about. Reading it marks nothing. */
       notices: () => shaped(noticeList(), rows => rows.map(one => ({ id: one.id, text: one.body, at: new Date(one.created_at).toLocaleString(), when: ago(one.created_at), read: !!one.read, urgent: !!one.urgent,
-        announced: one.type === 'notice.broadcast', afar: !!one.cross_company, chat: one.origin?.type === 'conversation' ? 'C-' + one.origin.id : null }))),
+        announced: one.type === 'notice.broadcast', afar: !!one.cross_company, chat: one.origin?.type === 'conversation' ? 'C-' + one.origin.id : null,
+        access: one.target?.type === 'access' && typeof one.target.id === 'string' ? one.target.id : null }))),
       /** What work has cost, over "1h", "24h", "7d", "30d" or "all": of "all" the company, or of "P:web", "@riley", "T-12" or "S-7". See spend.js for what it gives. */
       cost: (of, window) => shaped(client.watch.custom(`cost:${of}:${window}`, signal => client.api.cost.burn({ ...burnScope(of), window }, signal), 30000), burn => costOf(burn, addressOfRef)),
       /** How full the limits of an account were each time they reset; see fullness.js for what it gives. */

@@ -10,6 +10,7 @@ import { cameFrom, fromOld, pathOf, thingIn } from './address.js';
 import { asks } from './live/ask.js';
 import { serverCompanies } from './live/companies.js';
 import { createLiveCompany } from './live/company.js';
+import { connections } from './live/connections.js';
 import { otherCompanies } from './live/elsewhere.js';
 import { accessPages, liveSettings } from './live/settings.js';
 import { showNewCompany } from './shell/company-forms.js';
@@ -617,7 +618,11 @@ async function open(session, remember, companies, company, late) {
   }, own);
   const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? several : servers.length) ? client.server?.name || hostOf(nameOf(session)) : null,
     front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null,
-      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: at => byApp(at, whenAsked(seen => [
+      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null,
+      // For asking another company for access: those the person can open here, and on the other servers they are signed in to.
+      // In the desktop app a page reaches no other server, so nothing is carried from it.
+      between: { here: hostOf(nameOf(session)), others: companies.filter(one => one.id !== company?.id),
+        reach: desktop || !company || secondary ? null : connections({ servers, sessionOf: sessionWith, hostOf: origin => hostOf(spelled(origin)), own: client.server?.id ?? null }) } }), account: at => byApp(at, whenAsked(seen => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
     ...(others.length || mayAdd || seen.some(one => one.companies.length) ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, hint: seen.length ? called(session.origin, client.server?.name, seen) : null, run: () => goTo(companies, one),
