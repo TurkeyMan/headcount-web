@@ -16,6 +16,7 @@ import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
+import { givesId } from '../fixtures/server-id.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
@@ -50,6 +51,8 @@ try {
   const login = await seedFixtureLogin(authDb, [alpha, beta].map(h => ({ company_id: h.context.id, staff_id: h.staff('pat').id })));
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
   page.setDefaultTimeout(8000);
+  // The server these tests run is from before servers had IDs. One that has an ID is what a sign-in is remembered for.
+  await givesId(page, web!.url, () => ({ id: 'S1', name: '' }));
   page.on('pageerror', error => problems.push(String(error)));
   const inside = (name: string) => page.locator(`.company-mark[title="${name}"]`).waitFor();
   const change = async (to: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: 'Switch to ' + to }).click(); await inside(to); };
@@ -134,9 +137,12 @@ try {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } }), at = (tab: Page) => new URL(tab.url()).hash;
   const origin = new URL(web!.url).origin, named = (company: string, thing = '') => `#/${company}${thing}?serve=${encodeURIComponent(origin)}`;
   context.setDefaultTimeout(8000);
+  await givesId(context, web!.url, () => ({ id: 'S1', name: '' }));
   context.on('page', tab => tab.on('pageerror', error => problems.push(String(error))));
   let beside = '';   // once the browser knows of more than one server, each company is named with its server
-  const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}${beside}"]`).waitFor();
+  /** Waits for the company to show in the tab, and says what shows instead where it does not. */
+  const within = (tab: Page, name: string) => tab.locator(`.company-mark[title="${name}${beside}"]`).waitFor()
+    .catch(async error => { throw new Error(`${name} does not show. The page says: ${(await tab.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`, { cause: error }); });
   const account = (tab: Page) => tab.getByRole('button', { name: 'Company', exact: true }).click();
   const signIn = async (tab: Page) => {
     await tab.getByLabel('Name').fill(login.login);
@@ -212,14 +218,20 @@ try {
   pass('Back returns to the company before, and Forward to the one after');
 
   // Back also leads out of a company that is slow to open, or cannot be.
-  let refuse = () => {};
-  for (const slow of [true, false]) {
-    await second.route('**/api/auth/me', async route => { await new Promise<void>(done => { refuse = done; if (!slow) done(); }); await route.fulfill({ status: 500, json: { error: 'Not now' } }).catch(() => {}); });
+  // The server fails while `failing`, and otherwise answers as it does: what it was asked before still waits for its refusal.
+  let refuse = () => {}, failing = false, slow = true;
+  await second.route('**/api/auth/me', async route => {
+    if (!failing) return route.fallback();
+    await new Promise<void>(done => { refuse = done; if (!slow) done(); });
+    await route.fulfill({ status: 500, json: { error: 'Not now' } }).catch(() => {});
+  });
+  for (slow of [true, false]) {
+    failing = true;
     await account(second);
     await second.getByRole('menuitem', { name: 'Switch to Beta' }).click();
     if (slow) await second.waitForTimeout(300); else await second.getByRole('button', { name: 'Try again' }).waitFor();
     assert.equal(at(second), named('beta'));
-    await second.unroute('**/api/auth/me');
+    failing = false;
     await second.evaluate(() => { (globalThis as any).same = true; });
     await second.goBack();
     await within(second, 'Alpha');
@@ -229,6 +241,7 @@ try {
     assert.equal(at(second), named('alpha', '/chat/@alex'));
     assert.equal(await second.evaluate(() => (globalThis as any).same), true, 'the page did not have to start again');
   }
+  await second.unroute('**/api/auth/me');
   pass('Back leads out of a company that is slow to open or cannot be opened');
 
   // The same where the company comes to open just as Back is pressed: the browser has the address of the company before by then,

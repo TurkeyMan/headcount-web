@@ -13,6 +13,7 @@ import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
+import { givesId } from '../fixtures/server-id.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
@@ -37,6 +38,8 @@ try {
   await new Promise<void>(onListening => { web = startWeb(h, { me: operator.handle, companies, authDb, port: 0, publicOrigin: '', onListening }); });
   const login = await seedFixtureLogin(authDb, [{ company_id: 'fixture', staff_id: operator.id }]);
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } }), problems: string[] = [];
+  // The server these tests run is from before servers had IDs. One that has an ID is what a sign-in is remembered for.
+  await givesId(context, web!.url, () => ({ id: 'S1', name: '' }));
   /** Waits until just `count` windows are open: the browser lets go of one a moment after it was closed. Says which are open if that never comes. */
   const onlyOpen = async (count: number, seenFrom = one.page) => {
     const open = () => seenFrom.evaluate(async () => (await navigator.locks.query()).held!.map(lock => lock.name!).filter(name => /^headcount:window:(?!early:)/.test(name)));

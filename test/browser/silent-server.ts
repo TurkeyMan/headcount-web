@@ -36,7 +36,12 @@ try {
   await context.route(PUBLIC + '/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname, headers = { 'access-control-allow-origin': files.origin, 'access-control-expose-headers': 'Retry-After' };
     const drop = () => { dropped.push(path); return behindProxy ? route.fulfill({ status: 502, headers, body: 'Bad Gateway' }) : route.abort('connectionclosed'); };
-    const on = (changes = {}) => route.fetch({ url: web!.url + path + new URL(request.url()).search, ...changes }).then(response => route.fulfill({ response }));
+    // A server on the public internet has an ID, which the one these tests run has not: it is given here, with a sign-in, with its renewal, and when it is asked who is signed in.
+    const on = (changes = {}) => route.fetch({ url: web!.url + path + new URL(request.url()).search, ...changes }).then(async response => {
+      if (!response.ok() || !['/api/auth/login', '/api/auth/refresh', '/api/auth/me'].includes(path)) return route.fulfill({ response });
+      const given = await response.json();
+      return route.fulfill({ response, json: path === '/api/auth/me' ? { ...given, server: { id: 'P1', name: '' } } : typeof given?.token === 'string' ? { ...given, server_id: 'P1' } : given });
+    });
     if (stalls.some(one => path.startsWith(one)) || path === '/api/auth/me' && users-- <= 0) return void open.add(request);   // the connection stays open
     if (!up) return drop();
     if (path === '/api/auth/login') {

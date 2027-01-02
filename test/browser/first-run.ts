@@ -14,6 +14,7 @@ import { openWebCompanies } from '#headcount/web-companies.ts';
 import { startWeb } from '#headcount/web.ts';
 import { seedFixtureLogin } from '../fixtures/auth-client.ts';
 import { startFileServer } from '../fixtures/file-server.ts';
+import { givesId } from '../fixtures/server-id.ts';
 import { webDir } from '../../tools/server-checkout.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'headcount-first-run-'));
@@ -35,6 +36,8 @@ try {
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 800 } })).newPage();
     page.on('pageerror', error => problems.push(String(error)));
     await page.addInitScript(address => localStorage.setItem('headcount:serve', address), address);
+    // A new server has an ID, which the one these tests run has not.
+    await givesId(page, web!.url, () => ({ id: 'N1', name: '' }));
     await page.route('**/api/auth/status', route => route.fulfill({ headers, json: { bootstrapped: false, remember_allowed: true, ...status } }));
     return page;
   }
@@ -48,7 +51,7 @@ try {
   const fresh: { setup: boolean; bootstrapped?: boolean } = { setup: true }, page = await open(fresh);
   let asked: any = null, times = 0;
   // What the setup of a real server ends with is a sign-in, so it is answered with one.
-  await page.route('**/api/auth/setup', route => { asked = route.request().postDataJSON(); times++; Object.assign(fresh, { setup: false, bootstrapped: true }); return route.continue({ url: web!.url + '/api/auth/login', postData: JSON.stringify({ login: account.login, password: account.password, remember: true, mode: 'token' }) }); });
+  await page.route('**/api/auth/setup', route => { asked = route.request().postDataJSON(); times++; Object.assign(fresh, { setup: false, bootstrapped: true }); return route.fetch({ url: web!.url + '/api/auth/login', postData: JSON.stringify({ login: account.login, password: account.password, remember: true, mode: 'token' }) }).then(async response => route.fulfill({ response, json: { ...await response.json(), server_id: 'N1' } })); });
   await page.goto(files.origin + '/app/');
   await fill(page, 'too short');
   assert.equal(await page.getByLabel('Username').inputValue(), 'zoe', 'the username follows the name');

@@ -74,6 +74,11 @@ try {
   const contextOf = async () => {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     for (const url of [a.url, b.url, hosted.origin]) {
+      // A server that has an ID gives it with a sign-in too, and a page hosted apart holds the sign-in to that.
+      await context.route(url + '/api/auth/login', async route => {
+        const response = await route.fetch(), said = says.get(url), given = response.ok() && said ? await response.json() : null;
+        return route.fulfill(typeof given?.token === 'string' ? { response, json: { ...given, server_id: said!.id } } : { response });
+      });
       await context.route(url + '/api/auth/me', async route => {
         const response = await route.fetch(), said = says.get(url);
         if (ended.has(url)) return route.fulfill({ response, status: 401, json: { error: 'Sign in to go on.' } });
