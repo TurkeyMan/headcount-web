@@ -21,9 +21,9 @@ const app = document.getElementById('app');
 // the page it is as if that server hosted it; the page only says which server to use.
 const desktop = globalThis.headcountDesktop ?? null;
 const server = desktop ? await desktop.server() : null;
-/** In the desktop app, the other servers in use: { host, address }. The app says when they change. */
-let beside = server?.others ?? [], renamed = null;
-desktop?.onServers(now => { beside = now; renamed?.(); });
+/** In the desktop app, whether other servers are in use beside this page's. The app says when that changes, and no more of them. */
+let several = server?.several === true, renamed = null;
+desktop?.onServers(now => { several = now === true; renamed?.(); });
 /** A window torn off from the main one. It opens the company of the window it came from, and has no sign-in of its own to ask for. */
 const secondary = Boolean(server?.window.secondary);
 /** The server a session is with, as a person would name it. */
@@ -602,9 +602,22 @@ async function open(session, remember, companies, company, late) {
   };
   /** What a server is called beside a company: the name it gives itself where no other server here goes by the same, else its host. */
   const called = (origin, name, seen) => name && ![{ origin: session.origin, name: client.server?.name }, ...seen].some(other => other.origin !== origin && other.name === name) ? name : hostOf(spelled(origin));
-  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? beside : servers).length ? client.server?.name || hostOf(nameOf(session)) : null,
+  /**
+   * In the desktop app with other servers in use, the app shows the list of companies itself, with theirs in it: nothing of
+   * another server is told to this page. The page says where, and is told what was chosen of its own, which it does as
+   * its own menu would. `own`: the items of that menu, shown where the app shows none.
+   */
+  let gone = false;
+  const byApp = ({ x, y }, own) => !desktop || secondary || !several ? own() : desktop.companyMenu({ x, y, adds: mayAdd }).then(chose => {
+    if (chose === false) return own();
+    if (gone || !chose) return null;
+    const to = others.find(one => one.id === chose.company), named = { new: 'New company…', 'sign-out': 'Sign out', leave: 'Sign out and change server…' }[chose.act];
+    if (to) void goTo(companies, to); else if (named) void Promise.resolve(own()).then(items => items.find(item => item.label === named)?.run());
+    return null;
+  }, own);
+  const shell = startShell(app, { company: live.company, memory, windows, say, linkOf, show: shown, server: () => (desktop ? several : servers.length) ? client.server?.name || hostOf(nameOf(session)) : null,
     front: !company || desktop ? null : front, settings: liveSettings(client, live.company, { fetch: session.fetch, company: company?.id ?? null,
-      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: whenAsked(seen => [
+      kept: company && !secondary ? { storage: browser.storage, sealing: browser.sealing, address: nameOf(session), origin: location.origin, open: company.id, companies, reload: say => startAgain(whose, say) } : null }), account: at => byApp(at, whenAsked(seen => [
     { label: `Signed in as @${live.company.company.me.handle}`, hint: client.server?.name ? client.server.name + ' · ' + hostOf(nameOf(session)) : nameOf(session), disabled: true },
     ...(others.length || mayAdd || seen.some(one => one.companies.length) ? ['divider'] : []),
     ...others.map(one => ({ label: 'Switch to ' + one.name, hint: seen.length ? called(session.origin, client.server?.name, seen) : null, run: () => goTo(companies, one),
@@ -614,7 +627,6 @@ async function open(session, remember, companies, company, late) {
       run: () => { wentTo(at.origin, mine); location.hash = toServer(at.origin, one); }, apart: { label: `Open ${one.name} in a new tab` } }))),
     ...(mayAdd ? [{ label: 'New company…', run: () => showNewCompany({ add: inServer.add, handle: live.company.company.me.handle, then: ({ companies, made }) => { void goTo(companies, companies.find(one => one.id === made)); } }) }] : []),
     ...(desktop ? secondary ? [] : ['divider',
-      ...beside.map(one => ({ label: 'Go to ' + hostOf(one.address), run: () => desktop.goToServer(one.host) })),
       { label: 'Another server…', run: () => desktop.anotherServer() }]
     : ['divider',
       ...seen.filter(at => !at.companies.length).map(({ origin: one }) => ({ label: 'Go to ' + hostOf(one), href: toServer(one), run: () => { wentTo(one, mine); location.hash = toServer(one); }, apart: { label: `Open ${hostOf(one)} in a new tab` } })),
@@ -624,14 +636,14 @@ async function open(session, remember, companies, company, late) {
     ...(desktop ? [{ label: 'Sign out and change server…', run: () => { stopWatching(); return desktop.leaveServer(); } }]
       // The page's own server is where the page lives, and is not left.
       : chosenServers().has(session.origin) && session.origin !== mine ? [{ label: 'Leave this server', run: leave }] : []),
-  ]) });
+  ])) });
   if (desktop && !secondary) desktop.signedIn(company?.id ?? null);
   const visibility = () => { if (document.hidden) return client.live.pause(); client.live.resume(); void elsewhere.ready(); };
   document.addEventListener('visibilitychange', visibility);
   // An address changed to one that names nothing goes back to saying what is in use.
   openThing = named => { if (named?.address) { marked = named.post != null ? named : null; shell.open(named); } else if (company) front(inUse); };
   renamed = shell.renamed;
-  stopWatching = () => { openThing = null; renamed = null; shell.stop(); live.stop(); styles(false); clearInterval(asking); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
+  stopWatching = () => { gone = true; openThing = null; renamed = null; shell.stop(); live.stop(); styles(false); clearInterval(asking); document.removeEventListener('visibilitychange', visibility); stopWatching = () => {}; };
 }
 
 /** Switches between the plain styles of the pages before sign-in and the styles of the workspace. */

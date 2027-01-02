@@ -402,3 +402,28 @@ test('the installer has its shortcuts made and removed, and the app does not ope
   assert.equal(started(undefined), false);
   assert.deepEqual(ran.map(([one]) => one.split('=')[0]), ['--createShortcut', '--removeShortcut']);
 });
+
+test('which sign-in is held is told by a number that is another after each sign-in and sign-out, and by none where there is none', async () => {
+  const { asked, kept, fetch } = setUp();
+  let began = 0, ended = 0, ids = 0;
+  const make = () => createRelay({ core, origin: ORIGIN, fetch, vault: { available: true, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: key => { kept.delete(key); } },
+    newId: () => 'id-' + ++ids, began: () => began++, ended: () => ended++ });
+  const ask = (relay, path, body) => relay.answer(new Request('app://page' + path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));
+  const relay = make();
+  assert.equal(relay.signedIn(), null);
+  assert.equal((await ask(relay, '/api/auth/login', { login: 'ada', password: 'wrong' })).status, 401);
+  assert.deepEqual([relay.signedIn(), began], [null, 0]);
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  const first = relay.signedIn();
+  assert.deepEqual([typeof first, began, ended], ['number', 1, 0]);
+  await ask(relay, '/api/auth/logout', {});
+  assert.deepEqual([relay.signedIn(), began, ended], [null, 1, 1]);
+  await ask(relay, '/api/auth/login', { login: 'ada', password: 'right', remember: true });
+  assert.deepEqual([typeof relay.signedIn(), relay.signedIn() !== first, began], ['number', true, 2]);
+  // One the app remembered is held from the start, with no sign-in made; and none is held once the relay is closed.
+  const later = make();
+  assert.equal(typeof later.signedIn(), 'number');
+  await later.close();
+  assert.equal(later.signedIn(), null);
+  assert.ok(asked.length > 0);
+});

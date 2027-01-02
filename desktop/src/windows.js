@@ -225,6 +225,22 @@ export function createWindows({ BrowserWindow, screen, file, make, pageFor, mayG
       saveSoon();
     },
     /**
+     * Brings the window of a company of another host to the front, or opens one for it beside the window that asks. The
+     * page there shows the company once it has found that the person may open it.
+     */
+    toCompany(contents, host, company) {
+      const from = open.get(contents.id);
+      if (!from || from.secondary || from.host === host || !text(company, 200)) return;
+      const there = mains().find(one => one.host === host && one.wanted === company);
+      if (there) toFront(there);
+      else {
+        const last = companies.find(one => one.host === host && one.company === company), at = from.window.getNormalBounds();
+        companies = companies.filter(one => one !== last);
+        toFront(openCompany(host, last ? { ...last, bounds: boundsOf(last.bounds) } : { company, bounds: { ...at, x: at.x + 40, y: at.y + 40 } }));
+      }
+      saveSoon();
+    },
+    /**
      * A server is no longer in use. Its windows close, and nothing of them comes back. The window that asked for it, or else
      * one of them, stays and shows the page of `host` instead.
      */
