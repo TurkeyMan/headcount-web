@@ -41,10 +41,10 @@ accepted('export function create({ storage, fetch }) { return { read: key => sto
 accepted('export const help = "Reload the window if the document is stale"; // fetch and document are only words here');
 accepted('export const label = ref => `${ref} opens in this window`;');
 accepted('export const route = { location: "#/team", history: [] }; export const at = route.location;');
-assert.deepEqual(problemsIn('sample.js', 'import { el } from "../shell.js"; export const x = el;'), ['sample.js: imports ../shell.js from outside the core']);
-assert.deepEqual(problemsIn('sample.js', 'export * from "/assets/shell.js";'), ['sample.js: imports /assets/shell.js from outside the core']);
+assert.deepEqual(problemsIn('sample.js', 'import { el } from "../app/main.js"; export const x = el;'), ['sample.js: imports ../app/main.js from outside the core']);
+assert.deepEqual(problemsIn('sample.js', 'export * from "/app/main.js";'), ['sample.js: imports /app/main.js from outside the core']);
 assert.deepEqual(problemsIn('sample.js', 'export const load = name => import(name);'), ['sample.js: imports (computed) from outside the core']);
-accepted('export const route = "session-import"; export const text = [route, "from \'../shell.js\'"];');
+accepted('export const route = "session-import"; export const text = [route, "from \'../app/main.js\'"];');
 assert.deepEqual(problemsIn('browser.js', 'export const browser = { fetch: (...args) => globalThis.fetch(...args) };'), []);
 
 const core = join(webDir, 'core');

@@ -2,12 +2,6 @@
 // One company per page: /c/<id>/ binds every request to that company. The plain / page, with no
 // registered company, is the single-database app and uses the unprefixed API.
 
-/** The company id in a page path, or null on the plain page. */
-export function companyFromPath(pathname) {
-  const match = /^\/c\/([^/]+)\//.exec(pathname ?? '');
-  return match ? decodeURIComponent(match[1]) : null;
-}
-
 export const companyApiBase = company => company ? `/api/company/${encodeURIComponent(company)}/` : '/api/';
 
 /** The address of a company's page, optionally at a route such as "#/tickets/T-1". */
@@ -25,10 +19,3 @@ export async function loadCompanyRegistry({ fetch, headers }) {
   } catch {}
   return { unauthorized: false, failed: true, companies: [] };
 }
-
-/**
- * Where a page without a company goes: the company opened last, else the first one. A deep link written
- * before company paths existed opens in the first listed company, where such links were written.
- */
-export const landingCompany = (companies, lastOpened, hasDeepLink) =>
-  hasDeepLink ? companies[0] : companies.find(company => company.id === lastOpened) || companies[0];

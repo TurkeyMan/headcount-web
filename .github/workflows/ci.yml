@@ -44,13 +44,6 @@ jobs:
         env:
           HEADCOUNT_SERVER_DIR: ${{ github.workspace }}/.headcount-server
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/chromium
-          FAILURE_DIR: ${{ runner.temp }}
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: web-boot-failure
-          path: ${{ runner.temp }}/*-failure.png
-          if-no-files-found: ignore
 
   # The server that the page for access between companies is tried against: built from the commit named, as its own
   # repository builds the one it releases, and kept from one run to the next.
