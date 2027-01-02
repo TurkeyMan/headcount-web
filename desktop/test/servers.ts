@@ -423,7 +423,22 @@ try {
   assert.deepEqual([choices(), remembered().length], [{ current: a.origin, last: a.origin, folder: null, beside: [b.origin], verify: [] }, 2]);
   let sinceB = b.asked.length;
   const askedOfB = () => b.asked.slice(sinceB);
-  const start = async () => { const page = await driven.open(); page.setDefaultTimeout(9000); await watchFront(); await list.watch(); return page; };
+  /**
+   * Starts the app again and gives its main window that is not the added server's: the first server's, or the page
+   * that asks for a server where none is left. The app shows its windows as each server answers, and a torn-off one
+   * beside its main one, so which comes first is nothing to count on.
+   */
+  const start = async () => {
+    await driven.open();
+    await watchFront(); await list.watch();
+    const wanted = (page: Page) => new URL(page.url()).hostname !== hostB
+      && page.evaluate(() => (globalThis as any).headcountDesktop.server().then((one: { window: { secondary?: boolean } }) => !one.window.secondary)).catch(() => false);
+    for (let tries = 0; ; tries++) {
+      for (const page of pages()) if (await wanted(page)) { page.setDefaultTimeout(9000); return page; }
+      assert.ok(tries < 600, `the main window did not come: ${pages().map(page => page.url())}`);
+      await new Promise(done => setTimeout(done, 50));
+    }
+  };
   const other = async (page: Page) => { await until('no second window came', () => pages().length === 2); const found = pages().find(one => one !== page)!; found.setDefaultTimeout(9000); return found; };
   first = await start();
   await team(first, 'Ada');
