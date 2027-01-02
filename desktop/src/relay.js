@@ -20,11 +20,13 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
  * kept, { available, getItem, setItem, removeItem }; one that is not available remembers nothing. newId gives a unique id.
  * mayBeSilent(error) tells whether a failed request may have reached a server that does not answer; see createSession.
  * ended({ byPerson }) is told when the sign-in ends: by the person signing out, or because the server refused it.
- * Gives { answer(request), close(), name() }, where `request` is a Request whose path is asked of the server. Closing ends what
+ * began() is told when somebody has signed in.
+ * Gives { answer(request), close(), name(), signedIn() }, where `request` is a Request whose path is asked of the server. Closing ends what
  * is under way, signs out, and asks, keeps and answers nothing after. name() is what the server last told the one signed
  * in that it is called, and '' where it told of none: heard here, so that the app need not take a page's word for it.
+ * signedIn() is which sign-in is held: a number that is another after each sign-in and each sign-out, or null for none.
  */
-export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId, mayBeSilent, ended = () => {} }) {
+export function createRelay({ core: { createSession, SignInFailed }, origin, fetch, vault, newId, mayBeSilent, ended = () => {}, began = () => {} }) {
   const held = new Map(), turns = new Map(), signingIn = new Set(), closed = new AbortController();
   /** In use, then parting from the server once nothing else is under way, then over. */
   let stage = 'open', leaving = false;
@@ -50,7 +52,7 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     const signing = way({ ...asked, remember: remember === true });
     signingIn.add(signing);
     let remembered;
-    try { ({ remembered } = await signing); called = ''; signedIn++; }
+    try { ({ remembered } = await signing); called = ''; signedIn++; began(); }
     catch (error) {
       if (!(error instanceof SignInFailed) || error.status === 0) throw error;
       return json({ error: error.message }, error.status, error.retryAfter === null ? {} : { 'retry-after': String(error.retryAfter) });
@@ -84,5 +86,5 @@ export function createRelay({ core: { createSession, SignInFailed }, origin, fet
     await session.signOut();
     stage = 'over';
   }
-  return { answer, close, name: () => called };
+  return { answer, close, name: () => called, signedIn: () => stage === 'open' && session.hasCredentials() ? signedIn : null };
 }

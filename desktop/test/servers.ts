@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { closing, driveApp, serve, signIn, team } from './driver.ts';
+import { closing, companyList, driveApp, serve, signIn, team } from './driver.ts';
 
 const pass = (name: string) => console.log('PASS ' + name);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'headcount-servers-')));
@@ -72,8 +72,16 @@ const pages = () => driven.app.windows().filter(page => page.url().startsWith('a
 const titles = async () => (await Promise.all(pages().map(page => page.title().catch(() => '')))).sort();
 const stand = async (...wanted: string[]) => { let now: string[] = []; await until(`the windows are not ${wanted}`, async () => String(now = await titles()) === String([...wanted].sort())).catch(error => { throw new Error(`${error.message} but ${now}`); }); };
 const opened = async (act: () => Promise<unknown>): Promise<Page> => { const [page] = await Promise.all([driven.app.waitForEvent('window'), act()]); page.setDefaultTimeout(9000); return page; };
-const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
-const items = async (page: Page) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); const all = await page.getByRole('menuitem').allInnerTexts(); await page.keyboard.press('Escape'); return all.map(one => one.trim()); };
+// The list at the company button is the page's own menu with one server in use, and the app's with more: see companyList.
+// `nth`: which of the items of one name, as two servers may each have a company called the same.
+const list = companyList(() => driven.app);
+const account = async (page: Page, item: string, nth = 0) => { if (await list.open(page)) { await list.pick(item, nth); await list.close(); } else await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+const items = async (page: Page) => {
+  if (await list.open(page)) { const all = await list.labels(); await list.close(); return all; }
+  const all = await page.getByRole('menuitem').allInnerTexts();
+  await page.keyboard.press('Escape');
+  return all.map(one => one.trim());
+};
 const shut = (page: Page) => driven.app.browserWindow(page).then(window => window.evaluate(one => one.close()));
 // Which window the person has before them is what the test says, whatever the desktop of the machine makes of it. The app is told as it is by a real one.
 const lookAt = (page: Page | null) => page ? driven.app.browserWindow(page).then(window => window.evaluate(one => one.focus())) : driven.app.evaluate(() => { (globalThis as any).front = null; });
@@ -106,18 +114,24 @@ try {
   let first = await driven.open();
   first.setDefaultTimeout(9000);
   await watchFront();
+  await list.watch();
   await first.getByLabel('Serve address').fill(a.origin);
   await first.getByRole('button', { name: 'Connect' }).click();
   await signIn(first, a.account, true);
   await team(first, 'Ada');
   assert.equal(await first.title(), 'north company – Headcount');
   assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
+  // All that the app tells this page by itself from here on is written down, to be read once the other server is in use.
+  await first.evaluate(() => {
+    const heard = (globalThis as any).heard = [] as unknown[], desk = (globalThis as any).headcountDesktop;
+    for (const name of Object.keys(desk)) if (name.startsWith('on')) desk[name]((given: unknown) => heard.push([name, given]));
+  });
 
   // 1. Another server is added from the company menu, in a window of its own. The first stays as it is.
   let asks = await opened(() => account(first, 'Another server…'));
   await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
   assert.match(String(await bridge(asks, 'leaveServer')), /Not asked by a page that may/);
-  assert.match(String(await bridge(asks, 'goToServer', 'anything')), /Not asked by a page that may/);
+  assert.match(String(await bridge(asks, 'companyMenu', { x: 0, y: 0 })), /Not asked by a page that may/);
   assert.match(String(await bridge(asks, 'workFolders', { company: 'north', person: 'ada', session: 'S-1' })), /Not asked by a page that may/);
   await asks.getByLabel('Serve address').fill(b.origin);
   let second = await opened(() => closing(asks.getByRole('button', { name: 'Connect' }).click()));
@@ -131,10 +145,20 @@ try {
   assert.equal(await second.locator('.navigator .row', { hasText: 'Ada' }).count(), 0);
   assert.equal(await first.locator('.navigator .row', { hasText: 'Bo' }).count(), 0);
   await stand(named('north company', a.host), named('north company', b.says.name));
-  assert.deepEqual([(await items(first)).filter(item => item.startsWith('Go to')), (await items(second)).filter(item => item.startsWith('Go to'))], [['Go to ' + b.host], ['Go to ' + a.host]]);
   assert.deepEqual(choices(), { current: a.origin, last: a.origin, folder: null }, 'only the first server is written down');
   assert.equal(remembered().length, 1);
   pass('a second server is added in a window of its own; each window names its server, and only the first sign-in is kept');
+
+  // The list at the company button is the app's own from now on, and the same kind in both windows: every server with its
+  // companies under it, that of the window first and its company ticked. The two companies have one name; the server each
+  // stands under tells them apart. No page shows a menu of its own beside it, or has the other server's company in it.
+  const rest = ['Another server…', 'Sign out', 'Sign out and change server…'];
+  const listOf = async (page: Page) => { await lookAt(page); return (await items(page)).filter(item => item !== 'New company…'); };
+  const lists = async (page: Page, wanted: string[]) => { let now: string[] = []; await until('the list is not as it should be', async () => String(now = await listOf(page)) === String(wanted)).catch(error => { throw new Error(`${error.message}: ${now}, not ${wanted}`); }); };
+  await lists(first, ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
+  await lists(second, ['# ' + b.says.name, '* north company', '# ' + a.host, 'north company', ...rest]);
+  assert.deepEqual([await first.getByRole('menu').count(), await second.getByRole('menu').count()], [0, 0]);
+  pass('with two servers in use the app lists the companies of both at the company button, each under its server');
 
   // 2. Each page is kept apart from the other's, and is answered by its own server alone.
   const [hostA, hostB] = [new URL(first.url()).hostname, new URL(second.url()).hostname], apart = 'persist:' + hostB;
@@ -168,24 +192,113 @@ try {
   await forced(second, `app://${hostB}/app/`);
   await team(second, 'Bo');
   assert.equal(await probe(second, 'read'), 'b');
-  // What a page may ask of the app is answered for its own server: it cannot move the app, and learns of the other only where it is.
+  // What a page may ask of the app is answered for its own server: it cannot move the app, and learns of the other that there is one.
   assert.match(String(await bridge(first, 'useServer', b.origin)), /Not asked by a page that may/);
   assert.match(String(await bridge(second, 'useOwnServer')), /Not asked by a page that may/);
-  const told = await bridge(first, 'server') as { address: string; others: { host: string; address: string }[] };
-  assert.deepEqual([told.address, told.others], [a.origin, [{ host: hostB, address: b.origin }]]);
-  assert.equal(await bridge(first, 'goToServer', 'no-such-server'), null);
-  assert.equal(await bridge(first, 'goToServer', hostA), null);
+  const told = await bridge(first, 'server') as { address: string; several: boolean };
+  assert.deepEqual([told.address, told.several], [a.origin, true]);
   assert.equal(pages().length, 2);
   pass('the pages of each server are kept apart, reach no server but their own, and the app answers each for its own');
 
-  // 3. Going to the other server brings its window to the front, and makes no other.
+  // 3. Choosing the company of the other server brings its window to the front, and makes no other.
   await lookAt(first);
-  await account(first, 'Go to ' + b.host);
+  await account(first, 'north company', 1);
   await until('the window of the other server did not come to the front', async () => await front() === named('north company', b.says.name));
-  await account(second, 'Go to ' + a.host);
+  await account(second, 'north company', 1);
   await until('the window of the first server did not come to the front', async () => await front() === named('north company', a.host));
   assert.equal(pages().length, 2);
-  pass('the company menu leads from each server to the window of the other');
+  pass('the list leads from each server to the company of the other, in the window it has');
+
+  // A page can ask for the list to be shown, and no more. Whatever it adds, and however often it asks, it is told nothing
+  // of the other server, and that server is not asked because of it: the app asks each in its own time, now and then.
+  const toldOfB = () => b.asked.filter(one => one.path === '/api/company-registry' || one.path === '/api/auth/me').length;
+  const ask = (page: Page, times: number) => page.evaluate(times => Promise.all(Array.from({ length: times }, () =>
+    (globalThis as any).headcountDesktop.companyMenu({ x: 0, y: 0, adds: true, host: 'another', company: 'north', of: { host: 'another' }, go: 'another' }).then((said: unknown) => said ?? null, (refused: Error) => 'refused: ' + refused.message))), times);
+  let [heardB, held] = [toldOfB(), await list.count()];
+  let asking = ask(first, 12);
+  await list.held(held + 12);
+  for (let at = 1; at <= 12; at++) assert.deepEqual((await list.labels(-at)).filter(item => item !== 'New company…'), ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
+  await list.close();
+  assert.deepEqual(await asking, Array(12).fill(null), 'the page was told something of a list that was closed');
+  assert.ok(toldOfB() - heardB <= 2, `the other server was asked ${toldOfB() - heardB} times while a page asked for the list`);
+  // A choice in it that leads to the other server is not told to the page that asked either.
+  held = await list.count();
+  asking = ask(first, 1);
+  await list.held(held + 1);
+  await list.pick('north company', 1);
+  assert.deepEqual(await asking, [null]);
+  await until('the window of the other server did not come to the front', async () => await front() === named('north company', b.says.name));
+  // The page of a window the person does not have before them is shown no list by the app.
+  assert.deepEqual(await ask(first, 1), [false]);
+  assert.equal(pages().length, 2);
+  pass('a page can only ask for the list to be shown: it is told nothing of another server, and makes the app ask it nothing');
+
+  // Nothing else the app gives a page says more of the other server than that there is one. Not what it answers, nor
+  // what it tells by itself, nor the menu the page shows where the app shows none: no address, no host of its pages, no
+  // name of it or of a company there. A page has no call that names a server to go to, and the app takes none.
+  const wordsOfB = [b.origin, b.host, hostB, b.says.name], saysOfB = (what: unknown) => wordsOfB.filter(word => JSON.stringify(what ?? null).includes(word));
+  heardB = toldOfB();
+  const calls = await first.evaluate(() => Object.keys((globalThis as any).headcountDesktop));
+  assert.ok(!calls.includes('goToServer') && calls.includes('companyMenu'));
+  const taken = (channel: string) => driven.app.evaluate(({ ipcMain }, channel) => { try { ipcMain.handle(channel, () => null); ipcMain.removeHandler(channel); return false; } catch { return true; } }, channel);
+  assert.deepEqual([await taken('company-menu'), await taken('go-to-server')], [true, false], 'the app still takes the call that names a server to go to');
+  for (const [call, ...given] of [['server'], ['workFolders', { company: 'north', person: 'ada', session: 'S-1' }], ['companyMenu', { x: 0, y: 0, adds: true }], ['companyWindow', 'north'], ['tone', 'system'], ['anotherServer']] as [string, ...unknown[]][])
+    assert.deepEqual(saysOfB(await bridge(first, call, ...given)), [], call + ' tells of the other server');
+  asks = await until('the page that asks for another server did not open', () => pages().length === 3).then(() => pages().find(page => page !== first && page !== second)!);
+  // The same the other way round: the page of the added server is told nothing of the first, whose address the app keeps
+  // as the one used last, for the page that sets the app up. Nor is the page that asks for one more told of either.
+  const wordsOfA = [a.origin, a.host, hostA], saysOfA = (what: unknown) => wordsOfA.filter(word => JSON.stringify(what ?? null).includes(word));
+  for (const [call, ...given] of [['server'], ['workFolders', { company: 'north', person: 'ada', session: 'S-1' }], ['tone', 'system']] as [string, ...unknown[]][])
+    assert.deepEqual(saysOfA(await bridge(second, call, ...given)), [], call + ' tells the added server of the first');
+  const toldAdded = await bridge(second, 'server') as { address: string; last: unknown; several: boolean };
+  assert.deepEqual([toldAdded.address, toldAdded.last, toldAdded.several], [b.origin, null, true]);
+  await asks.getByRole('heading', { name: 'Connect to Headcount' }).waitFor();
+  const toldAsking = await bridge(asks, 'server');
+  assert.deepEqual([saysOfA(toldAsking), saysOfB(toldAsking)], [[], []], 'the page that asks for another server is told of those in use');
+  assert.equal(await asks.getByLabel('Serve address').inputValue(), '', 'it offers the address of a server in use');
+  await shut(asks);
+  await until('the page that asks for another server is still there', () => asks.isClosed());
+  const byItself = await first.evaluate(() => (globalThis as any).heard as [string, unknown][]);
+  assert.deepEqual(byItself.filter(([name]) => name === 'onServers'), [['onServers', true]], 'the page was not told that another server came into use, or was told more');
+  assert.deepEqual(saysOfB(byItself), [], 'the app told the page of the other server by itself');
+  assert.equal(await list.open(first), false, 'the app showed its list for a page that is not in front');
+  const own = await first.getByRole('menuitem').allInnerTexts();
+  await first.keyboard.press('Escape');
+  assert.ok(own.some(item => item.includes('Another server…')) && !own.some(item => item.includes('Go to')), `the page's own menu leads to a server: ${own}`);
+  assert.deepEqual(saysOfB(own), []);
+  assert.ok(toldOfB() - heardB <= 2, `the other server was asked ${toldOfB() - heardB} times for what a page asked of the app`);
+  pass('all else the app answers and tells a page says of the other server only that there is one, and no page names a server to go to');
+
+  // A list that was left open leads nowhere once the sign-in it was made for is over: not for whoever signs in next, and
+  // the server is not even asked. Nor where the server says, asked again, that somebody else is signed in.
+  const again = async () => {
+    await account(second, 'Sign out');
+    await second.getByRole('heading', { name: 'Sign in to Headcount' }).waitFor();
+    await signIn(second, b.account, false);
+    await team(second, 'Bo');
+    await lists(first, ['# ' + a.host, '* north company', '# ' + b.says.name, 'north company', ...rest]);
+  };
+  await lookAt(first);
+  assert.equal(await list.open(first), true);
+  let open = await list.count();
+  await lookAt(second);
+  await again();   // leaves the first window in front
+  heardB = toldOfB();
+  await list.pick('north company', 1, open - 1);
+  await first.waitForTimeout(700);
+  assert.deepEqual([await front(), pages().length, toldOfB() - heardB <= 2], [named('north company', a.host), 2, true], 'a list made for an earlier sign-in led to the other server');
+  assert.equal(await list.open(first), true);
+  open = await list.count();
+  b.says.person = 1000;
+  await list.pick('north company', 1);
+  await first.waitForTimeout(700);
+  assert.deepEqual([await front(), pages().length], [named('north company', a.host), 2], 'a choice led to the server though it says somebody else is signed in');
+  b.says.person = 0;
+  await list.close();
+  // What the app had of that server is dropped with it, and its companies are named again once it has been asked anew.
+  await lookAt(second);
+  await again();
+  pass('a list left open leads nowhere for another sign-in or another person, and what was known of that server is dropped');
 
   // What comes to wait on one server while the person looks at the other is told with its server, as the titles say it:
   // the two companies have one name. Which server is said by the app, as that server told it or by its address, and by
@@ -274,7 +387,7 @@ try {
   wants(north, 'ada');
   await until('news of the only window left was not told with its server', async () => await ofFirst() === 2);
   await lookAt(first);
-  second = await opened(() => account(first, 'Go to ' + b.host));
+  second = await opened(() => account(first, 'north company', 1));
   await team(second, 'Bo');
   assert.equal(await probe(second, 'read'), 'b');
   for (const one of [a, b]) {
@@ -300,12 +413,12 @@ try {
   first = await driven.open();
   first.setDefaultTimeout(9000);
   await watchFront();
+  await list.watch();
   await team(first, 'Ada');
   await stand('north company – Headcount');
   assert.equal(remembered().length, 1);
   assert.deepEqual((await items(first)).filter(item => item.startsWith('Go to')), []);
-  assert.deepEqual((await bridge(first, 'server') as { others: unknown[] }).others, []);
-  assert.equal(await bridge(first, 'goToServer', hostB), null);
+  assert.equal((await bridge(first, 'server') as { several: boolean }).several, false);
   for (const part of [null, apart, 'another']) assert.notEqual(await askFrom(part, `app://${hostB}/api/probe/read`), 200, 'there is a way to the server that was added');
   await first.waitForTimeout(1000);
   assert.equal(pages().length, 1);

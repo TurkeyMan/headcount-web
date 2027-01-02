@@ -6,9 +6,9 @@ const whenTold = name => act => { const told = (event, given) => act(given); ipc
 
 contextBridge.exposeInMainWorld('headcountDesktop', {
   /**
-   * The server this page stands for, or null on the page that asks for one; the one last used; which window this is; `here`,
-   * whether it runs on this computer; `others`, the other servers in use, each { host, address }; and `own`, where the app
-   * can run a server itself: { folder, used, before, trouble }.
+   * The server this page stands for, or null on the page that asks for one; which window this is; `here`, whether it runs
+   * on this computer; `several`, whether other servers are in use beside it; and `own`, where the app can run a server
+   * itself: { folder, used, before, trouble }. The page that sets the app up is told the server used last, and no other is.
    */
   server: () => ipcRenderer.invoke('server'),
   /**
@@ -22,8 +22,12 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   /** Leaves this server and asks for another. */
   leaveServer: () => ipcRenderer.invoke('leave-server'),
-  /** Brings a window of another server in use to the front, or opens one. `host` is as `server()` gives it among `others`. Tells nothing. */
-  goToServer: host => ipcRenderer.invoke('go-to-server', String(host)).then(() => {}),
+  /**
+   * Shows the list of companies of every server in use, at { x, y } in this window; `adds`: whether this page offers to add
+   * a company. Gives false where the app shows none, and the page is to show its own. Else what was chosen of this page's
+   * own server, for it to see to: { company }, or { act }: 'new', 'sign-out' or 'leave'; and null for anything else.
+   */
+  companyMenu: ({ x, y, adds }) => ipcRenderer.invoke('company-menu', { x: Number(x), y: Number(y), adds: adds === true }),
   /** Opens the page that asks for one more server, beside this one. */
   anotherServer: () => ipcRenderer.invoke('another-server').then(() => {}),
   /** The folders of this computer that an agent's session works in; `of` is { company, person, session }. None where the server runs on another. */
@@ -63,6 +67,6 @@ contextBridge.exposeInMainWorld('headcountDesktop', {
   onLanded: whenTold('landed'),
   /** The view at an address is to be opened here, as when its notification was clicked. */
   onOpenView: whenTold('open-view'),
-  /** The other servers in use are now these, as `server()` gives them among `others`. */
+  /** Whether other servers are in use beside this one, when that changes: true or false, as `server()` gives it as `several`. */
   onServers: whenTold('servers'),
 });

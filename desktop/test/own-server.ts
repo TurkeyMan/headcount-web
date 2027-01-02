@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { closing, driveApp, serve, signIn, team, written } from './driver.ts';
+import { closing, companyList, driveApp, serve, signIn, team, written } from './driver.ts';
 
 const program = process.env.HEADCOUNT_OWN_SERVER, shots = process.env.SCAFFOLD_SHOTS;
 assert.ok(program && existsSync(program), 'HEADCOUNT_OWN_SERVER must lead to the program of the server');
@@ -20,7 +20,9 @@ const address = () => /^Headcount is answering at (\S+)/m.exec(log())![1];
 const answers = (url: string) => fetch(url + '/api/auth/status').then(() => true, () => false);
 const until = async (wanted: () => unknown, what: string) => { for (let tries = 0; !await wanted(); tries++) { assert.ok(tries < 200, what); await new Promise(done => setTimeout(done, 50)); } };
 const opened = async (act: () => Promise<unknown>): Promise<Page> => { const [page] = await Promise.all([driven.app.waitForEvent('window'), act()]); page.setDefaultTimeout(9000); return page; };
-const account = async (page: Page, item: string) => { await page.getByRole('button', { name: 'Company', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+const list = companyList(() => driven.app);
+// With another server in use beside the app's own, the list may be the app's own menu.
+const account = async (page: Page, item: string) => { if (await list.open(page)) { await list.pick(item); await list.close(); } else await page.getByRole('menuitem', { name: item, exact: true }).click(); };
 /** How often the server said that it answers: once for each time it was started. */
 const starts = () => log().match(/^Headcount is answering at /gm)?.length ?? 0;
 const remote = await serve(join(root, 'remote'), 'south', 'Bo');
@@ -103,6 +105,7 @@ try {
   // Another server is used beside it, in a window of its own. Its page can neither start nor stop the app's own, and
   // leaving it leaves the app's own running. Asked for again there, the app's own is gone to as it runs.
   const running = address(), started = starts();
+  await list.watch();
   let asks = await opened(() => account(page, 'Another server…'));
   await asks.getByRole('heading', { name: 'On this computer' }).waitFor();
   await asks.getByLabel('Serve address').fill(remote.url);

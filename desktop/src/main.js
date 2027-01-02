@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { BESIDE, CHOOSER, hostOf, isHere, OWN, pageAt, pageHost, SCHEME, serverNamedAt, serverOrigin } from './addresses.js';
+import { createCompanies, menuOf } from './companies.js';
 import { createFiles } from './files.js';
 import { startedByInstaller } from './installer.js';
 import { giveManners, keptZooms } from './manners.js';
@@ -39,7 +40,7 @@ function start() {
 }
 
 async function run() {
-  const core = await import(pathToFileURL(join(web, 'core', 'session.js')).href);
+  const [core, identity, registry] = await Promise.all(['session.js', 'identity.js', 'company.js'].map(name => import(pathToFileURL(join(web, 'core', name)).href)));
   // On Windows and Linux the menu bar would offer a browser's commands, such as reloading the page.
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   const choicesFile = join(app.getPath('userData'), 'servers.json');
@@ -80,9 +81,11 @@ async function run() {
   // What Chromium says of an address with no server behind it, or none that can be trusted.
   const NOWHERE = /ERR_(NAME_|CONNECTION_REFUSED|INTERNET_DISCONNECTED|ADDRESS_|CERT_|SSL_)/;
   const relayTo = (origin, first) => {
-    const host = hostOf(origin);
-    return { host, origin, first, relay: createRelay({ core, origin, vault: first ? vault : nowhere, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message), ended: ({ byPerson }) => windows.signedOut(host, byPerson),
-      fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) }) };
+    const host = hostOf(origin), one = { host, origin, first };
+    one.relay = createRelay({ core, origin, vault: first ? vault : nowhere, newId: randomUUID, mayBeSilent: error => !NOWHERE.test(error.message),
+      began: () => lookAt(one), ended: ({ byPerson }) => { companies.forget(host); windows.signedOut(host, byPerson); },
+      fetch: origin === OWN ? async (url, init) => net.fetch(await own.address() + url.slice(OWN.length), init) : (url, init) => net.fetch(url, init) });
+    return one;
   };
   const files = createFiles(web);
   // The page may put text on the clipboard. Everything else a web page can ask leave for is refused.
@@ -113,6 +116,21 @@ async function run() {
     if (!one.first && !answered.has(one.host)) { answered.add(one.host); answerIn(sessionOf(one.host), host => host === one.host && serving.get(host)?.first === false); }
     return one;
   };
+  /**
+   * The companies of every server in use, for the one list at the company button: read by the app, each server's with its
+   * own sign-in, and told to no page. A server is asked when it comes to be used beside another, when it is signed in to,
+   * and now and then while more than one is in use: in the app's own time, and never because a page asked.
+   */
+  const readCompanies = async ({ origin, relay }) => {
+    const ask = (path, init = {}) => relay.answer(new Request(origin + path, { ...init, signal: AbortSignal.timeout(15_000) }));
+    const account = await identity.loadServeAccount(ask), said = await registry.loadCompanyRegistry({ fetch: ask, headers: identity.userHeaders(account.user) });
+    if (said.unauthorized || said.failed || !Array.isArray(said.companies)) throw new Error('The server did not say');
+    return { person: account.user, server: account.server?.id ?? null, companies: said.companies };
+  };
+  const companies = createCompanies({ serving, read: readCompanies, called: of => ({ name: of.relay.name().slice(0, 80), address: of.origin === OWN ? nameOf(of) : new URL(of.origin).host }) });
+  const lookAt = one => { if (serving.size > 1 && serving.get(one.host) === one) void companies.look(one); };
+  const lookAround = () => { for (const one of serving.values()) lookAt(one); };
+  setInterval(lookAround, 30_000).unref();
   if (choices.current) serve(relayTo(choices.current, true));
   /** The folder of the app's own server: the one it has, else one in the person's own folder that nothing else is in. */
   function ownFolder() {
@@ -161,10 +179,12 @@ async function run() {
   });
   const onThisComputer = of => of !== null && (of.origin === OWN || isHere(of.origin));
   const nameOf = of => of.origin === OWN ? 'this computer' : of.origin;
-  /** The other servers in use, for the page of one to lead to: the host of their pages, and the address a person knows each by. */
-  const others = of => [...serving.values()].filter(one => one !== of).map(one => ({ host: one.host, address: nameOf(one) }));
-  const tellOthers = () => windows.tell('servers', host => others(serving.get(host) ?? null));
-  handle('server', { chooser: true, server: true }, (event, of) => ({ address: of ? nameOf(of) : null, last: choices.last === OWN ? null : choices.last, window: windows.about(event.sender), here: onThisComputer(of), others: others(of),
+  /** Whether more than one server is in use. That much a page is told of the others, so that it asks the app for the list of companies: not which they are, nor how many. */
+  const several = () => serving.size > 1;
+  const tellOthers = () => windows.tell('servers', several);
+  // A page is told of its own server, and of no other. The address used last is for the page that sets the app up, which
+  // offers it again: to the page of a server added later it would name the first.
+  handle('server', { chooser: true, server: true }, (event, of) => ({ address: of ? nameOf(of) : null, last: asking(event.sender) === CHOOSER && choices.last !== OWN ? choices.last : null, window: windows.about(event.sender), here: onThisComputer(of), several: several(),
     own: own && { folder: ownFolder(), used: of?.origin === OWN, before: isOwn(ownFolder()), trouble: own.trouble } }));
   /**
    * Takes into use the server that the page of `contents` asked for and found, and shows its page there. The first server
@@ -179,6 +199,7 @@ async function run() {
     if (found.first) choose({ current: found.origin, last: found.origin, ...more }); else if (Object.keys(more).length) choose(more);
     windows.go(contents, found.host);
     tellOthers();
+    lookAround();
   }
   handle('use-own-server', { chooser: true, server: true }, async (event, again) => {
     const folder = ownFolder();
@@ -215,10 +236,43 @@ async function run() {
     arrive(event.sender, next);
     return {};
   });
-  // From the page of one server, a person goes to another that is in use, or asks for one more. Nothing of the other comes
-  // back to the page that asks, and no server is started by it.
-  handle('go-to-server', { server: true }, (event, of, host) => { const to = typeof host === 'string' ? serving.get(host) : null; if (to && to !== of && windows.isMain(event.sender)) windows.toHost(event.sender, to.host); });
+  // From the page of one server, a person asks for one more. To another that is in use they go by the app's own list of
+  // companies: a page names no server to go to.
   handle('another-server', { server: true }, event => { if (windows.isMain(event.sender)) windows.toHost(event.sender, BESIDE); });
+  /**
+   * With more than one server in use the list of companies is the app's to show: the page of the window in front asks for
+   * it at a place in that window, and says whether it offers to add a company; it names nothing to go to. It is told what
+   * was chosen of its own server, which it sees to itself: { company }, or { act }: 'new', 'sign-out' or 'leave'. Of a
+   * choice that leads to another server it is told nothing, nor whether it led anywhere. False: the app shows no list,
+   * and the page shows its own.
+   */
+  handle('company-menu', { server: true }, async (event, of, given) => {
+    const contents = event.sender, mine = of.relay.signedIn();
+    // The window is the one the app has for this server, which is in use with the sign-in the list is asked under.
+    const bound = () => !contents.isDestroyed() && serving.size > 1 && serving.get(of.host) === of && of.relay.signedIn() === mine && windows.hostOf(contents) === of.host && windows.isMain(contents);
+    const may = () => bound() && windows.inFront(contents);
+    if (mine === null || !may()) return false;
+    // Its own server is asked for the page that asks, where that was not done of late; no other is.
+    if (!companies.list(of)[0]?.companies) await Promise.race([companies.look(of), new Promise(done => setTimeout(done, 2000))]);
+    if (!may()) return false;
+    const zoom = contents.getZoomFactor(), at = Number.isFinite(given?.x) && Number.isFinite(given?.y) ? { x: Math.max(0, Math.round(given.x * zoom)), y: Math.max(0, Math.round(given.y * zoom)) } : {};
+    return new Promise(tell => {
+      let chosen = false;
+      const choose = what => {
+        chosen = true;
+        if (!bound()) return tell(null);   // the window, its server or its sign-in is no longer what the list was shown for
+        if (!what.of && what.company) return tell({ company: what.company });
+        if (['new', 'sign-out', 'leave'].includes(what.act)) return tell({ act: what.act });
+        tell(null);
+        if (what.act === 'another') windows.toHost(contents, BESIDE);
+        else if (what.go) { if (serving.get(what.go.host) === what.go && what.go !== of) windows.toHost(contents, what.go.host); }
+        // The server the company is on is asked again before anything is opened: the list may have stood open a while.
+        else if (what.of && what.of !== of) void companies.still(what).then(holds => { if (holds && bound()) windows.toCompany(contents, what.of.host, what.company); });
+      };
+      Menu.buildFromTemplate(menuOf(companies.list(of), { shown: windows.about(contents).company, adds: given?.adds === true, choose }))
+        .popup({ window: BrowserWindow.fromWebContents(contents), ...at, callback: () => setTimeout(() => { if (!chosen) tell(null); }, 200) });
+    });
+  });
   /** The folders an agent's session works in, asked of the server itself, so that a page cannot name others. */
   const workFolders = ({ origin, relay }, of) => foldersOf(path => relay.answer(new Request(origin + path)).then(answer => answer.ok ? answer.json() : null).catch(() => null), of);
   handle('work-folders', { server: true }, async (event, of, which) => onThisComputer(of) ? onlyHere(await workFolders(of, which)) : []);
@@ -231,6 +285,7 @@ async function run() {
   // first, the next one asked for there is; no other takes its place.
   handle('leave-server', { server: true }, async (event, left) => {
     serving.delete(left.host);
+    companies.forget(left.host);
     nativeTheme.themeSource = 'system';
     await left.relay.close();
     if (left.first) choose({ current: null, last: left.origin });

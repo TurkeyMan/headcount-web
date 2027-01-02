@@ -29,7 +29,8 @@ import { badgeOf, waitingOn } from './waiting.js';
  * Starts the app in `root` for one company. `company` supplies what is shown (see sample/company.js).
  * `memory` keeps the person's layout and choices: { read(key) -> value or null, write(key, value) }. `memory.ofWindow` is
  * the same for this window only.
- * `account`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
+ * `account({ x, y })`, when given, returns the menu of the signed-in person: who they are, other companies, signing out.
+ * It may give a promise of it instead, and nothing where it has shown one itself at that place.
  * windows, in the desktop app only, is what createWorkspace takes, with { carried, close, waiting, onOpenView, tone, onInFront } besides. A window torn off from
  * the main one shows its workspace alone, opens with the view it was made for, and closes when nothing is left in it.
  * `say`, when given, is one line the person is told as it opens. It covers nothing they need and goes by itself.
@@ -129,8 +130,9 @@ export function startShell(root, { company, memory, account = null, settings = [
         one.id === 'attention' && company.attention.length ? el('span', { class: 'count' }, String(company.attention.length)) : null)),
       el('div', { class: 'spacer' }),
       account ? el('button', { class: 'rail-button', 'aria-label': 'Company', title: 'Company', onclick: event => {
-        const at = event.currentTarget.getBoundingClientRect();
-        showMenu(at.right + 4, at.top, account());
+        const at = event.currentTarget.getBoundingClientRect(), x = at.right + 4, y = at.top, show = items => { if (items) showMenu(x, y, items); };
+        const items = account({ x, y });
+        if (typeof items?.then === 'function') void items.then(show); else show(items);
       } }, icon('company')) : null,
       el('button', { class: 'rail-button', 'aria-label': 'Settings', title: ['Settings', ...news].join('. '), onclick: () => openSettings() }, icon('settings'), news.length ? el('span', { class: 'news' }) : null));
   }
