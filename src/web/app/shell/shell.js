@@ -75,6 +75,11 @@ export function startShell(root, { company, memory, account = null, settings = [
   const openSettings = (first, options) => showSettings(state, settings, first, { ...options, unsaved });
   const showSettingsOf = handle => openSettings('people/' + handle, { alone: true });
   frame.addEventListener('click', event => { const button = event.target.closest('[data-settings-of]'); if (button) showSettingsOf(button.dataset.settingsOf); });
+  // A notice about a request for access leads to it, among the other companies, for who manages this one.
+  frame.addEventListener('click', event => {
+    const request = event.target.closest('[data-access-request]')?.dataset.accessRequest, page = settings.find(one => one.id === 'access');
+    if (request && page) { page.look(request); openSettings('access', { key: 'request:' + request }); }
+  });
   // An agent's menu also changes its model, from wherever the agent is named.
   const menuForAddress = (address, at) => {
     const person = company.describe(address).person;

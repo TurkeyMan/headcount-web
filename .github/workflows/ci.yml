@@ -52,6 +52,87 @@ jobs:
           path: ${{ runner.temp }}/*-failure.png
           if-no-files-found: ignore
 
+  # The server that the page for access between companies is tried against: built from the commit named, as its own
+  # repository builds the one it releases, and kept from one run to the next.
+  access-server:
+    name: The server to try access against
+    runs-on: ubuntu-24.04
+    # A program runs where the C library is as new as the one it was linked with. This one is from early 2022.
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    timeout-minutes: 45
+    env:
+      SERVER: 43b7992dd5471593fd64ecc23feeb7f5f95b7552
+    steps:
+      - name: Install what builds the libraries
+        run: apt-get update -q && apt-get install -qy --no-install-recommends build-essential ca-certificates curl git gnupg perl pkg-config unzip xz-utils
+      - name: Restore the server built before
+        id: server
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: built
+          key: server-built-${{ env.SERVER }}
+      - if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: TurkeyMan/headcount
+          ref: ${{ env.SERVER }}
+          path: source
+          persist-credentials: false
+      - if: steps.server.outputs.cache-hit != 'true'
+        uses: dlang-community/setup-dlang@0a7469b93f791d83f30932c6fd105796c6966e20 # v2.0.0
+        with:
+          compiler: ldc-1.43.0
+      - name: Build the server
+        if: steps.server.outputs.cache-hit != 'true'
+        working-directory: source
+        shell: bash
+        run: |
+          for library in sqlite zstd zlib openssl; do bash "third_party/$library/build.sh"; done
+          libraries="$PWD/third_party"
+          export LIBRARY_PATH="$libraries/sqlite/build/lib:$libraries/zstd/build/lib:$libraries/zlib/build/lib:$libraries/openssl/build/lib"
+          export PKG_CONFIG_PATH="$libraries/openssl/build/lib/pkgconfig"
+          dub build --build=release
+          mkdir -p ../built
+          cp bin/headcount ../built/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: built/headcount
+          if-no-files-found: error
+
+  # The page for access between companies, against that server. Two of them run side by side, and the second gets an
+  # address of its own that leads back to this computer, as servers connect to public addresses only.
+  access:
+    name: Access between companies, against the server
+    needs: access-server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.11.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server
+          path: .server
+      - name: Give the other server an address of its own
+        run: |
+          chmod +x .server/headcount
+          sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=far.test -addext subjectAltName=DNS:far.test -keyout "$RUNNER_TEMP/far-key.pem" -out /usr/local/share/ca-certificates/far-test.crt
+          sudo chmod a+r "$RUNNER_TEMP/far-key.pem"
+          sudo update-ca-certificates
+          echo "192.31.196.1 far.test" | sudo tee -a /etc/hosts
+          sudo ip address add 192.31.196.1/32 dev lo
+      - run: node --disable-warning=ExperimentalWarning test/server/access.mjs .server/headcount
+        env:
+          FAR_KEY: ${{ runner.temp }}/far-key.pem
+          FAR_CERT: /usr/local/share/ca-certificates/far-test.crt
+
   # The app for Linux is packed once, and what is packed goes into every package.
   linux-app:
     name: Pack the app for Linux

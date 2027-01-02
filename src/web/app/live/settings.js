@@ -10,6 +10,7 @@ import { byStrength } from './company.js';
 import { keepMemories, memoryAdder, memoryRow } from '../views/memories.js';
 import { showMemoryImport } from '../shell/memory-import.js';
 import { keptPage } from './kept.js';
+import { accessPage } from './access.js';
 import { pairsPage } from './pairs.js';
 import { runningPage } from './running.js';
 import { updatesPage } from './updates.js';
@@ -449,6 +450,8 @@ export function liveSettings(client, company, serve = null) {
           : chosen.criteriaOfRole ? { values: () => ({ criteria: review.roles.find(one => one.slug === chosen.criteriaOfRole)?.criteria ?? [] }),
             save: values => api.guidance.setRoleReviewCriteria(chosen.criteriaOfRole, values.criteria),
             sections: [{ fields: [criteriaField('Criteria', 'A short name is lower-case letters, digits and hyphens.')] }] } : null }]) },
+    // A server has one of these two: it keeps access between companies, or from before that, pairs of them.
+    accessPage(api, { ownId: serve?.company ?? null, ...serve?.between }),
     pairsPage(api, { ownId: serve?.company ?? null }),
     ...server,
     { id: 'host', scope: 'Server', title: 'How it was started', about: 'The options the host and the server run with. They are set where those are started, not here.',

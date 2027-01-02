@@ -34,7 +34,7 @@ await signedIn(() => {}, async ({ page, shot }) => {
     told.chats = told.chats.map(one => one.name === body.name ? { ...one, waiting: 0, since: null } : one);
     return route.fulfill({ json: { dropped: 2 } });
   });
-  const settings = page.locator('.settings'), entry = settings.locator('nav .row', { hasText: 'Other companies' });
+  const settings = page.locator('.settings'), entry = settings.locator('nav .row:not([hidden])', { hasText: 'Other companies' });
   const section = (title: string) => settings.locator('.settings-section', { has: page.locator('h4', { hasText: title }) });
   const flat = async (locator: ReturnType<typeof section>) => (await locator.innerText()).replace(/\s+/g, ' ').trim();
   const row = (title: string, called: string) => section(title).locator('tbody tr', { hasText: called });

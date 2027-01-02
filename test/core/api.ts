@@ -92,6 +92,18 @@ await sends(() => api.pairs.accept({ invitation: 'hc_pair_x', name: 'linux' }), 
 await sends(() => api.pairs.confirm('p-1', 'ABCD-EFGH-JKLM'), 'change', 'pairs/confirm', { pair: 'p-1', code: 'ABCD-EFGH-JKLM' });
 await sends(() => api.pairs.end('p-1'), 'change', 'pairs/end', { pair: 'p-1' });
 await sends(() => api.pairs.drop({ name: 'gone' }), 'change', 'pairs/drop', { name: 'gone' });
+await sends(() => api.access.list(signal), 'read', 'access', undefined, signal);
+await sends(() => api.access.record('r 1'), 'read', 'access/r%201');
+await sends(() => api.access.ask({ to: { server: 's-1', company: 'c-1' }, permissions: { ours: ['chat'], theirs: ['chat'] }, name: 'pc' }), 'change', 'access/ask', { to: { server: 's-1', company: 'c-1' }, permissions: { ours: ['chat'], theirs: ['chat'] }, name: 'pc' });
+await sends(() => api.access.deliver('{}'), 'change', 'access/deliver', { record: '{}' });
+await sends(() => api.access.check('r-1', 't-1', { record: '{}', address: 'https://far.example' }), 'change', 'access/check', { request: 'r-1', terms: 't-1', record: '{}', address: 'https://far.example' });
+await sends(() => api.access.check('r-1', 't-1', { code: 'ABCD' }), 'change', 'access/check', { request: 'r-1', terms: 't-1', code: 'ABCD' });
+await sends(() => api.access.grant('r-1', 't-1', 'linux'), 'change', 'access/grant', { request: 'r-1', terms: 't-1', name: 'linux' });
+await sends(() => api.access.grant('r-1', 't-1', ''), 'change', 'access/grant', { request: 'r-1', terms: 't-1' });
+await sends(() => api.access.end('r-1'), 'change', 'access/end', { request: 'r-1' });
+await sends(() => api.access.text('r-1', signal), 'ask', 'access/text', { request: 'r-1' }, signal);
+await sends(() => api.access.open('hc_access_x'), 'change', 'access/open', { text: 'hc_access_x' });
+await sends(() => api.access.drop({ name: 'gone' }), 'change', 'access/drop', { name: 'gone' });
 await sends(() => api.sessionImport.list('main', { q: 'fix' }), 'read', 'session-import/list?account=main&q=fix');
 await sends(() => api.sessionImport.list('main', { groupTitles: true, cache: true, refresh: true }), 'read', 'session-import/list?account=main&group_titles=1&cache=1&refresh=1');
 await sends(() => api.sessionImport.memories({ account: 'main', cwd: 'D:/x', position: 'coder' }), 'ask', 'session-import/memories', { account: 'main', cwd: 'D:/x', position: 'coder' });

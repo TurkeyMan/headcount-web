@@ -309,6 +309,36 @@ export function createApi({ read, ask, query, change, run }) {
       drop: (whose, options) => change('pairs/drop', whose, options),
     },
 
+    /**
+     * Access between this company and others, for whoever manages it, signed in themselves: one asks, the other grants.
+     * A request is { request, direction: asked|received, state: asked|pending|granted|active|refused|withdrawn|lapsed|ended,
+     * name, local, peer: { server, company, id, title, address }, identity: claimed|checked, permissions: { ours, theirs },
+     * missing: [grant|check|their_check|live], terms, code, code_until, crossed, waiting, trouble, deadline, made_at,
+     * active_at, ended_at, asked_by, granted_by, ended_by }. A refusal has a fixed `code` beside its words.
+     */
+    access: {
+      /** { server, company, address, operations, access, chats }: the IDs and the public address are this company's and its server's own. */
+      list: signal => read('access', signal),
+      /** This side's own record of a request, for the other side: { record, self, other }, each side { server, company, address }. Any member may read it. */
+      record: (request, signal) => read('access/' + enc(request), signal),
+      /** { to: { server, company }, permissions: { ours, theirs }, name? }; gives { access, again }. No server means this one. */
+      ask: (wanted, options) => change('access/ask', wanted, options),
+      /** Lays another company's request before this one, as any member may; gives { delivered }. It allows nothing. */
+      deliver: (record, options) => change('access/deliver', { record }, options),
+      /** Says who the other side is, by { record, address } read at its server or by { code } its manager told. `terms`: those of the request as shown. Gives { access }. */
+      check: (request, terms, by, options) => change('access/check', { request, terms, ...by }, options),
+      /** Grants what was shown: `terms` are those of the request as shown. Gives { access }. */
+      grant: (request, terms, name, options) => change('access/grant', { request, terms, ...(name ? { name } : {}) }, options),
+      /** Refuses, withdraws or ends, whichever the request has come to. It is final. Gives { access }. */
+      end: (request, options) => change('access/end', { request }, options),
+      /** The request as a text to hand to the other company's manager: { text }. It holds no secret. */
+      text: (request, signal) => ask('access/text', { request }, signal),
+      /** Takes such a text; gives { access }. */
+      open: (text, options) => change('access/open', { text }, options),
+      /** Gives up what waits for a company this one has no access to: { name, server, company }; gives { dropped }. */
+      drop: (whose, options) => change('access/drop', whose, options),
+    },
+
     sessionImport: {
       accounts: signal => read('session-import/accounts', signal),
       /**
