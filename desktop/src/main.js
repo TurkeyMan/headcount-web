@@ -41,7 +41,7 @@ function start() {
 }
 
 async function run() {
-  const [core, identity, registry] = await Promise.all(['session.js', 'identity.js', 'company.js'].map(name => import(pathToFileURL(join(web, 'core', name)).href)));
+  const [core, identity, registry, giving] = await Promise.all(['session.js', 'identity.js', 'company.js', 'giving.js'].map(name => import(pathToFileURL(join(web, 'core', name)).href)));
   // On Windows and Linux the menu bar would offer a browser's commands, such as reloading the page.
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   const choicesFile = join(app.getPath('userData'), 'servers.json');
@@ -286,7 +286,8 @@ async function run() {
    * Asking a company of another server for access, and checking who asks: done by the app, as a page is told nothing of
    * another server. The window of a company that the person has before them starts it and names nothing, but for a
    * check the request of its own that is meant. The app shows the choice and each step to confirm in menus and boxes of
-   * its own, and the page is told only whether something was done.
+   * its own, and the page is told only whether something was done. Where the person manages both companies, one box
+   * asks them for both: the app then asks as the one and grants as the other, as the pages do it between themselves.
    */
   const askServer = async ({ origin, relay }, person, path, body) => {
     const headers = identity.userHeaders(person), signal = AbortSignal.timeout(15_000);
@@ -295,7 +296,7 @@ async function run() {
     if (!answer.ok) throw Object.assign(new Error(typeof said?.error === 'string' ? said.error : 'The server refused.'), typeof said?.code === 'string' ? { code: said.code } : {});
     return said;
   };
-  const access = createAccess({ serving, seen: companies.has, still: companies.still, ask: askServer, called: of => of.origin === OWN ? nameOf(of) : new URL(of.origin).host });
+  const access = createAccess({ serving, seen: companies.has, still: companies.still, ask: askServer, giving, called: of => of.origin === OWN ? nameOf(of) : new URL(of.origin).host });
   const asksAccess = new Set();   // the windows with such a thing under way: one at a time
   const accessFlow = async (event, of, act) => {
     const contents = event.sender, mine = of.relay.signedIn(), company = windows.about(contents).company;
